@@ -630,9 +630,7 @@ const dashboardController = {
           `;
           const lastReceiptMap = new Map<number, Date>(lastReceiptRaw.map(r => [r.ledgerId, new Date(r.lastDate)]));
 
-          // TODO: REMOVE — simulate Sep 17 for testing overdue alerts
-          const nowMs = new Date("2026-09-18").getTime();
-          // const nowMs = Date.now();
+          const nowMs = Date.now();
 
           for (const [ledgerId, c] of ledgerIdToCustomer) {
             const creditDays = c.creditDays!;
