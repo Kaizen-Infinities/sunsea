@@ -48,13 +48,13 @@ export const SHORTCUTS: ShortcutItem[] = [
   { id: "go-back",     keyLabel: "Esc",          key: "Escape",  label: "Go Back",             category: "system", action: "back" },
 
   // ── 3. Create / Add (Alt+ / Ctrl+ shortcuts) ───────────────────
-  { id: "add-sales",   keyLabel: "Ctrl+V",       key: "v", ctrl: true, label: "Add Sales Invoice",   category: "create", route: "/sales-invoices/create",         permission: "sales-invoices.view" },
+  { id: "add-sales",   keyLabel: "Ctrl+V",       key: "v", ctrl: true, label: "Add Sales Invoice",   category: "create", route: "/sales-invoices/create",         permission: "sales-invoices.create" },
   { id: "add-so",      keyLabel: "Ctrl+O",       key: "o", ctrl: true, label: "Add Sales Order",     category: "create", route: "/sales-order/create",           permission: "sales-orders.create" },
-  { id: "add-receipt", keyLabel: "Ctrl+R",       key: "r", ctrl: true, label: "Add Receipt",         category: "create", route: "/accounts/receipt-voucher/add",  permission: "vouchers.view" },
-  { id: "add-payment", keyLabel: "Ctrl+P",       key: "p", ctrl: true, label: "Add Payment",         category: "create", route: "/accounts/payment-voucher/add",  permission: "vouchers.view" },
-  { id: "add-journal", keyLabel: "Ctrl+J",       key: "j", ctrl: true, label: "Add Journal Entry",   category: "create", route: "/accounts/journal-entry/add",    permission: "vouchers.view" },
-  { id: "add-grn",     keyLabel: "Ctrl+U",       key: "u", ctrl: true, label: "Add GRN Invoice",     category: "create", route: "/invoice/create",                permission: "invoice.view" },
-  { id: "add-po",      keyLabel: "Ctrl+X",       key: "x", ctrl: true, label: "Add Purchase Order",  category: "create", route: "/purchase-orders/create",        permission: "purchaseOrders.view" },
+  { id: "add-receipt", keyLabel: "Ctrl+R",       key: "r", ctrl: true, label: "Add Receipt",         category: "create", route: "/accounts/receipt-voucher/add",  permission: "vouchers.create" },
+  { id: "add-payment", keyLabel: "Ctrl+P",       key: "p", ctrl: true, label: "Add Payment",         category: "create", route: "/accounts/payment-voucher/add",  permission: "vouchers.create" },
+  { id: "add-journal", keyLabel: "Ctrl+J",       key: "j", ctrl: true, label: "Add Journal Entry",   category: "create", route: "/accounts/journal-entry/add",    permission: "vouchers.create" },
+  { id: "add-grn",     keyLabel: "Ctrl+U",       key: "u", ctrl: true, label: "Add GRN Invoice",     category: "create", route: "/invoice/create",                permission: "invoice.create" },
+  { id: "add-po",      keyLabel: "Ctrl+X",       key: "x", ctrl: true, label: "Add Purchase Order",  category: "create", route: "/purchase-orders/create",        permission: "purchaseOrders.create" },
   { id: "ctrl-po",     keyLabel: "Alt+O",        key: "o", alt: true,  label: "Purchase Orders",     category: "ctrl",   route: "/purchase-orders",              permission: "purchaseOrders.view" },
   { id: "add-account", keyLabel: "Alt+N",        key: "n", alt: true,  label: "Add Account / Chart", category: "create", route: "/accounts/chart-of-accounts",    permission: "chart-of-accounts.view" },
 

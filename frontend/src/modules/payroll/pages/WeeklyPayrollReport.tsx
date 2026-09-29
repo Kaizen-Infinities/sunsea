@@ -62,7 +62,7 @@ const STATUS_COLOR: Record<string, string> = {
 // ─── Component ────────────────────────────────────────────────────────────────
 const WeeklyPayrollReport: React.FC = () => {
   const { can } = usePermission();
-  const canViewRun        = can("payroll-run.view");
+  const canViewRun = can("payroll-weekly-report.view") || can("payroll-run.view") || can("payroll.view");
   const { socket }              = useSocket();
   const [selectedYear, setSelectedYear]   = useState<string>('ALL');
   const [selectedMonth, setSelectedMonth] = useState<string>('ALL');
@@ -615,7 +615,7 @@ const WeeklyPayrollReport: React.FC = () => {
             </div>
           </FilterPopover>
 
-          {run && (can("payroll.export") || can("payroll-run.export")) && (
+          {run && (can("payroll-weekly-report.export") || can("payroll.export") || can("payroll-run.export")) && (
             <ExportCSVButton
               data={csvData}
               columns={csvColsIndexed}

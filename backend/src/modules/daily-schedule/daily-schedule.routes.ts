@@ -10,7 +10,7 @@ const router = Router();
 router.get(
   "/",
   authMiddleware,
-  requirePermission("weekly_programs.view"),
+  requirePermission("daily-machine-planning.view"),
   validateMiddleware(getDailyScheduleQuerySchema),
   dailyScheduleController.getDailySchedule
 );
