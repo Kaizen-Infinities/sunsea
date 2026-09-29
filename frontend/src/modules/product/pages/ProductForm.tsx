@@ -376,18 +376,32 @@ const ProductForm: React.FC = () => {
             initialCapacities.forEach((cap, idx) => {
                 const isActive = cap.capShiftId || cap.capMachine || (cap.capRoleIds && cap.capRoleIds.length > 0) || (cap.capOperatorIds && cap.capOperatorIds.length > 0) || (cap.capQty && Number(cap.capQty) > 0);
                 if (isActive) {
-                    if (!cap.capDate) newErrors[`cap_${idx}_date`] = "Date is required";
-                    if (!cap.capShiftId) newErrors[`cap_${idx}_shift`] = "Shift is required";
-                    if (!cap.capMachine) newErrors[`cap_${idx}_machine`] = "Machine is required";
-                    if (!cap.capRoleIds || cap.capRoleIds.length === 0) newErrors[`cap_${idx}_roles`] = "At least one role is required";
-                    if (!cap.capOperatorIds || cap.capOperatorIds.length === 0) newErrors[`cap_${idx}_operators`] = "At least one operator is required";
-                    if (!cap.capQty || Number(cap.capQty) <= 0) newErrors[`cap_${idx}_qty`] = "Qty / Shift must be > 0";
+                    if (!cap.capDate) {
+                        newErrors[`cap_${idx}_date`] = "Date is required";
+                        toast.error(`Initial Capacity row #${idx + 1}: Date is required`);
+                    }
+                    if (!cap.capShiftId) {
+                        newErrors[`cap_${idx}_shift`] = "Shift is required";
+                        toast.error(`Initial Capacity row #${idx + 1}: Shift is required`);
+                    }
+                    if (!cap.capMachine) {
+                        newErrors[`cap_${idx}_machine`] = "Machine is required";
+                        toast.error(`Initial Capacity row #${idx + 1}: Machine is required`);
+                    }
+                    if (!cap.capQty || Number(cap.capQty) <= 0) {
+                        newErrors[`cap_${idx}_qty`] = "Qty / Shift must be > 0";
+                        toast.error(`Initial Capacity row #${idx + 1}: Qty / Shift must be > 0`);
+                    }
                 }
             });
         }
 
         setErrors(newErrors);
-        return Object.keys(newErrors).length === 0;
+        const isValid = Object.keys(newErrors).length === 0;
+        if (!isValid && !newErrors.rawMaterials) {
+            toast.error("Please fill all required fields correctly.");
+        }
+        return isValid;
     };
 
     // ─── Handlers ─────────────────────────────────────────────────────────
@@ -625,7 +639,7 @@ const ProductForm: React.FC = () => {
                         recordedAt: cap.capDate,
                         shiftId: cap.capShiftId,
                         machineId: cap.capMachine,
-                        operatorName: cap.capOperatorIds.map(id =>
+                        operatorName: (cap.capOperatorIds || []).map(id =>
                             employees.find(e => String(e.id) === id)?.fullName || id
                         ).join(", "),
                         newCapacity: Number(cap.capQty),

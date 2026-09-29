@@ -269,8 +269,7 @@ const ProductList: React.FC = () => {
         const errs: Record<string, string> = {};
         if (!capDate) errs.capDate = "Date is required";
         if (!capShift) errs.capShift = "Shift is required";
-        if (!capRoleIds.length) errs.capRoleIds = "Select at least one role";
-        if (!capOps.length) errs.capOps = "Select at least one operator";
+        if (!capMachine) errs.capMachine = "Machine is required";
         if (!capQty || Number(capQty) <= 0) {
             errs.capQty = "Valid quantity required";
         } else {
@@ -291,7 +290,7 @@ const ProductList: React.FC = () => {
                 date: capDate,
                 shift: capShift,
                 machine: capMachine,
-                operators: capOps.map(id => employees.find(e => String(e.id) === id)?.fullName || id).join(", "),
+                operators: (capOps || []).map(id => employees.find(e => String(e.id) === id)?.fullName || id).join(", ") || undefined,
                 newCapacity: Number(capQty),
             });
             toast.success("Capacity updated successfully!");
@@ -877,13 +876,14 @@ const ProductList: React.FC = () => {
                                             value={capMachine}
                                             options={[
                                                 { value: "", label: "-- Machine --" },
-                                                ...machines.map(m => ({ value: m.machineId, label: `${m.machineId} - ${m.machineName}` }))
+                                                ...machines.map(m => ({ value: m.machineId, label: m.machineName || m.machineId }))
                                             ]}
                                             onChange={(e) => {
                                                 setCapMachine(e.target.value);
                                                 setCapQty("");
                                                 setCapErrors(prev => ({ ...prev, capMachine: "", capQty: "" }));
                                             }}
+                                            error={capErrors.capMachine}
                                             required
                                         />
                                     </div>
@@ -908,9 +908,8 @@ const ProductList: React.FC = () => {
                                                 });
                                                 setCapErrors(prev => ({ ...prev, capRoleIds: "", capRoleId: "", capOps: "" }));
                                             }}
-                                            placeholder="Select role(s)"
+                                            placeholder="Select role(s) (optional)"
                                             error={capErrors.capRoleIds || capErrors.capRoleId}
-                                            required
                                         />
                                     </div>
                                     <div className="col-span-2">
@@ -929,7 +928,7 @@ const ProductList: React.FC = () => {
                                                 .map(emp => ({ value: String(emp.id), label: emp.fullName }))}
                                             value={capOps}
                                             onChange={(_, vals) => { setCapOps(vals); setCapErrors(prev => ({ ...prev, capOps: "" })); }}
-                                            placeholder={capRoleIds && capRoleIds.length > 0 ? "Select operators" : "Select role(s) first"}
+                                            placeholder="Select operators (optional)"
                                             error={capErrors.capOps}
                                         />
                                     </div>
