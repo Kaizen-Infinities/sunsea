@@ -146,6 +146,22 @@ const HorizontalNav = () => {
       const match = menu.pathsByPermission.find((p) => can(p.permission));
       if (match) return match.path;
     }
+    if (menu.children && menu.children.length > 0) {
+      const findFirstLeaf = (items: any[]): string | null => {
+        for (const it of items) {
+          if (it.path && (!it.permission || can(it.permission)) && (!it.permissionAny || it.permissionAny.some((p: string) => can(p)))) {
+            return it.path;
+          }
+          if (it.children?.length) {
+            const found = findFirstLeaf(it.children);
+            if (found) return found;
+          }
+        }
+        return null;
+      };
+      const firstLeaf = findFirstLeaf(menu.children);
+      if (firstLeaf) return firstLeaf;
+    }
     return menu.path ?? "/";
   }, [can]);
 
@@ -153,13 +169,13 @@ const HorizontalNav = () => {
     const filterSubItems = (items: any[]): any[] => {
       return items
         .map((child) => {
-          if (child.permission && !can(child.permission)) return null;
-          if (child.permissionAny && !child.permissionAny.some((p: string) => can(p))) return null;
-          if (child.children) {
+          if (child.children && child.children.length > 0) {
             const subFiltered = filterSubItems(child.children);
-            if (subFiltered.length === 0 && child.children.length > 0) return null;
+            if (subFiltered.length === 0) return null;
             return { ...child, children: subFiltered };
           }
+          if (child.permission && !can(child.permission)) return null;
+          if (child.permissionAny && !child.permissionAny.some((p: string) => can(p))) return null;
           return child;
         })
         .filter(Boolean);
@@ -167,18 +183,16 @@ const HorizontalNav = () => {
 
     return sidebarItems
       .map((item) => {
+        if (item.children && item.children.length > 0) {
+          const filteredChildren = filterSubItems(item.children);
+          if (filteredChildren.length === 0) return null;
+          return { ...item, children: filteredChildren };
+        }
         if (item.permission && !can(item.permission)) {
           return null;
         }
-
         if (item.permissionAny && !item.permissionAny.some((p) => can(p))) {
           return null;
-        }
-
-        if (item.children) {
-          const filteredChildren = filterSubItems(item.children);
-          if (filteredChildren.length === 0 && item.children.length > 0) return null;
-          return { ...item, children: filteredChildren };
         }
         return item;
       })

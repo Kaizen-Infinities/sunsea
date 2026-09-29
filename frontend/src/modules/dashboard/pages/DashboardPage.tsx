@@ -118,10 +118,15 @@ const DashboardPage: React.FC = () => {
   const showOverview = isSuperAdmin || can("dash-overview.view");
   const showTrend = isSuperAdmin || can("dash-trend.view");
   const showTasks = isSuperAdmin || can("dash-tasks.view");
-  const showInventory = isSuperAdmin || can("dash-inventory.view");
-  const showMachines = isSuperAdmin || can("dash-machines.view");
-  const showTopProducts = isSuperAdmin || can("dash-top-products.view");
   const showRecentSales = isSuperAdmin || can("dash-recent-sales.view");
+  const showAlerts = isSuperAdmin || can("dash-alerts.view");
+  const showRecentTransactions = isSuperAdmin || can("dash-recent-transactions.view");
+  const showTopProducts = isSuperAdmin || can("dash-top-products.view");
+  const showPurchaseOverdue = isSuperAdmin || can("dash-purchase-overdue.view");
+  const showPaymentOverdue = isSuperAdmin || can("dash-payment-overdue.view");
+  const showCustomerReport = isSuperAdmin || can("dash-customer-report.view");
+  const showSalesMap = isSuperAdmin || can("dash-sales-map.view");
+  const showInventory = isSuperAdmin || can("dash-inventory.view");
 
   // ─────────────────────────────────────────────────────────────
   //  DASHBOARD SUMMARY — cache-first (no full-page Loading spinner)
@@ -411,9 +416,18 @@ const DashboardPage: React.FC = () => {
   const machineList = useMemo(() => {
     const m = safe(machines);
     const wp = safe(weeklyPrograms);
-    return m.slice(0, 5).map((mac: any) => {
-      const jobs = wp.filter((w: any) => w.machineId === mac.machineId || w.machine?.machineId === mac.machineId);
-      return { name: mac.machineName, jobs: jobs.length, status: mac.status || "Active" };
+    return m.map((mac: any, idx: number) => {
+      const jobs = wp.filter((w: any) => w.machineId === mac.machineId || w.machine?.machineId === mac.machineId || w.machineId === mac.id);
+      const weeklyPlannedQty = jobs.reduce((sum: number, j: any) => sum + (Number(j.plannedQty || j.quantity || 0)), 0);
+      return {
+        id: String(mac.machineId || mac.id || idx),
+        name: mac.machineName || mac.name || `Machine ${idx + 1}`,
+        code: mac.machineCode || mac.code || `M-${idx + 1}`,
+        technology: mac.technology || mac.type || "Standard",
+        status: mac.status || "Active",
+        weeklyPlannedQty,
+        scheduledJobs: jobs.length,
+      };
     });
   }, [machines, weeklyPrograms]);
 
@@ -635,132 +649,139 @@ const DashboardPage: React.FC = () => {
            6 stat cards + Quick Actions + Alerts + Recent Txns
            ══════════════════════════════════════════════════════ */}
         {/* 6 Top Stat Cards (Using Reusable DashboardStatCard Component) */}
-        <div className="stat-cards-grid mb-3 sm:mb-4">
+        {showOverview && (
+          <div className="stat-cards-grid mb-3 sm:mb-4">
 
-          {/* TOTAL SALES */}
-          <DashboardStatCard
-            title="Total Sales"
-            amount={isAccountsLoading ? undefined : accountsSummary?.totalSales}
-            countText={isAccountsLoading ? null : (accountsSummary ? `${accountsSummary.salesVoucherCount ?? 0} vouchers` : "0 vouchers")}
-            onClick={() => navigate("/sales-invoices")}
-            backgroundGradient="linear-gradient(135deg, #064e3b 0%, #065f46 50%, #047857 100%)"
-            borderColor="rgba(52,211,153,0.25)"
-            titleColorClass="text-emerald-200"
-            bulletColorClass="bg-emerald-400"
-            countTextColorClass="text-emerald-100/80"
-            bgIcon={FaArrowUp}
-            trend={cardTrends.sales}
-            loading={isAccountsLoading}
-          />
+            {/* TOTAL SALES */}
+            <DashboardStatCard
+              title="Total Sales"
+              amount={isAccountsLoading ? undefined : accountsSummary?.totalSales}
+              countText={isAccountsLoading ? null : (accountsSummary ? `${accountsSummary.salesVoucherCount ?? 0} vouchers` : "0 vouchers")}
+              onClick={() => navigate("/sales-invoices")}
+              backgroundGradient="linear-gradient(135deg, #064e3b 0%, #065f46 50%, #047857 100%)"
+              borderColor="rgba(52,211,153,0.25)"
+              titleColorClass="text-emerald-200"
+              bulletColorClass="bg-emerald-400"
+              countTextColorClass="text-emerald-100/80"
+              bgIcon={FaArrowUp}
+              trend={cardTrends.sales}
+              loading={isAccountsLoading}
+            />
 
-          {/* TOTAL PURCHASE */}
-          <DashboardStatCard
-            title="Total Purchase"
-            amount={isAccountsLoading ? undefined : accountsSummary?.totalPurchase}
-            countText={isAccountsLoading ? null : (accountsSummary ? `${accountsSummary.purchaseVoucherCount ?? 0} vouchers` : "0 vouchers")}
-            onClick={() => navigate("/invoice")}
-            backgroundGradient="linear-gradient(135deg, #1e3a5f 0%, #1e40af 50%, #1d4ed8 100%)"
-            borderColor="rgba(96,165,250,0.25)"
-            titleColorClass="text-blue-200"
-            bulletColorClass="bg-blue-400"
-            countTextColorClass="text-blue-100/80"
-            bgIcon={FaCheckCircle}
-            trend={cardTrends.purchase}
-            loading={isAccountsLoading}
-          />
+            {/* TOTAL PURCHASE */}
+            <DashboardStatCard
+              title="Total Purchase"
+              amount={isAccountsLoading ? undefined : accountsSummary?.totalPurchase}
+              countText={isAccountsLoading ? null : (accountsSummary ? `${accountsSummary.purchaseVoucherCount ?? 0} vouchers` : "0 vouchers")}
+              onClick={() => navigate("/invoice")}
+              backgroundGradient="linear-gradient(135deg, #1e3a5f 0%, #1e40af 50%, #1d4ed8 100%)"
+              borderColor="rgba(96,165,250,0.25)"
+              titleColorClass="text-blue-200"
+              bulletColorClass="bg-blue-400"
+              countTextColorClass="text-blue-100/80"
+              bgIcon={FaCheckCircle}
+              trend={cardTrends.purchase}
+              loading={isAccountsLoading}
+            />
 
-          {/* RECEIVABLE */}
-          <DashboardStatCard
-            title="Receivable"
-            amount={isAccountsLoading || !accountsSummary ? undefined : Math.abs(Number(accountsSummary.totalReceivable) || 0)}
-            countText={isAccountsLoading || !accountsSummary ? null : `${accountsSummary.receivableCustomerCount ?? 0} customers`}
-            suffixBadge={accountsSummary && accountsSummary.totalReceivable < 0 ? "Cr" : undefined}
-            suffixBadgeColorClass="text-emerald-300 border-emerald-400/30"
-            onClick={() => navigate("/accounts/receivable")}
-            backgroundGradient="linear-gradient(135deg, #451a03 0%, #78350f 50%, #92400e 100%)"
-            borderColor="rgba(251,191,36,0.25)"
-            titleColorClass="text-amber-200"
-            bulletColorClass="bg-amber-400"
-            countTextColorClass="text-amber-100/80"
-            bgIcon={FaHandHoldingUsd}
-            trend={cardTrends.receivable}
-            loading={isAccountsLoading}
-          />
+            {/* RECEIVABLE */}
+            <DashboardStatCard
+              title="Receivable"
+              amount={isAccountsLoading || !accountsSummary ? undefined : Math.abs(Number(accountsSummary.totalReceivable) || 0)}
+              countText={isAccountsLoading || !accountsSummary ? null : `${accountsSummary.receivableCustomerCount ?? 0} customers`}
+              suffixBadge={accountsSummary && accountsSummary.totalReceivable < 0 ? "Cr" : undefined}
+              suffixBadgeColorClass="text-emerald-300 border-emerald-400/30"
+              onClick={() => navigate("/accounts/receivable")}
+              backgroundGradient="linear-gradient(135deg, #451a03 0%, #78350f 50%, #92400e 100%)"
+              borderColor="rgba(251,191,36,0.25)"
+              titleColorClass="text-amber-200"
+              bulletColorClass="bg-amber-400"
+              countTextColorClass="text-amber-100/80"
+              bgIcon={FaHandHoldingUsd}
+              trend={cardTrends.receivable}
+              loading={isAccountsLoading}
+            />
 
-          {/* PAYABLE */}
-          <DashboardStatCard
-            title="Payable"
-            amount={isAccountsLoading || !accountsSummary ? undefined : Math.abs(Number(accountsSummary.totalPayable) || 0)}
-            countText={isAccountsLoading || !accountsSummary ? null : `${accountsSummary.payableSupplierCount ?? 0} suppliers`}
-            suffixBadge={accountsSummary && accountsSummary.totalPayable < 0 ? "Dr" : undefined}
-            suffixBadgeColorClass="text-rose-300 border-rose-400/30"
-            onClick={() => navigate("/accounts/payable")}
-            backgroundGradient="linear-gradient(135deg, #4c0519 0%, #9f1239 50%, #be123c 100%)"
-            borderColor="rgba(251,113,133,0.25)"
-            titleColorClass="text-rose-200"
-            bulletColorClass="bg-rose-400"
-            countTextColorClass="text-rose-100/80"
-            bgIcon={FaFileInvoiceDollar}
-            trend={cardTrends.payable}
-            loading={isAccountsLoading}
-          />
+            {/* PAYABLE */}
+            <DashboardStatCard
+              title="Payable"
+              amount={isAccountsLoading || !accountsSummary ? undefined : Math.abs(Number(accountsSummary.totalPayable) || 0)}
+              countText={isAccountsLoading || !accountsSummary ? null : `${accountsSummary.payableSupplierCount ?? 0} suppliers`}
+              suffixBadge={accountsSummary && accountsSummary.totalPayable < 0 ? "Dr" : undefined}
+              suffixBadgeColorClass="text-rose-300 border-rose-400/30"
+              onClick={() => navigate("/accounts/payable")}
+              backgroundGradient="linear-gradient(135deg, #4c0519 0%, #9f1239 50%, #be123c 100%)"
+              borderColor="rgba(251,113,133,0.25)"
+              titleColorClass="text-rose-200"
+              bulletColorClass="bg-rose-400"
+              countTextColorClass="text-rose-100/80"
+              bgIcon={FaFileInvoiceDollar}
+              trend={cardTrends.payable}
+              loading={isAccountsLoading}
+            />
 
-          {/* CASH */}
-          <DashboardStatCard
-            title="Cash"
-            amount={isAccountsLoading || !accountsSummary ? undefined : Math.abs(Number(accountsSummary.totalCashInHand) || 0)}
-            countText={isAccountsLoading || !accountsSummary ? null : `${accountsSummary.cashAccountCount || 0} accounts`}
-            onClick={() => navigate("/accounts/bank-accounts?filter=cash")}
-            backgroundGradient="linear-gradient(135deg, #042f2e 0%, #115e59 50%, #0d9488 100%)"
-            borderColor="rgba(45,212,191,0.25)"
-            titleColorClass="text-teal-200"
-            bulletColorClass="bg-teal-400"
-            countTextColorClass="text-teal-100/80"
-            bgIcon={FaMoneyBillWave}
-            trend={cardTrends.cash}
-            loading={isAccountsLoading}
-          />
+            {/* CASH */}
+            <DashboardStatCard
+              title="Cash"
+              amount={isAccountsLoading || !accountsSummary ? undefined : Math.abs(Number(accountsSummary.totalCashInHand) || 0)}
+              countText={isAccountsLoading || !accountsSummary ? null : `${accountsSummary.cashAccountCount || 0} accounts`}
+              onClick={() => navigate("/accounts/bank-accounts?filter=cash")}
+              backgroundGradient="linear-gradient(135deg, #042f2e 0%, #115e59 50%, #0d9488 100%)"
+              borderColor="rgba(45,212,191,0.25)"
+              titleColorClass="text-teal-200"
+              bulletColorClass="bg-teal-400"
+              countTextColorClass="text-teal-100/80"
+              bgIcon={FaMoneyBillWave}
+              trend={cardTrends.cash}
+              loading={isAccountsLoading}
+            />
 
-          {/* BANK */}
-          <DashboardStatCard
-            title="Bank"
-            amount={isAccountsLoading || !accountsSummary ? undefined : Math.abs(Number(accountsSummary.totalBankBalance) || 0)}
-            countText={isAccountsLoading || !accountsSummary ? null : `${accountsSummary.bankAccountCount || 0} accounts`}
-            onClick={() => navigate("/accounts/bank-accounts?filter=bank")}
-            backgroundGradient="linear-gradient(135deg, #2e1065 0%, #4c1d95 50%, #6d28d9 100%)"
-            borderColor="rgba(167,139,250,0.25)"
-            titleColorClass="text-violet-200"
-            bulletColorClass="bg-violet-400"
-            countTextColorClass="text-violet-100/80"
-            bgIcon={FaUniversity}
-            trend={cardTrends.bank}
-            loading={isAccountsLoading}
-          />
+            {/* BANK */}
+            <DashboardStatCard
+              title="Bank"
+              amount={isAccountsLoading || !accountsSummary ? undefined : Math.abs(Number(accountsSummary.totalBankBalance) || 0)}
+              countText={isAccountsLoading || !accountsSummary ? null : `${accountsSummary.bankAccountCount || 0} accounts`}
+              onClick={() => navigate("/accounts/bank-accounts?filter=bank")}
+              backgroundGradient="linear-gradient(135deg, #2e1065 0%, #4c1d95 50%, #6d28d9 100%)"
+              borderColor="rgba(167,139,250,0.25)"
+              titleColorClass="text-violet-200"
+              bulletColorClass="bg-violet-400"
+              countTextColorClass="text-violet-100/80"
+              bgIcon={FaUniversity}
+              trend={cardTrends.bank}
+              loading={isAccountsLoading}
+            />
 
-        </div>        {/* ══════════════════════════════════════════════════════
+          </div>
+        )}
+
+
+        {/* ══════════════════════════════════════════════════════
            ROW 2  –  Sales/Purchase Trend Chart (Left) + Today's Tasks & Recent Sales (Right)
            ══════════════════════════════════════════════════════ */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 sm:gap-4 mb-4 sm:mb-6">
-          {/* Left: Sales & Purchase Trend Chart */}
-          {/* Left: Interactive Sales vs Purchase Multi-Chart */}
-          <div className="lg:col-span-7 flex flex-col min-w-0">
+        {(showTrend || showTasks || showRecentSales) && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 sm:gap-4 mb-4 sm:mb-6">
+            {/* Left: Sales & Purchase Trend Chart */}
+            {/* Left: Interactive Sales vs Purchase Multi-Chart */}
             {showTrend && (
-              <div className="w-full h-[440px] sm:h-[530px] lg:h-[530px]">
-                <SalesPurchaseTrendChart
-                  salesOrders={salesOrders}
-                  purchaseOrders={purchaseOrders}
-                  productionOrders={productionOrders}
-                  salesInvoices={salesInvoices}
-                  purchaseInvoices={purchaseInvoices}
-                  loading={isDashboardLoading}
-                />
+              <div className={showTasks || showRecentSales ? "lg:col-span-7 flex flex-col min-w-0" : "lg:col-span-12 flex flex-col min-w-0"}>
+                <div className="w-full h-[440px] sm:h-[530px] lg:h-[530px]">
+                  <SalesPurchaseTrendChart
+                    salesOrders={salesOrders}
+                    purchaseOrders={purchaseOrders}
+                    productionOrders={productionOrders}
+                    salesInvoices={salesInvoices}
+                    purchaseInvoices={purchaseInvoices}
+                    loading={isDashboardLoading}
+                  />
+                </div>
               </div>
             )}
-          </div>
 
-          {/* Right: Today's Tasks & Production (Top) + Recent Sales Orders (Bottom) */}
-          <div className="lg:col-span-5 flex flex-col gap-3 sm:gap-4 w-full h-auto lg:h-[530px] lg:max-h-[530px]">
-            {/* 1. Tasks / Daily Production Planning */}
+            {/* Right: Today's Tasks & Production (Top) + Recent Sales Orders (Bottom) */}
+            {(showTasks || showRecentSales) && (
+              <div className={showTrend ? "lg:col-span-5 flex flex-col gap-3 sm:gap-4 w-full h-auto lg:h-[530px] lg:max-h-[530px]" : "lg:col-span-12 flex flex-col gap-3 sm:gap-4 w-full h-auto"}>
+                {/* 1. Tasks / Daily Production Planning */}
             {showTasks && (
               <div
                 className={`bg-card border border-line-soft rounded-xl shadow-md flex flex-col overflow-hidden w-full ${
@@ -1034,14 +1055,18 @@ const DashboardPage: React.FC = () => {
               </div>
             )}
           </div>
-        </div>
+        )}
+      </div>
+    )}
 
         {/* ══════════════════════════════════════════════════════
            ROW 3  –  Alerts, Recent Transactions & Top Products (Zero Whitespace)
            ══════════════════════════════════════════════════════ */}
-        <div className={`dashboard-widgets-grid ${showTopProducts ? "has-top-products" : "no-top-products"} mb-4 sm:mb-6`} style={{ minHeight: "360px" }}>
-          {/* Alerts */}
-          <div className="widget-alerts bg-card border border-line-soft rounded-xl shadow-md flex flex-col overflow-hidden h-[440px]">
+        {(showAlerts || showTopProducts || showRecentTransactions) && (
+          <div className={`dashboard-widgets-grid ${showTopProducts ? "has-top-products" : "no-top-products"} mb-4 sm:mb-6`} style={{ minHeight: "360px" }}>
+            {/* Alerts */}
+            {showAlerts && (
+              <div className="widget-alerts bg-card border border-line-soft rounded-xl shadow-md flex flex-col overflow-hidden h-[440px]">
               {/* Header */}
               <div className="shrink-0 px-3.5 py-2.5 border-b border-line-soft flex items-center justify-between">
                 <div className="text-[12px] uppercase tracking-wider font-extrabold text-ink flex items-center gap-1.5">
@@ -1163,6 +1188,7 @@ const DashboardPage: React.FC = () => {
                 </div>
               )}
             </div>
+            )}
 
 
           {/* Top Products */}
@@ -1413,86 +1439,90 @@ const DashboardPage: React.FC = () => {
           )}
 
           {/* Recent Transactions */}
-          <div className="widget-transactions bg-card border border-line-soft rounded-xl shadow-md flex flex-col overflow-hidden h-[440px]">
-            <div className="shrink-0 px-3.5 py-2.5 border-b border-line-soft flex items-center justify-between">
-              <div className="text-[12px] uppercase tracking-wider font-extrabold text-ink">Recent Transactions</div>
-              <button
-                type="button"
-                onClick={() => navigate("/accounts/ledger-statement")}
-                className="text-[11px] font-semibold text-blue-400 hover:underline cursor-pointer"
-              >
-                View Ledger Statement →
-              </button>
+          {showRecentTransactions && (
+            <div className="widget-transactions bg-card border border-line-soft rounded-xl shadow-md flex flex-col overflow-hidden h-[440px]">
+              <div className="shrink-0 px-3.5 py-2.5 border-b border-line-soft flex items-center justify-between">
+                <div className="text-[12px] uppercase tracking-wider font-extrabold text-ink">Recent Transactions</div>
+                <button
+                  type="button"
+                  onClick={() => navigate("/accounts/ledger-statement")}
+                  className="text-[11px] font-semibold text-blue-400 hover:underline cursor-pointer"
+                >
+                  View Ledger Statement →
+                </button>
+              </div>
+              <div className="flex-1 min-h-0 overflow-auto">
+                {isAccountsLoading ? (
+                  <div className="p-4 space-y-3 animate-pulse">
+                    {[1, 2, 3, 4, 5].map((n) => (
+                      <div key={n} className="flex items-center justify-between py-2 border-b border-line-soft/40">
+                        <div className="h-3 bg-white/15 rounded w-20" />
+                        <div className="h-3 bg-white/10 rounded w-16" />
+                        <div className="h-3 bg-white/15 rounded w-36" />
+                        <div className="h-3 bg-white/10 rounded w-20" />
+                        <div className="h-3 bg-white/15 rounded w-16" />
+                      </div>
+                    ))}
+                  </div>
+                ) : !accountsSummary || accountsSummary.recentTransactions.length === 0 ? (
+                  <div className="p-6 text-center text-xs text-ink-subtle">No recent transactions</div>
+                ) : (
+                  <table className="w-full text-left text-xs border-collapse">
+                    <thead className="bg-card-2 text-ink-subtle uppercase text-[10px] font-bold tracking-wide border-b border-line-soft sticky top-0 z-10">
+                      <tr>
+                        <th className="px-3 py-2 bg-card-2 border-r border-line-soft">Voucher No</th>
+                        <th className="px-2 py-2 bg-card-2 border-r border-line-soft">Type</th>
+                        <th className="px-3 py-2 bg-card-2 border-r border-line-soft">Party / Account</th>
+                        <th className="px-2 py-2 bg-card-2 border-r border-line-soft">Date</th>
+                        <th className="px-3 py-2 bg-card-2 text-right whitespace-nowrap">Amount</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-line-soft">
+                      {accountsSummary.recentTransactions.map((t) => {
+                        const typeColor: Record<string, string> = {
+                          SALES: "bg-emerald-500/10 text-emerald-500 border-emerald-500/20",
+                          PURCHASE: "bg-blue-500/10 text-blue-500 border-blue-500/20",
+                          RECEIPT: "bg-green-500/10 text-green-500 border-green-500/20",
+                          PAYMENT: "bg-rose-500/10 text-rose-500 border-rose-500/20",
+                          JOURNAL: "bg-purple-500/10 text-purple-500 border-purple-500/20",
+                          CONTRA: "bg-amber-500/10 text-amber-500 border-amber-500/20",
+                        };
+                        const party = t.debitLedger || t.creditLedger || t.narration || "-";
+                        return (
+                          <tr key={t.id} className="hover:bg-card-2 transition-colors border-b border-line-soft last:border-0">
+                            <td className="px-3 py-2 font-mono font-semibold text-blue-400 whitespace-nowrap text-[11px] border-r border-line-soft">{t.voucherNo}</td>
+                            <td className="px-2 py-2 border-r border-line-soft">
+                              <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold border ${typeColor[t.type] || "bg-card-2 text-ink-subtle border-line"}`}>
+                                {t.type}
+                              </span>
+                            </td>
+                            <td className="px-3 py-2 text-ink truncate max-w-[200px] text-[11px] font-medium border-r border-line-soft">{party}</td>
+                            <td className="px-2 py-2 font-mono text-[10px] text-ink-muted whitespace-nowrap border-r border-line-soft">
+                              {formatDate(t.date)}
+                            </td>
+                            <td className="px-3 py-2 text-right font-mono font-bold text-ink whitespace-nowrap text-[11px]">
+                              ₹{Number(t.amount).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                )}
+              </div>
             </div>
-            <div className="flex-1 min-h-0 overflow-auto">
-              {isAccountsLoading ? (
-                <div className="p-4 space-y-3 animate-pulse">
-                  {[1, 2, 3, 4, 5].map((n) => (
-                    <div key={n} className="flex items-center justify-between py-2 border-b border-line-soft/40">
-                      <div className="h-3 bg-white/15 rounded w-20" />
-                      <div className="h-3 bg-white/10 rounded w-16" />
-                      <div className="h-3 bg-white/15 rounded w-36" />
-                      <div className="h-3 bg-white/10 rounded w-20" />
-                      <div className="h-3 bg-white/15 rounded w-16" />
-                    </div>
-                  ))}
-                </div>
-              ) : !accountsSummary || accountsSummary.recentTransactions.length === 0 ? (
-                <div className="p-6 text-center text-xs text-ink-subtle">No recent transactions</div>
-              ) : (
-                <table className="w-full text-left text-xs border-collapse">
-                  <thead className="bg-card-2 text-ink-subtle uppercase text-[10px] font-bold tracking-wide border-b border-line-soft sticky top-0 z-10">
-                    <tr>
-                      <th className="px-3 py-2 bg-card-2 border-r border-line-soft">Voucher No</th>
-                      <th className="px-2 py-2 bg-card-2 border-r border-line-soft">Type</th>
-                      <th className="px-3 py-2 bg-card-2 border-r border-line-soft">Party / Account</th>
-                      <th className="px-2 py-2 bg-card-2 border-r border-line-soft">Date</th>
-                      <th className="px-3 py-2 bg-card-2 text-right whitespace-nowrap">Amount</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-line-soft">
-                    {accountsSummary.recentTransactions.map((t) => {
-                      const typeColor: Record<string, string> = {
-                        SALES: "bg-emerald-500/10 text-emerald-500 border-emerald-500/20",
-                        PURCHASE: "bg-blue-500/10 text-blue-500 border-blue-500/20",
-                        RECEIPT: "bg-green-500/10 text-green-500 border-green-500/20",
-                        PAYMENT: "bg-rose-500/10 text-rose-500 border-rose-500/20",
-                        JOURNAL: "bg-purple-500/10 text-purple-500 border-purple-500/20",
-                        CONTRA: "bg-amber-500/10 text-amber-500 border-amber-500/20",
-                      };
-                      const party = t.debitLedger || t.creditLedger || t.narration || "-";
-                      return (
-                        <tr key={t.id} className="hover:bg-card-2 transition-colors border-b border-line-soft last:border-0">
-                          <td className="px-3 py-2 font-mono font-semibold text-blue-400 whitespace-nowrap text-[11px] border-r border-line-soft">{t.voucherNo}</td>
-                          <td className="px-2 py-2 border-r border-line-soft">
-                            <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold border ${typeColor[t.type] || "bg-card-2 text-ink-subtle border-line"}`}>
-                              {t.type}
-                            </span>
-                          </td>
-                          <td className="px-3 py-2 text-ink truncate max-w-[200px] text-[11px] font-medium border-r border-line-soft">{party}</td>
-                          <td className="px-2 py-2 font-mono text-[10px] text-ink-muted whitespace-nowrap border-r border-line-soft">
-                            {formatDate(t.date)}
-                          </td>
-                          <td className="px-3 py-2 text-right font-mono font-bold text-ink whitespace-nowrap text-[11px]">
-                            ₹{Number(t.amount).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              )}
-            </div>
-          </div>
+          )}
         </div>
+        )}
 
         {/* ══════════════════════════════════════════════════════
            ROW 3.5  –  Purchase Overdue (Left) + Payment Overdue (Right)
            ══════════════════════════════════════════════════════ */}
-        {accountsSummary && (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 sm:gap-4 mb-4 sm:mb-6">
+        {accountsSummary && (showPurchaseOverdue || showPaymentOverdue) && (
+          <div className={`grid grid-cols-1 ${showPurchaseOverdue && showPaymentOverdue ? "lg:grid-cols-2" : "grid-cols-1"} gap-3 sm:gap-4 mb-4 sm:mb-6`}>
             {/* Purchase Overdue */}
-            <div className="bg-card border border-line-soft rounded-xl shadow-md flex flex-col overflow-hidden" style={{ height: "420px" }}>
+            {showPurchaseOverdue && (
+              <div className="bg-card border border-line-soft rounded-xl shadow-md flex flex-col overflow-hidden" style={{ height: "420px" }}>
               <div className="shrink-0 px-3.5 py-2.5 border-b border-line-soft flex items-center justify-between">
                 <div className="text-[12px] uppercase tracking-wider font-extrabold text-ink flex items-center gap-1.5">
                   <FaShoppingCart className="text-amber-400 text-xs" />
@@ -1554,9 +1584,11 @@ const DashboardPage: React.FC = () => {
                 </div>
               )}
             </div>
+            )}
 
             {/* Payment Overdue */}
-            <div className="bg-card border border-line-soft rounded-xl shadow-md flex flex-col overflow-hidden" style={{ height: "420px" }}>
+            {showPaymentOverdue && (
+              <div className="bg-card border border-line-soft rounded-xl shadow-md flex flex-col overflow-hidden" style={{ height: "420px" }}>
               <div className="shrink-0 px-3.5 py-2.5 border-b border-line-soft flex items-center justify-between">
                 <div className="text-[12px] uppercase tracking-wider font-extrabold text-ink flex items-center gap-1.5">
                   <FaMoneyBillWave className="text-rose-400 text-xs" />
@@ -1618,15 +1650,18 @@ const DashboardPage: React.FC = () => {
                 </div>
               )}
             </div>
+            )}
           </div>
         )}
 
         {/* ══════════════════════════════════════════════════════
            ROW 4  –  Customer Product Purchase Report (Left) + Sales Person Location (Right)
            ══════════════════════════════════════════════════════ */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 sm:gap-4 mb-4 sm:mb-6">
-          {/* Customer Product Purchase Report — in-card drill-down view */}
-          <div className="bg-card border border-line-soft rounded-xl shadow-md flex flex-col overflow-hidden h-[460px] min-h-[460px]">
+        {(showCustomerReport || showSalesMap) && (
+          <div className={`grid grid-cols-1 ${showCustomerReport && showSalesMap ? "lg:grid-cols-2" : "grid-cols-1"} gap-3 sm:gap-4 mb-4 sm:mb-6`}>
+            {/* Customer Product Purchase Report — in-card drill-down view */}
+            {showCustomerReport && (
+              <div className="bg-card border border-line-soft rounded-xl shadow-md flex flex-col overflow-hidden h-[460px] min-h-[460px]">
             {/* Header */}
             <div className="shrink-0 px-3 py-2 border-b border-line-soft flex items-center justify-between gap-2">
               {selectedCustomerReport ? (
@@ -1920,21 +1955,38 @@ const DashboardPage: React.FC = () => {
               </div>
             )}
           </div>
+          )}
 
           {/* Sales Person Live GPS Interactive Map */}
-          <SalesPersonLiveMap />
+          {showSalesMap && (
+            <SalesPersonLiveMap />
+          )}
         </div>
+        )}
 
         {/* ══════════════════════════════════════════════════════
-           ROW 4  –  INVENTORY & STOCK INTELLIGENCE (Multi-Chart & Reorder Alerts)
+           ROW 5  –  INVENTORY & STOCK INTELLIGENCE (Multi-Chart & Reorder Alerts)
            ══════════════════════════════════════════════════════ */}
-        <InventoryStockIntelligence
-          rawMaterials={rawMaterials}
-          rawMaterialStocks={rawMaterialStocks}
-          finishedGoodsStocks={finishedGoodsStocks}
-          allProducts={allProducts}
-          isParentLoading={isDashboardLoading}
-        />
+        {showInventory && (
+          <InventoryStockIntelligence
+            rawMaterials={rawMaterials}
+            rawMaterialStocks={rawMaterialStocks}
+            finishedGoodsStocks={finishedGoodsStocks}
+            allProducts={allProducts}
+            isParentLoading={isDashboardLoading}
+          />
+        )}
+
+        {/* ── Fallback when all dashboard widgets are disabled for current role ── */}
+        {!showOverview && !showTrend && !showTasks && !showRecentSales && !showAlerts && !showRecentTransactions && !showTopProducts && !showPurchaseOverdue && !showPaymentOverdue && !showCustomerReport && !showSalesMap && !showInventory && (
+          <div className="flex flex-col items-center justify-center py-20 text-center text-ink-muted bg-card border border-line-soft rounded-2xl p-8">
+            <LuLayoutDashboard size={48} className="mb-3 opacity-30 text-ink-subtle" />
+            <h3 className="text-base font-bold text-ink">No Dashboard Widgets Assigned</h3>
+            <p className="text-xs text-ink-subtle max-w-sm mt-1">
+              Your role does not currently have permission to view any dashboard cards. Please contact your administrator to configure your dashboard permissions.
+            </p>
+          </div>
+        )}
       </div>
     </div>
   );

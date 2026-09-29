@@ -17,13 +17,18 @@ export interface ModulePermission {
 
 export const PERMISSION_REGISTRY: ModulePermission[] = [
   // ── Dashboard Widgets ────────────────────────────────────────────────────────
-  { module: "dash-overview",      actions: ["view"], description: "Dashboard Overview Stats" },
-  { module: "dash-trend",         actions: ["view"], description: "Dashboard Sales & Purchase Trend" },
-  { module: "dash-tasks",         actions: ["view"], description: "Dashboard Today's Tasks" },
-  { module: "dash-inventory",     actions: ["view"], description: "Dashboard Stock / Inventory" },
-  { module: "dash-machines",      actions: ["view"], description: "Dashboard Machine Overview" },
-  { module: "dash-top-products",  actions: ["view"], description: "Dashboard Top Products" },
-  { module: "dash-recent-sales",  actions: ["view"], description: "Dashboard Recent Sales Orders" },
+  { module: "dash-overview",            actions: ["view"], description: "Dashboard Overview Stats" },
+  { module: "dash-trend",               actions: ["view"], description: "Dashboard Sales & Purchase Trend" },
+  { module: "dash-tasks",               actions: ["view"], description: "Dashboard Today's Tasks" },
+  { module: "dash-recent-sales",        actions: ["view"], description: "Dashboard Recent Sales Orders" },
+  { module: "dash-alerts",              actions: ["view"], description: "Dashboard Alerts" },
+  { module: "dash-recent-transactions", actions: ["view"], description: "Dashboard Recent Transactions" },
+  { module: "dash-top-products",        actions: ["view"], description: "Dashboard Top Products" },
+  { module: "dash-purchase-overdue",    actions: ["view"], description: "Dashboard Purchase Overdue" },
+  { module: "dash-payment-overdue",     actions: ["view"], description: "Dashboard Payment Overdue" },
+  { module: "dash-customer-report",     actions: ["view"], description: "Dashboard Customer Purchase Report" },
+  { module: "dash-sales-map",           actions: ["view"], description: "Dashboard Sales Person Live Map" },
+  { module: "dash-inventory",           actions: ["view"], description: "Dashboard Stock / Inventory Intelligence" },
 
   // ── Administration ──────────────────────────────────────────────────────────
   { module: "users",             actions: ["view","create","edit","delete","export"], description: "System Users" },
@@ -116,9 +121,12 @@ export const PERMISSION_REGISTRY: ModulePermission[] = [
   // ── Payroll ──────────────────────────────────────────────────────────────────
   { module: "payroll",              actions: ["view","create","edit","delete","export"], description: "Payroll Dashboard" },
   { module: "payroll-run",          actions: ["view","create","edit","delete","export"], description: "Payroll Run" },
-  { module: "payroll-settings",     actions: ["view","create","edit","delete","export"], description: "Payroll Settings" },
   { module: "payroll-attendance",   actions: ["view","create","edit","delete","export"], description: "Attendance" },
+  { module: "payroll-bonus",        actions: ["view","create","edit","delete","export"], description: "Bonus Calculation" },
   { module: "payroll-advance",      actions: ["view","create","edit","delete","export"], description: "Salary Advance" },
+  { module: "payroll-settings",     actions: ["view","create","edit","delete","export"], description: "Payroll Settings" },
+  { module: "payroll-weekly-report", actions: ["view","export"],                       description: "Weekly Payroll Report" },
+  { module: "payroll-monthly-report",actions: ["view","export"],                       description: "Monthly Payroll Report" },
   { module: "payroll-extended-comp", actions: ["view","export"],                       description: "Extended Compensation" },
 ];
 

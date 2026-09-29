@@ -271,8 +271,23 @@ const AppRoutes = () => {
             {/* ================================================================= */}
             {/* CORE & DASHBOARD                                                  */}
             {/* ================================================================= */}
-            <Route index element={<Dashboard />} />
-            <Route path="/dashboard" element={<Dashboard />} />
+            <Route element={<ProtectedRoute permissionAny={[
+              "dash-overview.view",
+              "dash-trend.view",
+              "dash-tasks.view",
+              "dash-recent-sales.view",
+              "dash-alerts.view",
+              "dash-recent-transactions.view",
+              "dash-top-products.view",
+              "dash-purchase-overdue.view",
+              "dash-payment-overdue.view",
+              "dash-customer-report.view",
+              "dash-sales-map.view",
+              "dash-inventory.view",
+            ]} />}>
+              <Route index element={<Dashboard />} />
+              <Route path="/dashboard" element={<Dashboard />} />
+            </Route>
             <Route path="/company/edit" element={<CompanySettings />} />
             <Route path="/settings" element={<Settings />} />
 
@@ -697,7 +712,16 @@ const AppRoutes = () => {
             </Route>
 
             {/* ---------- Payroll ---------- */}
-            <Route element={<ProtectedRoute permissionAny={["payroll.view", "payroll-run.view", "payroll-settings.view", "payroll-attendance.view", "payroll-advance.view"]} />}>
+            <Route element={<ProtectedRoute permissionAny={[
+              "payroll.view",
+              "payroll-run.view",
+              "payroll-settings.view",
+              "payroll-attendance.view",
+              "payroll-advance.view",
+              "payroll-bonus.view",
+              "payroll-weekly-report.view",
+              "payroll-monthly-report.view",
+            ]} />}>
               <Route path="/payroll" element={<PayrollDashboard />} />
               <Route path="/payroll/run" element={<PayrollRun />} />
               <Route path="/payroll/settings" element={<PayrollSettings />} />

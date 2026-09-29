@@ -16,6 +16,20 @@ export const sidebarItems: SidebarItem[] = [
     icon: FiPieChart,
     path: "/dashboard",
     activePaths: ["/dashboard"],
+    permissionAny: [
+      "dash-overview.view",
+      "dash-trend.view",
+      "dash-tasks.view",
+      "dash-recent-sales.view",
+      "dash-alerts.view",
+      "dash-recent-transactions.view",
+      "dash-top-products.view",
+      "dash-purchase-overdue.view",
+      "dash-payment-overdue.view",
+      "dash-customer-report.view",
+      "dash-sales-map.view",
+      "dash-inventory.view",
+    ],
   },
 
   // ── 2. Administration (General Masters + Configuration + Users & Roles) ──
@@ -37,17 +51,9 @@ export const sidebarItems: SidebarItem[] = [
       // ── 1. Masters (General Masters) ──
       {
         title: "Masters",
-        permissionAny: [
-          "customers.view",
-          "suppliers.view",
-          "employees.view",
-          "machines.view",
-          "shifts.view",
-        ],
         children: [
           {
             title: "Customers",
-            permission: "customers.view",
             children: [
               { title: "Add", path: "/customers/create", permission: "customers.create" },
               { title: "List", path: "/customers", permission: "customers.view", badge: "Alt+K" },
@@ -61,7 +67,6 @@ export const sidebarItems: SidebarItem[] = [
           },
           {
             title: "Suppliers",
-            permission: "suppliers.view",
             children: [
               { title: "Add", path: "/suppliers/create", permission: "suppliers.create" },
               { title: "List", path: "/suppliers", permission: "suppliers.view", badge: "Alt+W" },
@@ -69,7 +74,6 @@ export const sidebarItems: SidebarItem[] = [
           },
           {
             title: "Employees",
-            permission: "employees.view",
             children: [
               {
                 title: "Add",
@@ -86,7 +90,6 @@ export const sidebarItems: SidebarItem[] = [
           },
           {
             title: "Machines",
-            permission: "machines.view",
             children: [
               {
                 title: "Add",
@@ -103,7 +106,6 @@ export const sidebarItems: SidebarItem[] = [
           },
           {
             title: "Shifts",
-            permission: "shifts.view",
             children: [
               {
                 title: "Add",
@@ -118,11 +120,9 @@ export const sidebarItems: SidebarItem[] = [
       // ── 2. Users & Roles ──
       {
         title: "Users & Roles",
-        permissionAny: ["roles.view", "departments.view", "role-permissions.view", "users.view"],
         children: [
           {
             title: "Roles",
-            permission: "roles.view",
             children: [
               { title: "Add", path: "/roles?action=add", permission: "roles.create" },
               { title: "List", path: "/roles", permission: "roles.view" },
@@ -130,7 +130,6 @@ export const sidebarItems: SidebarItem[] = [
           },
           {
             title: "Departments",
-            permission: "departments.view",
             children: [
               { title: "Add", path: "/departments?action=add", permission: "departments.create" },
               { title: "List", path: "/departments", permission: "departments.view" },
@@ -205,18 +204,9 @@ export const sidebarItems: SidebarItem[] = [
       // ── 1. Inventory Masters ──
       {
         title: "Inventory Masters",
-        permissionAny: [
-          "categories.view",
-          "stores.view",
-          "raw_materials.view",
-          "wastage-store.view",
-          "products.view",
-          "sales_products.view",
-        ],
         children: [
           {
             title: "Categories",
-            permission: "categories.view",
             children: [
               {
                 title: "Add",
@@ -232,7 +222,6 @@ export const sidebarItems: SidebarItem[] = [
           },
           {
             title: "Storage Stores",
-            permission: "stores.view",
             children: [
               {
                 title: "Add",
@@ -248,7 +237,6 @@ export const sidebarItems: SidebarItem[] = [
           },
           {
             title: "Raw Materials",
-            permission: "raw_materials.view",
             children: [
               {
                 title: "Add",
@@ -264,7 +252,6 @@ export const sidebarItems: SidebarItem[] = [
           },
           {
             title: "Wastage Store",
-            permission: "wastage-store.view",
             children: [
               {
                 title: "Add",
@@ -280,7 +267,6 @@ export const sidebarItems: SidebarItem[] = [
           },
           {
             title: "Production Products",
-            permission: "products.view",
             children: [
               {
                 title: "Add",
@@ -292,7 +278,6 @@ export const sidebarItems: SidebarItem[] = [
           },
           {
             title: "Sales Products",
-            permission: "sales_products.view",
             children: [
               {
                 title: "Add",
@@ -311,7 +296,6 @@ export const sidebarItems: SidebarItem[] = [
       // ── 2. Stock Adjustments ──
       {
         title: "Stock Adjustments",
-        permission: "stock-adjustments.view",
         children: [
           { title: "Add", path: "/inventory/stock-adjustments/create", permission: "stock-adjustments.create" },
           { title: "List", path: "/inventory/stock-adjustments", permission: "stock-adjustments.view" },
@@ -320,7 +304,6 @@ export const sidebarItems: SidebarItem[] = [
       // ── 3. Stock Status ──
       {
         title: "Stock Status",
-        permissionAny: ["raw_material_stocks.view", "finished_goods_stocks.view", "wastage-stock.view", "eod-stock.view"],
         children: [
           { title: "Raw Material Stock", path: "/stock", permission: "raw_material_stocks.view", badge: "Ctrl+K" },
           { title: "Finished Goods Stock", path: "/finished-stock", permission: "finished_goods_stocks.view" },
@@ -370,9 +353,9 @@ export const sidebarItems: SidebarItem[] = [
     ],
     children: [
       // ── 1. Sales Order ──
+      // ── 1. Sales Order ──
       {
         title: "Sales Order",
-        permission: "sales-orders.view",
         children: [
           { title: "Add", path: "/sales-order/create", permission: "sales-orders.create", badge: "Ctrl+O" },
           { title: "List", path: "/sales-order", permission: "sales-orders.view" },
@@ -381,7 +364,6 @@ export const sidebarItems: SidebarItem[] = [
       // ── 2. Sales Invoice ──
       {
         title: "Sales Invoice",
-        permission: "sales-invoices.view",
         children: [
           { title: "Add", path: "/sales-invoices/create", permission: "sales-invoices.create", badge: "Ctrl+V" },
           { title: "List", path: "/sales-invoices", permission: "sales-invoices.view", badge: "Ctrl+I" },
@@ -390,7 +372,6 @@ export const sidebarItems: SidebarItem[] = [
       // ── 3. Sales Return (Cr. Note) ──
       {
         title: "Sales Return (Cr. Note)",
-        permission: "sales-returns.view",
         children: [
           { title: "Add", path: "/sales-returns/create", permission: "sales-returns.create" },
           { title: "List", path: "/sales-returns", permission: "sales-returns.view" },
@@ -399,7 +380,6 @@ export const sidebarItems: SidebarItem[] = [
       // ── 4. Purchase Order ──
       {
         title: "Purchase Order",
-        permission: "purchaseOrders.view",
         children: [
           { title: "Add", path: "/purchase-orders/create", permission: "purchaseOrders.create", badge: "Ctrl+X" },
           { title: "List", path: "/purchase-orders", permission: "purchaseOrders.view", badge: "Alt+O" },
@@ -408,7 +388,6 @@ export const sidebarItems: SidebarItem[] = [
       // ── 5. Purchase Invoice ──
       {
         title: "Purchase Invoice",
-        permission: "invoice.view",
         children: [
           { title: "Add", path: "/invoice/create", permission: "invoice.create", badge: "Ctrl+U" },
           { title: "List", path: "/invoice", permission: "invoice.view", badge: "Ctrl+G" },
@@ -417,7 +396,6 @@ export const sidebarItems: SidebarItem[] = [
       // ── 6. Purchase Return (Dr. Note) ──
       {
         title: "Purchase Return (Dr. Note)",
-        permission: "purchase-returns.view",
         children: [
           { title: "Add", path: "/purchase-returns/create", permission: "purchase-returns.create" },
           { title: "List", path: "/purchase-returns", permission: "purchase-returns.view" },
@@ -426,7 +404,6 @@ export const sidebarItems: SidebarItem[] = [
       // ── 7. Receipt Voucher ──
       {
         title: "Receipt",
-        permission: "vouchers.view",
         children: [
           { title: "Add", path: "/accounts/receipt-voucher/add", permission: "vouchers.create", badge: "Ctrl+R" },
           { title: "Modify", path: "/accounts/receipt-voucher/modify", permission: "vouchers.update" },
@@ -436,7 +413,6 @@ export const sidebarItems: SidebarItem[] = [
       // ── 8. Payment Voucher ──
       {
         title: "Payment",
-        permission: "vouchers.view",
         children: [
           { title: "Add", path: "/accounts/payment-voucher/add", permission: "vouchers.create", badge: "Ctrl+P" },
           { title: "Modify", path: "/accounts/payment-voucher/modify", permission: "vouchers.update" },
@@ -446,7 +422,6 @@ export const sidebarItems: SidebarItem[] = [
       // ── 9. Expenses ──
       {
         title: "Expenses",
-        permission: "vouchers.view",
         children: [
           { title: "Add", path: "/expenses/add", permission: "vouchers.create" },
           { title: "Modify", path: "/expenses/modify", permission: "vouchers.update" },
@@ -456,7 +431,6 @@ export const sidebarItems: SidebarItem[] = [
       // ── 10. Journal Entry ──
       {
         title: "Journal",
-        permission: "vouchers.view",
         children: [
           { title: "Add", path: "/accounts/journal-entry/add", permission: "vouchers.create", badge: "Ctrl+J" },
           { title: "Modify", path: "/accounts/journal-entry/modify", permission: "vouchers.update" },
@@ -466,7 +440,6 @@ export const sidebarItems: SidebarItem[] = [
       // ── 11. Contra Entry ──
       {
         title: "Contra",
-        permission: "vouchers.view",
         children: [
           { title: "Add", path: "/accounts/contra-entry/add", permission: "vouchers.create" },
           { title: "Modify", path: "/accounts/contra-entry/modify", permission: "vouchers.update" },
@@ -476,7 +449,6 @@ export const sidebarItems: SidebarItem[] = [
       // ── 12. Quotations ──
       {
         title: "Quotations",
-        permission: "quotations.view",
         children: [
           { title: "Add", path: "/quatation-order/create", permission: "quotations.create" },
           { title: "List", path: "/quatation-order", permission: "quotations.view", badge: "Ctrl+Q" },
@@ -499,13 +471,21 @@ export const sidebarItems: SidebarItem[] = [
     ],
     permissionAny: [
       "sales-orders.view",
+      "sales-orders.create",
       "quotations.view",
+      "quotations.create",
       "sales-invoices.view",
+      "sales-invoices.create",
       "sales-returns.view",
+      "sales-returns.create",
       "purchaseOrders.view",
+      "purchaseOrders.create",
       "invoice.view",
+      "invoice.create",
       "purchase-returns.view",
+      "purchase-returns.create",
       "vouchers.view",
+      "vouchers.create",
     ],
   },
 
@@ -523,7 +503,6 @@ export const sidebarItems: SidebarItem[] = [
       // ── Production Orders ──
       {
         title: "Production Orders",
-        permission: "production_orders.view",
         children: [
           { title: "Add", path: "/production-orders/create", permission: "production_orders.create" },
           { title: "List", path: "/production-orders", permission: "production_orders.view", badge: "Alt+U" },
@@ -532,7 +511,6 @@ export const sidebarItems: SidebarItem[] = [
       // ── Daily Machine Planning ──
       {
         title: "Daily Machine Planning",
-        permission: "daily-machine-planning.view",
         children: [
           { title: "Add", path: "/daily-production-plans/create", permission: "daily-machine-planning.create" },
           { title: "List", path: "/daily-machine-planning", permission: "daily-machine-planning.view" },
@@ -541,7 +519,6 @@ export const sidebarItems: SidebarItem[] = [
       // ── Dispatch ──
       {
         title: "Goods Dispatch",
-        permission: "goods-dispatch.view",
         children: [
           { title: "Add", path: "/production/goods-dispatch/create", permission: "goods-dispatch.create" },
           { title: "List", path: "/production/goods-dispatch", permission: "goods-dispatch.view" },
@@ -962,7 +939,6 @@ export const sidebarItems: SidebarItem[] = [
         children: [
           {
             title: "Bank Accounts",
-            permission: "accounts.view",
             children: [
               { title: "Add", path: "/accounts/bank-accounts?action=add", permission: "accounts.create" },
               { title: "List", path: "/accounts/bank-accounts", permission: "accounts.view" },
@@ -1042,10 +1018,12 @@ export const sidebarItems: SidebarItem[] = [
     pathsByPermission: [
       { permission: "payroll.view", path: "/payroll" },
       { permission: "payroll-run.view", path: "/payroll/run" },
-      { permission: "payroll-settings.view", path: "/payroll/settings" },
       { permission: "payroll-attendance.view", path: "/payroll/attendance" },
+      { permission: "payroll-bonus.view", path: "/payroll/bonus" },
       { permission: "payroll-advance.view", path: "/payroll/advance" },
-      { permission: "payroll.view", path: "/payroll/bonus" },
+      { permission: "payroll-settings.view", path: "/payroll/settings" },
+      { permission: "payroll-weekly-report.view", path: "/payroll/weekly-report" },
+      { permission: "payroll-monthly-report.view", path: "/payroll/monthly-report" },
     ],
     children: [
       {
@@ -1066,7 +1044,7 @@ export const sidebarItems: SidebarItem[] = [
       {
         title: "Bonus Calculation",
         path: "/payroll/bonus",
-        permission: "payroll.view",
+        permission: "payroll-bonus.view",
       },
       {
         title: "Salary Advances",
@@ -1081,12 +1059,12 @@ export const sidebarItems: SidebarItem[] = [
       {
         title: "Weekly Payroll Report",
         path: "/payroll/weekly-report",
-        permission: "payroll.view",
+        permission: "payroll-weekly-report.view",
       },
       {
         title: "Monthly Payroll Report",
         path: "/payroll/monthly-report",
-        permission: "payroll.view",
+        permission: "payroll-monthly-report.view",
       },
     ],
     activePaths: [
@@ -1102,9 +1080,12 @@ export const sidebarItems: SidebarItem[] = [
     permissionAny: [
       "payroll.view",
       "payroll-run.view",
-      "payroll-settings.view",
       "payroll-attendance.view",
+      "payroll-bonus.view",
       "payroll-advance.view",
+      "payroll-settings.view",
+      "payroll-weekly-report.view",
+      "payroll-monthly-report.view",
     ],
   },
 ];
