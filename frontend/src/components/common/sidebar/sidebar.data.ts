@@ -907,9 +907,9 @@ export const sidebarItems: SidebarItem[] = [
   {
     title: "Display",
     icon: FiBarChart2,
-    path: "/company/view",
+    path: "/accounts/trial-balance",
     pathsByPermission: [
-      { permission: "company-settings.view", path: "/company/view" },
+      // { permission: "company-settings.view", path: "/company/view" },
       { permission: "accounts.view", path: "/accounts/trial-balance" },
       { permission: "payable.view", path: "/accounts/payable" },
       { permission: "receivable.view", path: "/accounts/receivable" },
@@ -917,11 +917,11 @@ export const sidebarItems: SidebarItem[] = [
     ],
     children: [
       // ── Company Profile ──
-      {
-        title: "Company Profile",
-        path: "/company/view",
-        permission: "company-settings.view",
-      },
+      // {
+      //   title: "Company Profile",
+      //   path: "/company/view",
+      //   permission: "company-settings.view",
+      // },
       // ── Final Results (Financial Statements) ──
       {
         title: "Final Results",
@@ -979,7 +979,7 @@ export const sidebarItems: SidebarItem[] = [
       },
     ],
     activePaths: [
-      "/company/view",
+      // "/company/view",
       "/accounts/trial-balance",
       "/accounts/profit-loss",
       "/accounts/balance-sheet",

@@ -334,7 +334,7 @@ class ProductShiftRecordService {
     const highestRecords = await prisma.productShiftRecord.findMany({
       where: whereClause,
       include: {
-        product: { select: { id: true, productName: true, productCode: true } },
+        product: { select: { id: true, productName: true, productCode: true, includeInEmployeeLeaderboard: true } },
         machine: { select: { machineId: true, machineName: true } },
         operators: {
           include: {
@@ -347,8 +347,13 @@ class ProductShiftRecordService {
       orderBy: { achievedQty: "desc" },
     });
 
+    // Filter out products that have includeInEmployeeLeaderboard set to false
+    const eligibleRecords = highestRecords.filter(
+      (rec) => rec.product?.includeInEmployeeLeaderboard !== false
+    );
+
     // Cache employees for legacy records where operators relation is not yet linked
-    const unlinkedRecords = highestRecords.filter((r) => (!r.operators || r.operators.length === 0) && r.operatorIds);
+    const unlinkedRecords = eligibleRecords.filter((r) => (!r.operators || r.operators.length === 0) && r.operatorIds);
     let legacyEmpMap = new Map<string, { id: bigint; empCode: string; fullName: string | null }>();
     if (unlinkedRecords.length > 0) {
       const allTokens = unlinkedRecords
@@ -392,7 +397,7 @@ class ProductShiftRecordService {
       }>;
     }>();
 
-    for (const rec of highestRecords) {
+    for (const rec of eligibleRecords) {
       let linkedEmps: Array<{ id: bigint; empCode: string; fullName: string | null }> = [];
       if (rec.operators && rec.operators.length > 0) {
         linkedEmps = rec.operators.map((o) => o.employee).filter(Boolean);
@@ -448,7 +453,9 @@ class ProductShiftRecordService {
 
     return {
       asOfDate: asOfDate || new Date().toISOString().split("T")[0],
-      totalActiveRecords: highestRecords.length,
+      totalProducts,
+      totalProductCount: totalProducts,
+      totalActiveRecords: eligibleRecords.length,
       lastResetAt: resetSetting?.value || null,
       leaderboard: sorted,
     };

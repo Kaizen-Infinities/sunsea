@@ -49,6 +49,7 @@ const initialFormState = {
     productType: "SALES_PRODUCTION",
     description: "",
     isActive: "true",
+    includeInEmployeeLeaderboard: "true",
     rate: "0.00",
     minimumQty: "",
     openingStockQty: "",
@@ -202,6 +203,7 @@ const ProductForm: React.FC = () => {
             productType: productData.productType || "SALES_PRODUCTION",
             description: productData.description || "",
             isActive: productData.isActive ? "true" : "false",
+            includeInEmployeeLeaderboard: productData.includeInEmployeeLeaderboard !== false ? "true" : "false",
             rate: productData.rate != null ? Number(productData.rate).toFixed(2) : "0.00",
             minimumQty: productData.minimumQty != null ? String(productData.minimumQty) : "",
             openingStockQty: latestStock ? String(latestStock.onHandQty) : "",
@@ -587,6 +589,7 @@ const ProductForm: React.FC = () => {
             payload.append("productType", formData.productType);
             if (formData.description) payload.append("description", formData.description);
             payload.append("isActive", String(formData.isActive === "true"));
+            payload.append("includeInEmployeeLeaderboard", String(formData.includeInEmployeeLeaderboard === "true"));
 
             if (formData.rate) payload.append("rate", formData.rate);
 
@@ -1009,6 +1012,7 @@ const ProductForm: React.FC = () => {
                             <TextInput label="Opening Stock Qty" name="openingStockQty" type="number" placeholder="0" required value={formData.openingStockQty} onChange={handleChange} error={errors.openingStockQty} disabled={isEditMode} />
                             <TextInput label="Minimum Stock Qty" name="minimumQty" type="number" placeholder="0" value={String(formData.minimumQty)} onChange={handleChange} required error={errors.minimumQty} />
                             <SelectInput label="Status" name="isActive" value={formData.isActive} options={[{ value: "true", label: "Active" }, { value: "false", label: "Inactive" }]} onChange={handleChange} />
+                            <SelectInput label="Count in Operator Highest" name="includeInEmployeeLeaderboard" value={formData.includeInEmployeeLeaderboard} options={[{ value: "true", label: "Yes (Count Operators)" }, { value: "false", label: "No (Product Only)" }]} onChange={handleChange} />
                             <TextInput label="Description" name="description" value={formData.description} placeholder="Enter catalogue description..." onChange={handleChange} />
                         </div>
                     </div>

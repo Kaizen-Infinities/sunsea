@@ -36,6 +36,27 @@ class ReportsController {
       new ApiResponse("Production order detailed report fetched successfully", report)
     );
   });
+
+  getDailyProductionReport = asyncHandler(async (req: Request, res: Response) => {
+    const {
+      startDate, endDate, machineId, shiftId, includePlanned,
+      page, limit
+    } = req.query;
+
+    const report = await reportsService.getDailyProductionReport({
+      startDate: startDate ? String(startDate) : undefined,
+      endDate: endDate ? String(endDate) : undefined,
+      machineId: machineId ? String(machineId) : undefined,
+      shiftId: shiftId ? String(shiftId) : undefined,
+      includePlanned: String(includePlanned) === "true",
+      page: page ? parseInt(String(page), 10) : 1,
+      limit: limit ? parseInt(String(limit), 10) : 25,
+    });
+
+    return res.status(200).json(
+      new ApiResponse("Daily production report fetched successfully", report)
+    );
+  });
   getSalesOrderReport = asyncHandler(async (req: Request, res: Response) => {
     const {
       startDate, endDate, orderNo, customerId, status,

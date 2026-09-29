@@ -57,16 +57,18 @@ const AuditLogPage: React.FC = () => {
   };
 
   const getActionBadge = (action: string) => {
-    let colors = { bg: '#f3f4f6', text: '#374151', border: '#e5e7eb' }; // default gray
-    
-    if (action === 'CREATE') colors = { bg: '#ecfdf5', text: '#059669', border: '#a7f3d0' };
-    else if (action === 'UPDATE') colors = { bg: '#fffbeb', text: '#d97706', border: '#fde68a' };
-    else if (action === 'DELETE') colors = { bg: '#fef2f2', text: '#dc2626', border: '#fecaca' };
-    else if (action === 'LOGIN_SUCCESS') colors = { bg: '#f0f9ff', text: '#0284c7', border: '#bae6fd' };
-    else if (action === 'LOGIN_FAILED') colors = { bg: '#fef2f2', text: '#b91c1c', border: '#fecaca' };
+    const actionStyles: Record<string, string> = {
+      CREATE: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-400 dark:border-emerald-800/50',
+      UPDATE: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-400 dark:border-amber-800/50',
+      DELETE: 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-400 dark:border-rose-800/50',
+      LOGIN_SUCCESS: 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/40 dark:text-sky-400 dark:border-sky-800/50',
+      LOGIN_FAILED: 'bg-red-50 text-red-700 border-red-200 dark:bg-red-950/40 dark:text-red-400 dark:border-red-800/50',
+    };
+
+    const style = actionStyles[action?.toUpperCase()] || 'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800/50 dark:text-slate-300 dark:border-slate-700';
 
     return (
-      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold tracking-wider uppercase shadow-sm border" style={{ backgroundColor: colors.bg, color: colors.text, borderColor: colors.border }}>
+      <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold tracking-wider uppercase shadow-2xs border ${style}`}>
         {action}
       </span>
     );
@@ -113,13 +115,21 @@ const AuditLogPage: React.FC = () => {
       header: "ENTITY",
       accessor: "entityName",
       render: (row) => {
-        const colors = ['text-blue-500', 'text-emerald-500', 'text-violet-500', 'text-amber-500', 'text-rose-500', 'text-cyan-500', 'text-indigo-500', 'text-fuchsia-500'];
-        let hash = 0;
-        for (let i = 0; i < row.entityName.length; i++) hash = row.entityName.charCodeAt(i) + ((hash << 5) - hash);
-        const color = colors[Math.abs(hash) % colors.length];
-        
+        const entityMap: Record<string, string> = {
+          PRODUCT: 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/40 dark:text-indigo-300 dark:border-indigo-800/40',
+          SUPPLIER: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800/40',
+          CUSTOMER: 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800/40',
+          SHIFT: 'bg-violet-50 text-violet-700 border-violet-200 dark:bg-violet-950/40 dark:text-violet-300 dark:border-violet-800/40',
+          MACHINE: 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/40 dark:text-sky-300 dark:border-sky-800/40',
+          EMPLOYEE: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800/40',
+          USER: 'bg-cyan-50 text-cyan-700 border-cyan-200 dark:bg-cyan-950/40 dark:text-cyan-300 dark:border-cyan-800/40',
+          ROLE: 'bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-950/40 dark:text-purple-300 dark:border-purple-800/40',
+        };
+        const entityUpper = (row.entityName || '').toUpperCase();
+        const style = entityMap[entityUpper] || 'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800/50 dark:text-slate-300 dark:border-slate-700';
+
         return (
-          <span className={`text-[12px] font-bold uppercase tracking-wider ${color}`}>
+          <span className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold tracking-wider uppercase border shadow-2xs ${style}`}>
             {row.entityName}
           </span>
         );
@@ -129,7 +139,10 @@ const AuditLogPage: React.FC = () => {
       header: "RECORD ID",
       accessor: "entityId",
       render: (row) => (
-        <span className="text-[11px] font-mono font-medium text-ink-subtle/80 bg-surface px-1.5 py-0.5 rounded border border-line truncate block max-w-[120px]" title={row.entityId}>
+        <span
+          className="text-xs font-mono font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-card-2 px-2 py-0.5 rounded border border-slate-200 dark:border-line-soft truncate block max-w-[130px] shadow-2xs"
+          title={row.entityId}
+        >
           {row.entityId}
         </span>
       ),
@@ -172,7 +185,7 @@ const AuditLogPage: React.FC = () => {
           <div>
             <h2 className="text-2xl font-bold text-ink flex items-center gap-2">
               System Audit Logs
-              <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-800 text-white shadow-xs dark:bg-slate-800/90 dark:text-slate-200 dark:border dark:border-slate-700/60">
+              <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-100 text-slate-700 border border-slate-200 dark:bg-card-2 dark:text-slate-200 dark:border-line-soft shadow-2xs">
                 {totalLogs ?? 0}
               </span>
             </h2>

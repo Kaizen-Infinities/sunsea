@@ -664,6 +664,7 @@ const ProductList: React.FC = () => {
                                 },
                                 { label: "Minimum Stock Qty", value: selectedProduct.minimumQty != null ? `${selectedProduct.minimumQty} PCS` : "N/A" },
                                 { label: "Status", value: selectedProduct.isActive ? "Active" : "Inactive" },
+                                { label: "Count in Operator Highest", value: selectedProduct.includeInEmployeeLeaderboard !== false ? "Yes" : "No" },
                                 { label: "Description", value: selectedProduct.description || "N/A", xs: 12 },
                             ]
                         }

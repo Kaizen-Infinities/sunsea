@@ -284,10 +284,22 @@ const Sidebar: React.FC<SidebarProps> = ({ onClose }) => {
   const formatRole = (userObj?: any) => {
     if (!userObj) return "User";
     if (userObj.isSuperAdmin) return "Super Admin";
-    const roleVal = userObj.role?.name || userObj.roleId || userObj.role;
+    const roleVal =
+      userObj.role?.name ||
+      userObj.roleName ||
+      userObj.roleId ||
+      (typeof userObj.role === "string" ? userObj.role : null) ||
+      (userObj.roles && userObj.roles.length > 0
+        ? userObj.roles[0]?.name || userObj.roles[0]
+        : null);
     if (!roleVal) return "User";
     if (typeof roleVal === "string") {
-      return roleVal.replace(/^ROLE_/, "").replace(/_/g, " ");
+      const cleaned = roleVal.replace(/^ROLE_/, "").replace(/_/g, " ").trim();
+      return cleaned
+        .toLowerCase()
+        .split(" ")
+        .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+        .join(" ");
     }
     return "User";
   };

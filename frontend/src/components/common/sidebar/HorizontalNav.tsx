@@ -289,15 +289,32 @@ const HorizontalNav = () => {
 
   const getInitials = (name?: string) => {
     if (!name) return "U";
-    return name.trim().charAt(0).toUpperCase();
+    const parts = name.trim().split(" ").filter(Boolean);
+    if (parts.length === 0) return "U";
+    if (parts.length === 1) return parts[0].charAt(0).toUpperCase();
+    return (parts[0].charAt(0) + parts[parts.length - 1].charAt(0)).toUpperCase();
   };
 
   const formatRole = (userObj?: any) => {
     if (!userObj) return "User";
     if (userObj.isSuperAdmin) return "Super Admin";
-    if (userObj.role && typeof userObj.role === 'object' && userObj.role.name) return userObj.role.name;
-    if (typeof userObj.role === 'string') return userObj.role;
-    if (userObj.roles && userObj.roles.length > 0 && userObj.roles[0].name) return userObj.roles[0].name;
+    const roleVal =
+      userObj.role?.name ||
+      userObj.roleName ||
+      userObj.roleId ||
+      (typeof userObj.role === "string" ? userObj.role : null) ||
+      (userObj.roles && userObj.roles.length > 0
+        ? userObj.roles[0]?.name || userObj.roles[0]
+        : null);
+    if (!roleVal) return "User";
+    if (typeof roleVal === "string") {
+      const cleaned = roleVal.replace(/^ROLE_/, "").replace(/_/g, " ").trim();
+      return cleaned
+        .toLowerCase()
+        .split(" ")
+        .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+        .join(" ");
+    }
     return "User";
   };
 

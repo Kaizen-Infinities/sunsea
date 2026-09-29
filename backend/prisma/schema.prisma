@@ -600,6 +600,7 @@ model Product {
   weightPerPiece            Decimal?                   @db.Decimal(10, 2)
   weightUom                 String                     @default("g") @map("weight_uom") @db.VarChar(10)
   isActive                  Boolean                    @default(true)
+  includeInEmployeeLeaderboard Boolean                 @default(true) @map("include_in_employee_leaderboard")
   createdBy                 String?
   modifiedBy                String?
   createdAt                 DateTime                   @default(now())

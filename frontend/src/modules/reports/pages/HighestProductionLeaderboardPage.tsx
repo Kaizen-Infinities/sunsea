@@ -38,6 +38,7 @@ interface LeaderboardEntry {
 const HighestProductionLeaderboardPage: React.FC = () => {
   const [loading, setLoading] = useState<boolean>(false);
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
+  const [totalProductCount, setTotalProductCount] = useState<number>(0);
   const [totalRecords, setTotalRecords] = useState<number>(0);
   const [lastResetAt, setLastResetAt] = useState<string | null>(null);
 
@@ -55,6 +56,7 @@ const HighestProductionLeaderboardPage: React.FC = () => {
       const res = await productShiftRecordService.fetchLeaderboard();
       const data = res?.leaderboard || [];
       setLeaderboard(data);
+      setTotalProductCount(res?.totalProductCount ?? res?.totalProducts ?? 0);
       setTotalRecords(res?.totalActiveRecords || 0);
       setLastResetAt(res?.lastResetAt || null);
     } catch (err) {
@@ -224,8 +226,11 @@ const HighestProductionLeaderboardPage: React.FC = () => {
         </div>
 
         {/* Sub-header Stats Bar */}
-        <div className="px-5 py-2.5 bg-card-2 border-b border-line flex items-center justify-between text-xs text-ink-muted">
-          <div className="flex items-center gap-4">
+        <div className="px-5 py-2.5 bg-card-2 border-b border-line flex items-center justify-between text-xs text-ink-muted flex-wrap gap-2">
+          <div className="flex items-center gap-5 flex-wrap">
+            <span>
+              Total Product Count: <strong className="font-bold text-ink">{totalProductCount}</strong>
+            </span>
             <span>
               Total Products Tracked: <strong className="font-bold text-ink">{totalRecords}</strong>
             </span>

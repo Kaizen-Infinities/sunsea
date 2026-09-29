@@ -1,9 +1,19 @@
 import { Router } from "express";
 import reportsController from "./reports.controller";
 import { authMiddleware } from "../../middleware/auth.middleware";
-import { requirePermission } from "../../middleware/permission.middleware";
+import { requirePermission, requireAnyPermission } from "../../middleware/permission.middleware";
 
 const router = Router();
+
+/**
+ * Daily Production Report
+ */
+router.get(
+  "/daily-production",
+  authMiddleware,
+  requireAnyPermission("production-reports.view", "reports.view"),
+  reportsController.getDailyProductionReport
+);
 
 /**
  * Machine Status & Efficiency Report

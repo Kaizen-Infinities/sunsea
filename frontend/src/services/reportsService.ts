@@ -18,13 +18,51 @@ export const reportsService = {
     return response.data;
   },
 
+  getDailyProductionReport: async (params?: {
+    startDate?: string;
+    endDate?: string;
+    machineId?: string;
+    shiftId?: string;
+    includePlanned?: boolean;
+    page?: number;
+    limit?: number;
+    [key: string]: any;
+  }) => {
+    const cleanParams: any = {};
+    if (params) {
+      Object.entries(params).forEach(([key, value]) => {
+        if (value !== "" && value !== undefined && value !== null) {
+          cleanParams[key] = value;
+        }
+      });
+    }
+    const response = await apiClient.get("/reports/daily-production", { params: cleanParams });
+    return response.data;
+  },
+
   getSalesOrderReport: async (params?: { page?: number; limit?: number; [key: string]: any }) => {
-    const response = await apiClient.get("/reports/sales-orders", { params });
+    const cleanParams: any = {};
+    if (params) {
+      Object.entries(params).forEach(([key, value]) => {
+        if (value !== "" && value !== undefined && value !== null) {
+          cleanParams[key] = value;
+        }
+      });
+    }
+    const response = await apiClient.get("/reports/sales-orders", { params: cleanParams });
     return response.data;
   },
 
   getPurchaseOrderReport: async (params?: { page?: number; limit?: number; [key: string]: any }) => {
-    const response = await apiClient.get("/reports/purchase-orders", { params });
+    const cleanParams: any = {};
+    if (params) {
+      Object.entries(params).forEach(([key, value]) => {
+        if (value !== "" && value !== undefined && value !== null) {
+          cleanParams[key] = value;
+        }
+      });
+    }
+    const response = await apiClient.get("/reports/purchase-orders", { params: cleanParams });
     return response.data;
   },
 

@@ -70,10 +70,22 @@ const TopNavbar: React.FC<NavbarProps> = ({
   const formatRole = (userObj?: UserProfile | null) => {
     if (!userObj) return "Visitor";
     if (userObj.isSuperAdmin) return "Super Admin";
-    const roleVal = userObj.role?.name || userObj.roleId || userObj.role;
+    const roleVal =
+      userObj.role?.name ||
+      (userObj as any)?.roleName ||
+      userObj.roleId ||
+      (typeof userObj.role === "string" ? userObj.role : null) ||
+      ((userObj as any)?.roles && (userObj as any).roles.length > 0
+        ? (userObj as any).roles[0]?.name || (userObj as any).roles[0]
+        : null);
     if (!roleVal) return "User";
     if (typeof roleVal === "string") {
-      return roleVal.replace(/^ROLE_/, "").replace(/_/g, " ");
+      const cleaned = roleVal.replace(/^ROLE_/, "").replace(/_/g, " ").trim();
+      return cleaned
+        .toLowerCase()
+        .split(" ")
+        .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+        .join(" ");
     }
     return "User";
   };

@@ -30,6 +30,18 @@ const ExportCSVButton = <T,>({
     const escapeCSVValue = (value: any) => {
         if (value === null || value === undefined) return '""';
         const stringValue = String(value);
+
+        // If it's already an Excel formula like ="...", escape inner quotes and wrap in CSV quotes
+        if (stringValue.startsWith('="') && stringValue.endsWith('"')) {
+            return `"${stringValue.replace(/"/g, '""')}"`;
+        }
+
+        // If it's a date in DD-MM-YYYY or YYYY-MM-DD or DD/MM/YYYY format, wrap in Excel text formula ="..."
+        // so Excel treats it as text and NEVER auto-formats it to '########' due to narrow columns!
+        if (/^\d{2}[-/]\d{2}[-/]\d{4}$/.test(stringValue) || /^\d{4}[-/]\d{2}[-/]\d{2}$/.test(stringValue)) {
+            return `"=""${stringValue}"""`;
+        }
+
         if (stringValue.includes(',') || stringValue.includes('"') || stringValue.includes('\n')) {
             return `"${stringValue.replace(/"/g, '""')}"`;
         }

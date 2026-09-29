@@ -1,4 +1,4 @@
-import { formatDate } from "../../../utils/dateUtils";
+import { formatDate, formatDateDMY } from "../../../utils/dateUtils";
 import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { toast } from "react-toastify";
 import DatePickerCalendar from "../../../components/ui/DatePickerCalendar/DatePickerCalendar";
@@ -6,6 +6,7 @@ import { reportsService } from "../../../services/reportsService";
 import { supplierService } from "../../../services/supplierService";
 import { DATE_RANGE_OPTIONS } from "../../../constants/selectOption";
 import SelectInput from "../../../components/form/SelectInput/SelectInput";
+import TextInput from "../../../components/form/TextInput/TextInput";
 import StatusBadge from "../../../components/ui/StatusBadge/Badge";
 import ExportCSVButton from "../../../components/ui/ExportCSVButton/ExportCSVButton";
 import Button from "../../../components/ui/Button/Button";
@@ -33,7 +34,7 @@ const PurchaseReportsCenter: React.FC = () => {
 
   const [suppliers, setSuppliers] = useState<any[]>([]);
   const [page, setPage] = useState(1);
-  const LIMIT = 10;
+  const [pageSize, setPageSize] = useState(25);
 
   const DEFAULT_COLUMNS = [
     "#", "PO NUMBER", "PO DATE", "DELIVERY DATE", "SUPPLIER", "BILLING ADDRESS",
@@ -69,17 +70,17 @@ const PurchaseReportsCenter: React.FC = () => {
   }, []);
 
   // Load report data via useListCache
-  const cacheKey = `purchaseReport:${page}:${LIMIT}:${startDate}:${endDate}:${poNumber}:${supplierId}:${status}`;
+  const cacheKey = `purchaseReport:${page}:${pageSize}:${startDate}:${endDate}:${poNumber}:${supplierId}:${status}`;
 
   const fetcher = useCallback(async (_signal: AbortSignal) => {
     const res = await reportsService.getPurchaseOrderReport({
       startDate, endDate, poNumber, supplierId, status,
-      page, limit: LIMIT,
+      page, limit: pageSize,
     });
-    const data = res?.data?.data || [];
-    const tp = res?.data?.totalPages || 1;
-    return { data, total: tp * LIMIT };
-  }, [startDate, endDate, poNumber, supplierId, status, page]);
+    const data = res?.data?.data || res?.data || [];
+    const total = res?.data?.total ?? res?.total ?? 0;
+    return { data, total };
+  }, [startDate, endDate, poNumber, supplierId, status, page, pageSize]);
 
   const { data: backendReports, total, loading: loadingBackend } = useListCache({
     cacheKey,
@@ -87,13 +88,22 @@ const PurchaseReportsCenter: React.FC = () => {
     fetcher,
   });
 
-  const totalPages = Math.ceil((total || 0) / LIMIT) || 1;
+  const totalPages = Math.ceil((total || 0) / pageSize) || 1;
 
-  const { csvData, csvColumns, csvFilename } = useMemo(() => {
+  // Fetch full dataset for CSV export without pagination limit
+  const fetchCSVAllData = useCallback(async () => {
+    const res = await reportsService.getPurchaseOrderReport({
+      startDate, endDate, poNumber, supplierId, status,
+      page: 1, limit: 10000,
+    });
+    return res?.data?.data || res?.data || [];
+  }, [startDate, endDate, poNumber, supplierId, status]);
+
+  const { csvColumns, csvFilename } = useMemo(() => {
     const columns = [
       { header: "PO NUMBER", accessor: (item: any) => item.poNumber },
-      { header: "PO DATE", accessor: (item: any) => item.poDate?.split("T")[0] },
-      { header: "DELIVERY DATE", accessor: (item: any) => item.expectedDeliveryDate?.split("T")[0] },
+      { header: "PO DATE", accessor: (item: any) => item.poDate ? `="${formatDateDMY(item.poDate)}"` : "-" },
+      { header: "DELIVERY DATE", accessor: (item: any) => item.expectedDeliveryDate ? `="${formatDateDMY(item.expectedDeliveryDate)}"` : "-" },
       { header: "SUPPLIER", accessor: (item: any) => item.supplierName },
       { header: "BILLING ADDRESS", accessor: (item: any) => item.billingAddress },
       { header: "SHIPPING ADDRESS", accessor: (item: any) => item.shippingAddress },
@@ -103,8 +113,10 @@ const PurchaseReportsCenter: React.FC = () => {
       { header: "NET AMOUNT", accessor: (item: any) => item.netAmount },
       { header: "STATUS", accessor: (item: any) => item.status }
     ];
-    return { csvData: backendReports, csvColumns: columns, csvFilename: `Purchase_Order_Report_${startDate}_${endDate}.csv` };
-  }, [backendReports, startDate, endDate]);
+    const s = startDate || "all";
+    const e = endDate || "all";
+    return { csvColumns: columns, csvFilename: `Purchase_Order_Report_${s}_${e}.csv` };
+  }, [startDate, endDate]);
 
   const handleApplyFilters = () => {
     if (draftStartDate && draftEndDate && new Date(draftStartDate) > new Date(draftEndDate)) {
@@ -167,7 +179,7 @@ const PurchaseReportsCenter: React.FC = () => {
     {
       header: "#",
       width: "60px",
-      render: (_item, index) => index + 1,
+      render: (_item, index) => (page - 1) * pageSize + (index + 1),
     },
     {
       header: "PO NUMBER",
@@ -244,7 +256,7 @@ const PurchaseReportsCenter: React.FC = () => {
 
   return (
     <div className="w-full">
-      <div className="max-w-[1024px] xl:mr-auto bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
+      <div className="w-full bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
         <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 p-6 border-b border-line">
           <div>
             <h2 className="text-2xl font-bold text-ink">Purchase Order Report</h2>
@@ -253,7 +265,7 @@ const PurchaseReportsCenter: React.FC = () => {
           <div className="flex flex-wrap items-center gap-3 relative w-full lg:w-auto">
             {can("purchase-reports.export") && (
               <ExportCSVButton
-                data={csvData}
+                fetchData={fetchCSVAllData}
                 columns={csvColumns.filter(c => visibleColumns.map(v => v.toLowerCase()).includes(c.header.toLowerCase()))}
                 filename={csvFilename}
                 text="Export CSV"
@@ -262,7 +274,7 @@ const PurchaseReportsCenter: React.FC = () => {
           </div>
         </div>
 
-        <div className="p-6 border-b border-line bg-card-2">
+        <div className="p-6 border-b border-line ">
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4">
             <div>
               <label className="block mb-1 text-[11px] uppercase tracking-wider text-ink-subtle font-bold">Date Range</label>
@@ -292,7 +304,12 @@ const PurchaseReportsCenter: React.FC = () => {
             </div>
             <div>
               <label className="block mb-1 text-[11px] uppercase tracking-wider text-ink-subtle font-bold">PO No</label>
-              <input type="text" className="w-full border border-line rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary shadow-sm" value={draftPoNumber} onChange={(e) => setDraftPoNumber(e.target.value)} placeholder="Search PO No..." />
+              <TextInput
+                name="draftPoNumber"
+                value={draftPoNumber}
+                onChange={(e) => setDraftPoNumber(e.target.value)}
+                placeholder="Search PO No..."
+              />
             </div>
             <div>
               <label className="block mb-1 text-[11px] uppercase tracking-wider text-ink-subtle font-bold">Supplier</label>
@@ -364,7 +381,14 @@ const PurchaseReportsCenter: React.FC = () => {
           pagination={{
             currentPage: page,
             totalPages: totalPages,
-            onPageChange: (newPage) => setPage(newPage)
+            totalItems: total,
+            pageSize: pageSize,
+            onPageChange: (newPage) => setPage(newPage),
+            onPageSizeChange: (newSize) => {
+              setPageSize(newSize);
+              setPage(1);
+            },
+            pageSizeOptions: [10, 25, 50, 100],
           }}
         />
       </div>
