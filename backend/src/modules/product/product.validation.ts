@@ -31,6 +31,10 @@ export const createProductSchema = z.object({
     isActive: z
       .union([z.literal("true"), z.literal("false")])
       .optional(),
+
+    includeInEmployeeLeaderboard: z
+      .union([z.literal("true"), z.literal("false"), z.boolean()])
+      .optional(),
       
     openingStockQty: z.string().max(20).optional(),
     openingStockStoreId: z.string().max(20).optional(),

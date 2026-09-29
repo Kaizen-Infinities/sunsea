@@ -21,6 +21,7 @@ export interface Product {
   mouldReference: string | null;
   tags: string | null;
   isActive: boolean;
+  includeInEmployeeLeaderboard?: boolean;
   createdAt: string;
   updatedAt: string;
   createdBy?: string | null;
@@ -63,6 +64,7 @@ export interface CreateProductDto {
   mouldReference?: string;
   tags?: string;
   isActive?: boolean;
+  includeInEmployeeLeaderboard?: boolean;
   minimumQty?: number;
   gradeRates?: Record<string, number>;
   categoryId?: number | null;
@@ -83,6 +85,7 @@ export interface UpdateProductDto {
   mouldReference?: string;
   tags?: string;
   isActive?: boolean;
+  includeInEmployeeLeaderboard?: boolean;
   minimumQty?: number;
   gradeRates?: Record<string, number>;
   categoryId?: number | null;

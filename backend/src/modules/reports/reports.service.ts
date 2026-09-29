@@ -66,7 +66,7 @@ class ReportsService {
 
       const totalActualQty = productionOrders.reduce((sum, po) => {
         const orderSum = po.hourlyProductions.reduce(
-          (hSum, hp) => hSum + Number(hp.totalQtyProduced || 0),
+          (hSum, hp) => hSum + Math.max(0, Number(hp.totalQtyProduced || 0) - Number(hp.totalRejectQty || 0)),
           0
         );
         return sum + orderSum;
@@ -146,7 +146,7 @@ class ReportsService {
 
     return weeklyPrograms.map((wp) => {
       const totalActualQty = wp.productionOrder ? wp.productionOrder.hourlyProductions.reduce((sum: number, hp: any) => {
-        return sum + Number(hp.totalQtyProduced || 0);
+        return sum + Math.max(0, Number(hp.totalQtyProduced || 0) - Number(hp.totalRejectQty || 0));
       }, 0) : 0;
 
       const plannedQty = Number(wp.plannedQty);
@@ -191,7 +191,7 @@ class ReportsService {
     }
 
     const totalQtyProduced = order.hourlyProductions.reduce(
-      (sum, hp) => sum + Number(hp.totalQtyProduced || 0),
+      (sum, hp) => sum + Math.max(0, Number(hp.totalQtyProduced || 0) - Number(hp.totalRejectQty || 0)),
       0
     );
 
@@ -203,7 +203,7 @@ class ReportsService {
         (hp.hourlyEntries as any[]).forEach((e) => {
           const hIdx = Number(e.hourIndex);
           const current = hourEntriesMap.get(hIdx) || { qtyProduced: 0, createdAt: hp.createdAt, updatedAt: hp.updatedAt };
-          current.qtyProduced += Number(e.qtyProduced || 0);
+          current.qtyProduced += Math.max(0, Number(e.qtyProduced || 0) - Number(e.rejectQty || 0));
           hourEntriesMap.set(hIdx, current);
         });
       }
@@ -242,6 +242,296 @@ class ReportsService {
       hourlyBreakdown,
     };
   }
+
+  /**
+   * Daily Production Report with server-side pagination and filters.
+   */
+  async getDailyProductionReport(params?: {
+    startDate?: string;
+    endDate?: string;
+    machineId?: string;
+    shiftId?: string;
+    includePlanned?: boolean | string;
+    page?: number | string;
+    limit?: number | string;
+  }) {
+    const page = Math.max(1, parseInt(String(params?.page || 1), 10));
+    const limit = Math.max(1, parseInt(String(params?.limit || 25), 10));
+    const includePlanned = params?.includePlanned === true || params?.includePlanned === "true";
+    const startDate = params?.startDate;
+    const endDate = params?.endDate;
+    const machineId = params?.machineId;
+    const shiftId = params?.shiftId;
+
+    const dateCondition: any = {};
+    if (startDate) {
+      const [sy, sm, sd] = startDate.split("-").map(Number);
+      dateCondition.gte = new Date(Date.UTC(sy, sm - 1, sd));
+    }
+    if (endDate) {
+      const [ey, em, ed] = endDate.split("-").map(Number);
+      dateCondition.lte = new Date(Date.UTC(ey, em - 1, ed));
+    }
+
+    const hpWhere: any = {};
+    if (Object.keys(dateCondition).length > 0) {
+      hpWhere.productionDate = dateCondition;
+    }
+    if (machineId) {
+      hpWhere.machineId = machineId;
+    }
+
+    const getShiftLabel = (s?: string | null): "Day Shift" | "Night Shift" => {
+      if (!s) return "Day Shift";
+      const up = String(s).toUpperCase();
+      if (up.includes("NIGHT") || up === "2" || up === "S2" || up.includes("EVENING")) return "Night Shift";
+      return "Day Shift";
+    };
+
+    const targetShiftLabel = shiftId ? getShiftLabel(shiftId) : null;
+
+    const [hourlyRecords, dailyPlans] = await Promise.all([
+      prisma.hourlyProduction.findMany({
+        where: hpWhere,
+        include: {
+          machine: true,
+          productionOrder: {
+            include: {
+              productItem: true,
+              Machine: true,
+            },
+          },
+          dailyPlan: {
+            include: {
+              dailyPlanOperators: {
+                include: {
+                  employee: true,
+                },
+              },
+            },
+          },
+        },
+        orderBy: [
+          { productionDate: "desc" },
+          { hourlyProductionId: "desc" },
+        ],
+      }),
+      includePlanned
+        ? prisma.dailyProductionPlan.findMany({
+            where: {
+              ...(Object.keys(dateCondition).length > 0 ? { productionDate: dateCondition } : {}),
+              ...(machineId ? { machineId } : {}),
+            },
+            include: {
+              machine: true,
+              productionOrder: {
+                include: {
+                  productItem: true,
+                  Machine: true,
+                },
+              },
+              dailyPlanOperators: {
+                include: {
+                  employee: true,
+                },
+              },
+            },
+            orderBy: [{ productionDate: "desc" }],
+          })
+        : Promise.resolve([]),
+    ]);
+
+    const operatorIds = [...new Set(hourlyRecords.map((r) => r.operatorId).filter(Boolean))].map((id) => {
+      try {
+        return BigInt(id as string);
+      } catch {
+        return null;
+      }
+    }).filter(Boolean) as bigint[];
+
+    const operatorMap = new Map<string, string>();
+    if (operatorIds.length > 0) {
+      const emps = await prisma.employee.findMany({
+        where: { id: { in: operatorIds } },
+        select: { id: true, fullName: true },
+      });
+      emps.forEach((e) => operatorMap.set(e.id.toString(), e.fullName || ""));
+    }
+
+    const grouped: Record<string, {
+      id: string;
+      date: string;
+      machineId: string;
+      machineName: string;
+      shiftId: string;
+      shiftName: "Day Shift" | "Night Shift";
+      operatorName: string;
+      productionOrderId: string;
+      productionOrder: string;
+      productName: string;
+      status: string;
+      target: number;
+      produced: number;
+      rejected: number;
+      scrap: number;
+    }> = {};
+
+    hourlyRecords.forEach((hp) => {
+      const shift = getShiftLabel(hp.shiftId);
+      if (targetShiftLabel && shift !== targetShiftLabel) return;
+
+      const hDate = hp.productionDate ? hp.productionDate.toISOString().split("T")[0] : "";
+      if (!hDate) return;
+
+      const mName = hp.machine?.machineName || hp.machineId || "Unknown";
+      const poNum = hp.productionOrder?.productionOrderId || hp.productionOrderId || "-";
+      const prodName = hp.productionOrder?.productItem?.productName || "-";
+
+      const ops = new Set<string>();
+      if (hp.operatorId) {
+        const name = operatorMap.get(hp.operatorId);
+        if (name) ops.add(name);
+      }
+      if (hp.dailyPlan?.dailyPlanOperators && hp.dailyPlan.dailyPlanOperators.length > 0) {
+        hp.dailyPlan.dailyPlanOperators.forEach((dpo) => {
+          if (dpo.employee?.fullName) ops.add(dpo.employee.fullName);
+        });
+      }
+      if (Array.isArray(hp.hourlyEntries)) {
+        (hp.hourlyEntries as any[]).forEach((e) => {
+          if (e.operatorName && e.operatorName !== "—" && e.operatorName !== "Unknown") {
+            ops.add(e.operatorName);
+          }
+        });
+      }
+      const resolvedOp = ops.size > 0 ? Array.from(ops).join(", ") : "—";
+
+      const shiftTarget = Number(hp.dailyPlan?.plannedQty || hp.productionOrder?.targetQty || 0);
+
+      const key = `${hDate}_${mName}_${shift}_${poNum}_${prodName}`;
+      if (!grouped[key]) {
+        grouped[key] = {
+          id: key,
+          date: hDate,
+          machineId: hp.machineId,
+          machineName: mName,
+          shiftId: hp.shiftId,
+          shiftName: shift,
+          operatorName: resolvedOp,
+          productionOrderId: poNum,
+          productionOrder: poNum,
+          productName: prodName,
+          status: hp.status || hp.productionOrder?.status || "IN_PROGRESS",
+          target: shiftTarget,
+          produced: 0,
+          rejected: 0,
+          scrap: 0,
+        };
+      } else {
+        if (grouped[key].operatorName === "—" && resolvedOp !== "—") {
+          grouped[key].operatorName = resolvedOp;
+        }
+        if (shiftTarget > 0 && grouped[key].target === 0) {
+          grouped[key].target = shiftTarget;
+        }
+      }
+
+      let grossQty = Number(hp.totalQtyProduced || 0);
+      let rejectQty = Number(hp.totalRejectQty || 0);
+      let scrapQty = Number(hp.totalScrapQty || 0);
+
+      if (grossQty === 0 && Array.isArray(hp.hourlyEntries) && hp.hourlyEntries.length > 0) {
+        grossQty = (hp.hourlyEntries as any[]).reduce((s, e) => s + Number(e.qtyProduced || 0), 0);
+        rejectQty = (hp.hourlyEntries as any[]).reduce((s, e) => s + Number(e.rejectQty || 0), 0);
+        scrapQty = (hp.hourlyEntries as any[]).reduce((s, e) => s + Number(e.scrapQty || 0), 0);
+      }
+
+      const netProduced = Math.max(0, grossQty - rejectQty);
+      grouped[key].produced += netProduced;
+      grouped[key].rejected += rejectQty;
+      grouped[key].scrap += scrapQty;
+    });
+
+    if (includePlanned && Array.isArray(dailyPlans)) {
+      dailyPlans.forEach((dp) => {
+        const shift = getShiftLabel(dp.shiftId);
+        if (targetShiftLabel && shift !== targetShiftLabel) return;
+
+        const dDate = dp.productionDate ? dp.productionDate.toISOString().split("T")[0] : "";
+        if (!dDate) return;
+
+        const mName = dp.machine?.machineName || dp.machineId || "Unknown";
+        const poNum = dp.productionOrder?.productionOrderId || dp.productionOrderId || "-";
+        const prodName = dp.productionOrder?.productItem?.productName || "-";
+
+        const key = `${dDate}_${mName}_${shift}_${poNum}_${prodName}`;
+        if (!grouped[key]) {
+          const ops = new Set<string>();
+          if (dp.dailyPlanOperators && dp.dailyPlanOperators.length > 0) {
+            dp.dailyPlanOperators.forEach((dpo) => {
+              if (dpo.employee?.fullName) ops.add(dpo.employee.fullName);
+            });
+          }
+          grouped[key] = {
+            id: key,
+            date: dDate,
+            machineId: dp.machineId,
+            machineName: mName,
+            shiftId: dp.shiftId,
+            shiftName: shift,
+            operatorName: ops.size > 0 ? Array.from(ops).join(", ") : "—",
+            productionOrderId: poNum,
+            productionOrder: poNum,
+            productName: prodName,
+            status: dp.status || "PLANNED",
+            target: Number(dp.plannedQty || 0),
+            produced: 0,
+            rejected: 0,
+            scrap: 0,
+          };
+        }
+      });
+    }
+
+    const sortedKeys = Object.keys(grouped).sort((a, b) => b.localeCompare(a));
+    const allRows = sortedKeys.map((key) => {
+      const vals = grouped[key];
+      const eff = vals.target > 0 ? ((vals.produced / vals.target) * 100).toFixed(1) : "0.0";
+      const effNum = Number(eff);
+
+      let calculatedStatus = "Very Low";
+      if (vals.target === 0 && vals.produced === 0) {
+        calculatedStatus = vals.status || "Planned";
+      } else if (effNum >= 100) {
+        calculatedStatus = "High";
+      } else if (effNum >= 85) {
+        calculatedStatus = "Medium";
+      } else if (effNum >= 70) {
+        calculatedStatus = "Low";
+      } else {
+        calculatedStatus = "Very Low";
+      }
+
+      return {
+        ...vals,
+        eff,
+        status: calculatedStatus,
+      };
+    });
+
+    const total = allRows.length;
+    const totalPages = Math.ceil(total / limit) || 1;
+    const paginatedData = allRows.slice((page - 1) * limit, page * limit);
+
+    return {
+      data: paginatedData,
+      total,
+      page,
+      limit,
+      totalPages,
+    };
+  }
+
   /**
    * Sales Order Report.
    */
@@ -257,6 +547,9 @@ class ReportsService {
     page: number = 1,
     limit: number = 10
   ) {
+    const pageNum = Math.max(1, Number(page) || 1);
+    const limitNum = Math.max(1, Number(limit) || 10);
+
     const start = startDate ? new Date(startDate) : undefined;
     const end = endDate ? new Date(endDate) : undefined;
 
@@ -264,8 +557,14 @@ class ReportsService {
 
     if (start || end) {
       whereClause.orderDate = {};
-      if (start) whereClause.orderDate.gte = start;
-      if (end) whereClause.orderDate.lte = end;
+      if (start) {
+        start.setHours(0, 0, 0, 0);
+        whereClause.orderDate.gte = start;
+      }
+      if (end) {
+        end.setHours(23, 59, 59, 999);
+        whereClause.orderDate.lte = end;
+      }
     }
 
     if (orderNo) whereClause.orderNo = { contains: orderNo, mode: 'insensitive' };
@@ -275,7 +574,7 @@ class ReportsService {
     if (orderType) whereClause.orderType = { contains: orderType, mode: 'insensitive' };
     if (productionStatus) whereClause.productionStatus = productionStatus;
 
-    const skip = (page - 1) * limit;
+    const skip = (pageNum - 1) * limitNum;
 
     const [total, salesOrders] = await Promise.all([
       prisma.salesOrder.count({ where: whereClause }),
@@ -283,7 +582,7 @@ class ReportsService {
         where: whereClause,
         orderBy: { orderDate: "desc" },
         skip,
-        take: limit,
+        take: limitNum,
         include: {
           customer: {
             select: {
@@ -331,8 +630,9 @@ class ReportsService {
     return {
       data: mappedData,
       total,
-      page,
-      totalPages: Math.ceil(total / limit)
+      page: pageNum,
+      limit: limitNum,
+      totalPages: Math.ceil(total / limitNum) || 1
     };
   }
 
@@ -345,6 +645,9 @@ class ReportsService {
     page: number = 1,
     limit: number = 10
   ) {
+    const pageNum = Math.max(1, Number(page) || 1);
+    const limitNum = Math.max(1, Number(limit) || 10);
+
     const start = startDate ? new Date(startDate) : undefined;
     const end = endDate ? new Date(endDate) : undefined;
 
@@ -352,15 +655,21 @@ class ReportsService {
 
     if (start || end) {
       whereClause.poDate = {};
-      if (start) whereClause.poDate.gte = start;
-      if (end) whereClause.poDate.lte = end;
+      if (start) {
+        start.setHours(0, 0, 0, 0);
+        whereClause.poDate.gte = start;
+      }
+      if (end) {
+        end.setHours(23, 59, 59, 999);
+        whereClause.poDate.lte = end;
+      }
     }
 
     if (poNumber) whereClause.poNumber = { contains: poNumber, mode: 'insensitive' };
     if (supplierId) whereClause.supplierId = supplierId;
     if (status) whereClause.status = status;
 
-    const skip = (page - 1) * limit;
+    const skip = (pageNum - 1) * limitNum;
 
     const [total, purchaseOrders] = await Promise.all([
       prisma.purchaseOrder.count({ where: whereClause }),
@@ -368,7 +677,7 @@ class ReportsService {
         where: whereClause,
         orderBy: { poDate: "desc" },
         skip,
-        take: limit,
+        take: limitNum,
         include: {
           supplier: {
             select: {
@@ -411,8 +720,9 @@ class ReportsService {
     return {
       data: mappedData,
       total,
-      page,
-      totalPages: Math.ceil(total / limit)
+      page: pageNum,
+      limit: limitNum,
+      totalPages: Math.ceil(total / limitNum) || 1
     };
   }
 }

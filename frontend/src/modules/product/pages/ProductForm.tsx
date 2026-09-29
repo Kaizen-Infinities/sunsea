@@ -49,6 +49,7 @@ const initialFormState = {
     productType: "SALES_PRODUCTION",
     description: "",
     isActive: "true",
+    includeInEmployeeLeaderboard: "true",
     rate: "0.00",
     minimumQty: "",
     openingStockQty: "",
@@ -202,6 +203,7 @@ const ProductForm: React.FC = () => {
             productType: productData.productType || "SALES_PRODUCTION",
             description: productData.description || "",
             isActive: productData.isActive ? "true" : "false",
+            includeInEmployeeLeaderboard: productData.includeInEmployeeLeaderboard !== false ? "true" : "false",
             rate: productData.rate != null ? Number(productData.rate).toFixed(2) : "0.00",
             minimumQty: productData.minimumQty != null ? String(productData.minimumQty) : "",
             openingStockQty: latestStock ? String(latestStock.onHandQty) : "",
@@ -374,18 +376,32 @@ const ProductForm: React.FC = () => {
             initialCapacities.forEach((cap, idx) => {
                 const isActive = cap.capShiftId || cap.capMachine || (cap.capRoleIds && cap.capRoleIds.length > 0) || (cap.capOperatorIds && cap.capOperatorIds.length > 0) || (cap.capQty && Number(cap.capQty) > 0);
                 if (isActive) {
-                    if (!cap.capDate) newErrors[`cap_${idx}_date`] = "Date is required";
-                    if (!cap.capShiftId) newErrors[`cap_${idx}_shift`] = "Shift is required";
-                    if (!cap.capMachine) newErrors[`cap_${idx}_machine`] = "Machine is required";
-                    if (!cap.capRoleIds || cap.capRoleIds.length === 0) newErrors[`cap_${idx}_roles`] = "At least one role is required";
-                    if (!cap.capOperatorIds || cap.capOperatorIds.length === 0) newErrors[`cap_${idx}_operators`] = "At least one operator is required";
-                    if (!cap.capQty || Number(cap.capQty) <= 0) newErrors[`cap_${idx}_qty`] = "Qty / Shift must be > 0";
+                    if (!cap.capDate) {
+                        newErrors[`cap_${idx}_date`] = "Date is required";
+                        toast.error(`Initial Capacity row #${idx + 1}: Date is required`);
+                    }
+                    if (!cap.capShiftId) {
+                        newErrors[`cap_${idx}_shift`] = "Shift is required";
+                        toast.error(`Initial Capacity row #${idx + 1}: Shift is required`);
+                    }
+                    if (!cap.capMachine) {
+                        newErrors[`cap_${idx}_machine`] = "Machine is required";
+                        toast.error(`Initial Capacity row #${idx + 1}: Machine is required`);
+                    }
+                    if (!cap.capQty || Number(cap.capQty) <= 0) {
+                        newErrors[`cap_${idx}_qty`] = "Qty / Shift must be > 0";
+                        toast.error(`Initial Capacity row #${idx + 1}: Qty / Shift must be > 0`);
+                    }
                 }
             });
         }
 
         setErrors(newErrors);
-        return Object.keys(newErrors).length === 0;
+        const isValid = Object.keys(newErrors).length === 0;
+        if (!isValid && !newErrors.rawMaterials) {
+            toast.error("Please fill all required fields correctly.");
+        }
+        return isValid;
     };
 
     // ─── Handlers ─────────────────────────────────────────────────────────
@@ -587,6 +603,7 @@ const ProductForm: React.FC = () => {
             payload.append("productType", formData.productType);
             if (formData.description) payload.append("description", formData.description);
             payload.append("isActive", String(formData.isActive === "true"));
+            payload.append("includeInEmployeeLeaderboard", String(formData.includeInEmployeeLeaderboard === "true"));
 
             if (formData.rate) payload.append("rate", formData.rate);
 
@@ -622,7 +639,7 @@ const ProductForm: React.FC = () => {
                         recordedAt: cap.capDate,
                         shiftId: cap.capShiftId,
                         machineId: cap.capMachine,
-                        operatorName: cap.capOperatorIds.map(id =>
+                        operatorName: (cap.capOperatorIds || []).map(id =>
                             employees.find(e => String(e.id) === id)?.fullName || id
                         ).join(", "),
                         newCapacity: Number(cap.capQty),
@@ -1009,6 +1026,7 @@ const ProductForm: React.FC = () => {
                             <TextInput label="Opening Stock Qty" name="openingStockQty" type="number" placeholder="0" required value={formData.openingStockQty} onChange={handleChange} error={errors.openingStockQty} disabled={isEditMode} />
                             <TextInput label="Minimum Stock Qty" name="minimumQty" type="number" placeholder="0" value={String(formData.minimumQty)} onChange={handleChange} required error={errors.minimumQty} />
                             <SelectInput label="Status" name="isActive" value={formData.isActive} options={[{ value: "true", label: "Active" }, { value: "false", label: "Inactive" }]} onChange={handleChange} />
+                            <SelectInput label="Count in Operator Highest" name="includeInEmployeeLeaderboard" value={formData.includeInEmployeeLeaderboard} options={[{ value: "true", label: "Yes (Count Operators)" }, { value: "false", label: "No (Product Only)" }]} onChange={handleChange} />
                             <TextInput label="Description" name="description" value={formData.description} placeholder="Enter catalogue description..." onChange={handleChange} />
                         </div>
                     </div>

@@ -1,4 +1,4 @@
-import { formatDate } from "../../../utils/dateUtils";
+import { formatDate, formatDateDMY } from "../../../utils/dateUtils";
 import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { toast } from "react-toastify";
 import DatePickerCalendar from "../../../components/ui/DatePickerCalendar/DatePickerCalendar";
@@ -6,6 +6,7 @@ import { reportsService } from "../../../services/reportsService";
 import { customerService } from "../../../services/customerService";
 import { DISPATCH_TYPE_OPTIONS, DATE_RANGE_OPTIONS } from "../../../constants/selectOption";
 import SelectInput from "../../../components/form/SelectInput/SelectInput";
+import TextInput from "../../../components/form/TextInput/TextInput";
 import StatusBadge from "../../../components/ui/StatusBadge/Badge";
 import ExportCSVButton from "../../../components/ui/ExportCSVButton/ExportCSVButton";
 import Button from "../../../components/ui/Button/Button";
@@ -36,7 +37,7 @@ const SalesReportsCenter: React.FC = () => {
 
   const [customers, setCustomers] = useState<any[]>([]);
   const [page, setPage] = useState(1);
-  const LIMIT = 10;
+  const [pageSize, setPageSize] = useState(25);
 
   const DEFAULT_COLUMNS = [
     "#", "ORDER NUMBER", "ORDER DATE", "CUSTOMER", "BILLING ADDRESS",
@@ -63,7 +64,7 @@ const SalesReportsCenter: React.FC = () => {
   useEffect(() => {
     const loadCustomers = async () => {
       try {
-        const res = await customerService.fetchAll({ limit: 10 });
+        const res = await customerService.fetchAll({ limit: 1000 });
         setCustomers(res.customers || []);
       } catch (err) {
         console.error("Failed to load customers", err);
@@ -73,17 +74,17 @@ const SalesReportsCenter: React.FC = () => {
   }, []);
 
   // Load report data via useListCache
-  const cacheKey = `salesReport:${page}:${LIMIT}:${startDate}:${endDate}:${orderNo}:${customerId}:${status}:${dispatchType}`;
+  const cacheKey = `salesReport:${page}:${pageSize}:${startDate}:${endDate}:${orderNo}:${customerId}:${status}:${dispatchType}`;
 
   const fetcher = useCallback(async (_signal: AbortSignal) => {
     const res = await reportsService.getSalesOrderReport({
       startDate, endDate, orderNo, customerId, status, dispatchType,
-      page, limit: LIMIT,
+      page, limit: pageSize,
     });
-    const data = res?.data?.data || [];
-    const totalPages = res?.data?.totalPages || 1;
-    return { data, total: totalPages * LIMIT };
-  }, [startDate, endDate, orderNo, customerId, status, dispatchType, page]);
+    const data = res?.data?.data || res?.data || [];
+    const total = res?.data?.total ?? res?.total ?? 0;
+    return { data, total };
+  }, [startDate, endDate, orderNo, customerId, status, dispatchType, page, pageSize]);
 
   const { data: backendReports, total, loading: loadingBackend } = useListCache({
     cacheKey,
@@ -91,24 +92,37 @@ const SalesReportsCenter: React.FC = () => {
     fetcher,
   });
 
-  const totalPages = Math.ceil((total || 0) / LIMIT) || 1;
+  const totalPages = Math.ceil((total || 0) / pageSize) || 1;
 
-  const { csvData, csvColumns, csvFilename } = useMemo(() => {
-    const columns = [
-      { header: "ORDER NUMBER", accessor: (item: any) => item.orderNo },
-      { header: "ORDER DATE", accessor: (item: any) => item.orderDate?.split("T")[0] },
-      { header: "CUSTOMER", accessor: (item: any) => item.customerName },
-      { header: "BILLING ADDRESS", accessor: (item: any) => item.billingAddress },
-      { header: "SHIPPING ADDRESS", accessor: (item: any) => item.shippingAddress },
-      { header: "ITEMS (QTY)", accessor: (item: any) => item.items?.map((i: any) => `${i.productName} (${i.quantity} ${i.uom})`).join(", ") || "-" },
-      { header: "TOTALS", accessor: (item: any) => `Qty: ${item.totalQty} | Disc: ${item.totalDiscount}` },
-      { header: "TAXES", accessor: (item: any) => (item.totalCgst || 0) + (item.totalSgst || 0) + (item.totalIgst || 0) },
-      { header: "NET AMOUNT", accessor: (item: any) => item.netAmount },
-      { header: "DISPATCH TYPE", accessor: (item: any) => item.dispatchType },
-      { header: "STATUS", accessor: (item: any) => item.status }
-    ];
-    return { csvData: backendReports, csvColumns: columns, csvFilename: `Sales_Order_Report_${startDate}_${endDate}.csv` };
-  }, [backendReports, startDate, endDate]);
+  // Fetch full dataset for CSV export without pagination limit
+  const fetchCSVAllData = useCallback(async () => {
+    const res = await reportsService.getSalesOrderReport({
+      startDate, endDate, orderNo, customerId, status, dispatchType,
+      page: 1,
+      limit: 10000,
+    });
+    return res?.data?.data || res?.data || [];
+  }, [startDate, endDate, orderNo, customerId, status, dispatchType]);
+
+  const csvColumns = useMemo(() => [
+    { header: "ORDER NUMBER", accessor: (item: any) => item.orderNo },
+    { header: "ORDER DATE", accessor: (item: any) => item.orderDate ? `="${formatDateDMY(item.orderDate)}"` : "-" },
+    { header: "CUSTOMER", accessor: (item: any) => item.customerName },
+    { header: "BILLING ADDRESS", accessor: (item: any) => item.billingAddress || "-" },
+    { header: "SHIPPING ADDRESS", accessor: (item: any) => item.shippingAddress || "-" },
+    { header: "ITEMS (QTY)", accessor: (item: any) => item.items?.map((i: any) => `${i.productName} (${i.quantity} ${i.uom || ''})`).join(", ") || "-" },
+    { header: "TOTALS", accessor: (item: any) => `Qty: ${item.totalQty} | Disc: ${item.totalDiscount}` },
+    { header: "TAXES", accessor: (item: any) => (item.totalCgst || 0) + (item.totalSgst || 0) + (item.totalIgst || 0) },
+    { header: "NET AMOUNT", accessor: (item: any) => item.netAmount },
+    { header: "DISPATCH TYPE", accessor: (item: any) => item.dispatchType || "-" },
+    { header: "STATUS", accessor: (item: any) => item.status }
+  ], []);
+
+  const csvFilename = useMemo(() => {
+    const s = startDate || "all";
+    const e = endDate || "all";
+    return `Sales_Order_Report_${s}_${e}.csv`;
+  }, [startDate, endDate]);
 
   const handleApplyFilters = () => {
     if (draftStartDate && draftEndDate && new Date(draftStartDate) > new Date(draftEndDate)) {
@@ -182,7 +196,7 @@ const SalesReportsCenter: React.FC = () => {
     {
       header: "#",
       width: "60px",
-      render: (_item, index) => index + 1,
+      render: (_item, index) => (page - 1) * pageSize + (index + 1),
     },
     {
       header: "ORDER NUMBER",
@@ -267,7 +281,7 @@ const SalesReportsCenter: React.FC = () => {
 
   return (
     <div className="w-full">
-      <div className="max-w-[1300px] xl:mr-auto bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
+      <div className="w-full bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
         <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 p-6 border-b border-line">
           <div>
             <h2 className="text-2xl font-bold text-ink">Sales Order Report</h2>
@@ -276,7 +290,7 @@ const SalesReportsCenter: React.FC = () => {
           <div className="flex flex-wrap items-center gap-3 relative w-full lg:w-auto">
             {can("sales-reports.export") && (
               <ExportCSVButton
-                data={csvData}
+                fetchData={fetchCSVAllData}
                 columns={csvColumns.filter(c => visibleColumns.map(v => v.toLowerCase()).includes(c.header.toLowerCase()))}
                 filename={csvFilename}
                 text="Export CSV"
@@ -285,7 +299,7 @@ const SalesReportsCenter: React.FC = () => {
           </div>
         </div>
 
-        <div className="p-6 border-b border-line bg-card-2">
+        <div className="p-6 border-b border-line">
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-7 gap-4">
             <div>
               <label className="block mb-1 text-[11px] uppercase tracking-wider text-ink-subtle font-bold">Date Range</label>
@@ -315,7 +329,12 @@ const SalesReportsCenter: React.FC = () => {
             </div>
             <div>
               <label className="block mb-1 text-[11px] uppercase tracking-wider text-ink-subtle font-bold">Order No</label>
-              <input type="text" className="w-full border border-line rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary shadow-sm" value={draftOrderNo} onChange={(e) => setDraftOrderNo(e.target.value)} placeholder="Search Order No..." />
+              <TextInput
+                name="draftOrderNo"
+                value={draftOrderNo}
+                onChange={(e) => setDraftOrderNo(e.target.value)}
+                placeholder="Search Order No..."
+              />
             </div>
             <div>
               <label className="block mb-1 text-[11px] uppercase tracking-wider text-ink-subtle font-bold">Customer</label>
@@ -395,7 +414,14 @@ const SalesReportsCenter: React.FC = () => {
           pagination={{
             currentPage: page,
             totalPages: totalPages,
-            onPageChange: (newPage) => setPage(newPage)
+            totalItems: total,
+            pageSize: pageSize,
+            onPageChange: (newPage) => setPage(newPage),
+            onPageSizeChange: (newSize) => {
+              setPageSize(newSize);
+              setPage(1);
+            },
+            pageSizeOptions: [10, 25, 50, 100],
           }}
         />
       </div>

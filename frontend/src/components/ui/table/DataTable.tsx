@@ -28,6 +28,10 @@ export interface DataTablePagination {
   currentPage: number;
   totalPages: number;
   onPageChange: (page: number) => void;
+  totalItems?: number;
+  pageSize?: number;
+  onPageSizeChange?: (pageSize: number) => void;
+  pageSizeOptions?: number[];
 }
 
 interface DataTableProps<T> {
@@ -118,7 +122,13 @@ function DataTable<T>({
   // rendered as a flexible sibling beneath it (see below).
   const showingPlaceholder = loading || data.length === 0;
 
-  const hasPager = Boolean(pagination && pagination.totalPages > 1);
+  const hasPager = Boolean(
+    pagination && (
+      pagination.totalPages > 1 ||
+      (pagination.totalItems !== undefined && pagination.totalItems > 0) ||
+      Boolean(pagination.onPageSizeChange)
+    )
+  );
 
   // On the outer grid, using 1fr tracks allows leftover width to stretch the
   // flexible columns themselves, so headers and content fill the space equally.
@@ -234,32 +244,51 @@ function DataTable<T>({
             the foot of the rows and rides along if the scroll area is capped
             by the max-height. */}
         {hasPager && pagination && (
-          <div className="shrink-0 flex items-center justify-center gap-3 sm:gap-4 py-3 sm:py-4 border-t border-line-soft bg-head/50">
-            <button
-              type="button"
-              disabled={pagination.currentPage === 1}
-              onClick={() => pagination.onPageChange(pagination.currentPage - 1)}
-              className="flex items-center justify-center h-8 w-8 rounded-lg border border-line-soft
-                            text-ink-subtle hover:text-accent hover:border-accent/30 hover:bg-accent/10
-                            disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent
-                            transition-all duration-200"
-            >
-              <FaChevronLeft size={11} />
-            </button>
-            <div className="text-xs sm:text-sm text-ink-muted font-semibold">
-              Page <span className="text-ink">{pagination.currentPage}</span> of <span className="text-ink">{pagination.totalPages}</span>
+          <div className="shrink-0 relative flex items-center justify-center px-4 py-3 sm:py-3.5 border-t border-line-soft bg-head/50">
+            {pagination.onPageSizeChange && (
+              <div className="hidden sm:flex absolute right-4 items-center gap-1.5 text-xs text-ink-muted">
+                <span>Rows:</span>
+                <select
+                  value={pagination.pageSize || 25}
+                  onChange={(e) => pagination.onPageSizeChange!(Number(e.target.value))}
+                  className="bg-card border border-line-soft text-ink rounded-lg px-2 py-1 text-xs font-semibold focus:outline-none focus:border-accent"
+                >
+                  {(pagination.pageSizeOptions || [10, 25, 50, 100]).map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <div className="flex items-center gap-1.5 sm:gap-2">
+              <button
+                type="button"
+                disabled={pagination.currentPage <= 1}
+                onClick={() => pagination.onPageChange(pagination.currentPage - 1)}
+                className="flex items-center justify-center h-8 w-8 rounded-lg border border-line-soft
+                              text-ink-subtle hover:text-accent hover:border-accent/30 hover:bg-accent/10
+                              disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent
+                              transition-all duration-200"
+              >
+                <FaChevronLeft size={11} />
+              </button>
+              <div className="text-xs sm:text-sm text-ink-muted font-semibold px-1">
+                Page <span className="text-ink">{pagination.currentPage}</span> of <span className="text-ink">{pagination.totalPages || 1}</span>
+              </div>
+              <button
+                type="button"
+                disabled={pagination.currentPage >= pagination.totalPages}
+                onClick={() => pagination.onPageChange(pagination.currentPage + 1)}
+                className="flex items-center justify-center h-8 w-8 rounded-lg border border-line-soft
+                              text-ink-subtle hover:text-accent hover:border-accent/30 hover:bg-accent/10
+                              disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent
+                              transition-all duration-200"
+              >
+                <FaChevronRight size={11} />
+              </button>
             </div>
-            <button
-              type="button"
-              disabled={pagination.currentPage === pagination.totalPages}
-              onClick={() => pagination.onPageChange(pagination.currentPage + 1)}
-              className="flex items-center justify-center h-8 w-8 rounded-lg border border-line-soft
-                            text-ink-subtle hover:text-accent hover:border-accent/30 hover:bg-accent/10
-                            disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent
-                            transition-all duration-200"
-            >
-              <FaChevronRight size={11} />
-            </button>
           </div>
         )}
       </div>
