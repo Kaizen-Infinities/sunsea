@@ -20,7 +20,7 @@ export const productCapacityHistoryService = {
     date: string;
     shift: string;
     machine: string;
-    operators: string;
+    operators?: string;
     newCapacity: number;
   }): Promise<any> => {
     const response = await apiClient.post(`${config.productCapacityHistory.base}/manual`, data);
