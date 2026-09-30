@@ -1144,38 +1144,38 @@ const Step3: React.FC<{
                 const cashPayment = Number(r.cashPayment ?? r.actualSalary ?? r.netSalary);
                 const cashPaid = Number(r.cashPaid ?? r.netSalary);
                 return (
-                <tr key={r.id} className={`hover:bg-primary/5 transition-colors ${r.hasVariance ? 'border-l-2 border-l-amber-400' : ''}`}>
-                  <td className={`${td} text-ink-muted`}>{idx + 1}</td>
-                  <td className={`${td} font-semibold`}>{r.employeeCode}</td>
-                  <td className="px-3 py-2 border-r border-line-soft min-w-[140px]">
-                    <p className="font-semibold text-ink text-xs">{r.employeeName}</p>
-                  </td>
-                  <td className={`${tdR} font-bold`}>{fmtRs(actualSalPerMonth)}</td>
-                  <td className={tdR}>{r.pfApplicable ? fmtRs(grossSal) : '—'}</td>
-                  <td className={tdR}>{balanceCashSalary > 0 ? fmtRs(balanceCashSalary) : '—'}</td>
-                  <td className={tdR}>{pfSalaryBase > 0 ? fmtRs(pfSalaryBase) : '—'}</td>
-                  <td className={td}>{Number(r.presentDays).toFixed(1)}</td>
-                  <td className={tdR}>{pfSalaryEarned > 0 ? fmtDec(pfSalaryEarned) : '—'}</td>
-                  <td className={tdR}>{esiSalary > 0 ? fmtDec(esiSalary) : '—'}</td>
-                  <td className={`${tdR} bg-blue-500/5 font-semibold text-blue-600`}>
-                    {Number(r.otPay) > 0 ? fmtRs(Number(r.otPay)) : '—'}
-                  </td>
-                  <td className={tdDed}>
-                    <EditableAdvanceInput
-                      initialValue={Number(r.salaryAdvance)}
-                      employeeId={Number(r.employeeId)}
-                      textColorClass="text-red-600"
-                      onSave={(empId, amount) => onAdvanceChange?.(empId, amount)}
-                    />
-                  </td>
-                  <td className={tdDed}>{Number(r.permissionDeduction) > 0 ? fmtRs(Number(r.permissionDeduction)) : '—'}</td>
-                  <td className={tdDed}>{Number(r.lateEntryDeduction) > 0 ? fmtRs(Number(r.lateEntryDeduction)) : '—'}</td>
-                  <td className={tdDed}>{r.pfApplicable ? fmtRs(Number(r.employeePf)) : '—'}</td>
-                  <td className={tdDed}>{r.esiApplicable ? fmtRs(Number(r.employeeEsi)) : '—'}</td>
-                  <td className={`${tdR} font-semibold`}>{bankTransfer > 0 ? fmtRs(bankTransfer) : '—'}</td>
-                  <td className={`${tdR} font-semibold`}>{fmtRs(cashPayment)}</td>
-                  <td className="px-3 py-2 text-right whitespace-nowrap font-mono font-black text-emerald-700 bg-emerald-500/5">{fmtRs(cashPaid)}</td>
-                </tr>
+                  <tr key={r.id} className={`hover:bg-primary/5 transition-colors ${r.hasVariance ? 'border-l-2 border-l-amber-400' : ''}`}>
+                    <td className={`${td} text-ink-muted`}>{idx + 1}</td>
+                    <td className={`${td} font-semibold`}>{r.employeeCode}</td>
+                    <td className="px-3 py-2 border-r border-line-soft min-w-[140px]">
+                      <p className="font-semibold text-ink text-xs">{r.employeeName}</p>
+                    </td>
+                    <td className={`${tdR} font-bold`}>{fmtRs(actualSalPerMonth)}</td>
+                    <td className={tdR}>{r.pfApplicable ? fmtRs(grossSal) : '—'}</td>
+                    <td className={tdR}>{balanceCashSalary > 0 ? fmtRs(balanceCashSalary) : '—'}</td>
+                    <td className={tdR}>{pfSalaryBase > 0 ? fmtRs(pfSalaryBase) : '—'}</td>
+                    <td className={td}>{Number(r.presentDays).toFixed(1)}</td>
+                    <td className={tdR}>{pfSalaryEarned > 0 ? fmtDec(pfSalaryEarned) : '—'}</td>
+                    <td className={tdR}>{esiSalary > 0 ? fmtDec(esiSalary) : '—'}</td>
+                    <td className={`${tdR} bg-blue-500/5 font-semibold text-blue-600`}>
+                      {Number(r.otPay) > 0 ? fmtRs(Number(r.otPay)) : '—'}
+                    </td>
+                    <td className={tdDed}>
+                      <EditableAdvanceInput
+                        initialValue={Number(r.salaryAdvance)}
+                        employeeId={Number(r.employeeId)}
+                        textColorClass="text-red-600"
+                        onSave={(empId, amount) => onAdvanceChange?.(empId, amount)}
+                      />
+                    </td>
+                    <td className={tdDed}>{Number(r.permissionDeduction) > 0 ? fmtRs(Number(r.permissionDeduction)) : '—'}</td>
+                    <td className={tdDed}>{Number(r.lateEntryDeduction) > 0 ? fmtRs(Number(r.lateEntryDeduction)) : '—'}</td>
+                    <td className={tdDed}>{r.pfApplicable ? fmtRs(Number(r.employeePf)) : '—'}</td>
+                    <td className={tdDed}>{r.esiApplicable ? fmtRs(Number(r.employeeEsi)) : '—'}</td>
+                    <td className={`${tdR} font-semibold`}>{bankTransfer > 0 ? fmtRs(bankTransfer) : '—'}</td>
+                    <td className={`${tdR} font-semibold`}>{fmtRs(cashPayment)}</td>
+                    <td className="px-3 py-2 text-right whitespace-nowrap font-mono font-black text-emerald-700 bg-emerald-500/5">{fmtRs(cashPaid)}</td>
+                  </tr>
                 );
               })}
               {/* Totals row */}

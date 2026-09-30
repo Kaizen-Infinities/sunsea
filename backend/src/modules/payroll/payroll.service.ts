@@ -350,8 +350,11 @@ function computeResult(
   let pfWage = 0, employeePf = 0, employerPf = 0;
   if (hasPf) {
     const maxPfCap = Number(settings.maxPfWage) > 0 ? Number(settings.maxPfWage) : 15000;
+    const earnedBasic = formulaDivisor > 0
+      ? Math.max(0, (basicSalary / formulaDivisor) * presentDays)
+      : basicSalary;
     const baseWage = settings.pfWageFormula === 'BASIC' && basicSalary > 0
-      ? basicSalary
+      ? earnedBasic
       : grossSalary * 0.60;
     pfWage = Math.min(baseWage, maxPfCap);
     const empPfRate = Number(settings.employeePfPercent) > 0 ? Number(settings.employeePfPercent) : 12;
