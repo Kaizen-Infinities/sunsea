@@ -383,10 +383,11 @@ const DailyProductionPlanningPage: React.FC = () => {
     onRefresh: () => loadDailyPlans(),
     onNew:     () => { if (can("daily-machine-planning.create")) openCreateForm(); },
     onDelete:  () => {
-      if (weekPlans.length > 0 && !hasNonDraftOrPlannedShifts) {
+      // if (weekPlans.length > 0 && !hasNonDraftOrPlannedShifts) {
+      if (weekPlans.length > 0) {
         setShowDeleteWeekModal(true);
-      } else if (hasNonDraftOrPlannedShifts) {
-        toast.error("Cannot delete: This week contains shifts that are already in progress, completed, or stopped.");
+      // } else if (hasNonDraftOrPlannedShifts) {
+      //   toast.error("Cannot delete: This week contains shifts that are already in progress, completed, or stopped.");
       }
     },
   });
@@ -410,14 +411,14 @@ const DailyProductionPlanningPage: React.FC = () => {
   };
 
   // ── Confirm Bulk Delete of Current Week Plan ───────────────────────────
-  // Deletes all unstarted (DRAFT/PLANNED) shifts for the active week.
+  // Deletes all shifts for the active week.
   const handleDeleteWeekConfirm = async () => {
     if (weekPlans.length === 0) return;
-    if (hasNonDraftOrPlannedShifts) {
-      toast.error("Cannot delete: This week contains shifts that are already in progress, completed, or stopped.");
-      setShowDeleteWeekModal(false);
-      return;
-    }
+    // if (hasNonDraftOrPlannedShifts) {
+    //   toast.error("Cannot delete: This week contains shifts that are already in progress, completed, or stopped.");
+    //   setShowDeleteWeekModal(false);
+    //   return;
+    // }
     setIsDeletingWeek(true);
     try {
       const planIds = weekPlans.map((p: any) => p.dailyPlanId);
@@ -602,17 +603,17 @@ const DailyProductionPlanningPage: React.FC = () => {
                   {can("daily-machine-planning.delete") && (
                     <DeleteButton
                       onClick={() => {
-                        if (hasNonDraftOrPlannedShifts) {
-                          toast.error("Cannot delete: This week contains shifts that are already in progress, completed, or stopped.");
-                          return;
-                        }
+                        // if (hasNonDraftOrPlannedShifts) {
+                        //   toast.error("Cannot delete: This week contains shifts that are already in progress, completed, or stopped.");
+                        //   return;
+                        // }
                         setShowDeleteWeekModal(true);
                       }}
-                      disabled={weekPlans.length === 0 || hasNonDraftOrPlannedShifts}
+                      disabled={weekPlans.length === 0 /* || hasNonDraftOrPlannedShifts */}
                       disabledMessage={
                         weekPlans.length === 0
                           ? "No plans to delete for this week"
-                          : "Cannot delete: This week contains shifts that are in progress, completed, or stopped"
+                          : undefined /* "Cannot delete: This week contains shifts that are in progress, completed, or stopped" */
                       }
                     />
                   )}
@@ -884,14 +885,14 @@ const DailyProductionPlanningPage: React.FC = () => {
           title="Delete Week's Daily Plans"
           message={`Are you sure you want to delete all daily production plans for the week of ${shortDate(boardWeek)} – ${shortDate(addDays(boardWeek, 5))} (${weekPlans.length} shifts)?`}
           warningText={
-            hasNonDraftOrPlannedShifts
+            /* hasNonDraftOrPlannedShifts
               ? "Cannot delete: One or more shifts are already in progress, completed, or stopped."
-              : "Only Draft or Planned shifts will be deleted. This action cannot be undone."
+              : */ "All shifts for this week will be deleted. This action cannot be undone."
           }
           confirmText="Delete Week Plan"
           confirmVariant="danger"
           isLoading={isDeletingWeek}
-          confirmDisabled={isDeletingWeek || weekPlans.length === 0 || hasNonDraftOrPlannedShifts}
+          confirmDisabled={isDeletingWeek || weekPlans.length === 0 /* || hasNonDraftOrPlannedShifts */}
         />
         
       </div>

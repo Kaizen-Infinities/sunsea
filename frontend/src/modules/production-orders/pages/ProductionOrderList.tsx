@@ -529,8 +529,8 @@ const ProductionOrderList: React.FC = () => {
                             {can("production_orders.delete") && (
                                 <DeleteButton
                                     onClick={() => triggerDelete(item.children.map((po: any) => po.productionOrderId))}
-                                    disabled={item.children?.some((po: any) => po._editRestrictions?.canDelete === false)}
-                                    disabledMessage="Cannot delete: one or more orders have active Daily Production Plans. Cancel them in Daily Machine Planning first."
+                                    // disabled={item.children?.some((po: any) => po._editRestrictions?.canDelete === false)}
+                                    // disabledMessage="Cannot delete: one or more orders have active Daily Production Plans. Cancel them in Daily Machine Planning first."
                                 />
                             )}
                         </div>
@@ -551,8 +551,8 @@ const ProductionOrderList: React.FC = () => {
                         {item.primaryPO && can("production_orders.delete") && (
                             <DeleteButton
                                 onClick={() => triggerDelete(item.productionOrders ? item.productionOrders.map((po: any) => po.productionOrderId) : [item.primaryPO.productionOrderId])}
-                                disabled={item.primaryPO._editRestrictions?.canDelete === false}
-                                disabledMessage="Cannot delete: this order has active Daily Production Plans. Cancel them in Daily Machine Planning first."
+                                // disabled={item.primaryPO._editRestrictions?.canDelete === false}
+                                // disabledMessage="Cannot delete: this order has active Daily Production Plans. Cancel them in Daily Machine Planning first."
                             />
                         )}
                     </div>
@@ -576,19 +576,19 @@ const ProductionOrderList: React.FC = () => {
         if (!item) return;
         if (item.type === 'weekly-group') {
             if (can('production_orders.delete')) {
-                const canDeleteAll = !item.children?.some((po: any) => po._editRestrictions?.canDelete === false);
-                if (canDeleteAll) {
-                    triggerDelete(item.children.map((po: any) => po.productionOrderId));
-                } else {
-                    toast.error("Cannot delete: one or more orders have active Daily Production Plans. Cancel them in Daily Machine Planning first.");
-                }
+                // const canDeleteAll = !item.children?.some((po: any) => po._editRestrictions?.canDelete === false);
+                // if (canDeleteAll) {
+                triggerDelete(item.children.map((po: any) => po.productionOrderId));
+                // } else {
+                //     toast.error("Cannot delete: one or more orders have active Daily Production Plans. Cancel them in Daily Machine Planning first.");
+                // }
             }
         } else if (item.primaryPO && can('production_orders.delete')) {
-            if (item.primaryPO._editRestrictions?.canDelete === false) {
-                toast.error("Cannot delete: this order has active Daily Production Plans. Cancel them in Daily Machine Planning first.");
-            } else {
-                triggerDelete(item.productionOrders ? item.productionOrders.map((po: any) => po.productionOrderId) : [item.primaryPO.productionOrderId]);
-            }
+            // if (item.primaryPO._editRestrictions?.canDelete === false) {
+            //     toast.error("Cannot delete: this order has active Daily Production Plans. Cancel them in Daily Machine Planning first.");
+            // } else {
+            triggerDelete(item.productionOrders ? item.productionOrders.map((po: any) => po.productionOrderId) : [item.primaryPO.productionOrderId]);
+            // }
         }
     }, [combinedData, focusedIndex, can, triggerDelete]);
 
@@ -797,10 +797,11 @@ const ProductionOrderList: React.FC = () => {
             {/* DELETE PO MODAL */}
             <CommonConfirmModal
                 show={showDeleteModal}
-                onHide={() => { setShowDeleteModal(false); setTimeout(() => tableRef.current?.focus(), 100); }}
+                onHide={() => { if (!isDeleting) { setShowDeleteModal(false); setTimeout(() => tableRef.current?.focus(), 100); } }}
                 onConfirm={handleDeleteConfirm}
                 title="Delete Production Order"
                 isDangerous={true}
+                isLoading={isDeleting}
                 message={
                     <>
                         Are you sure you want to delete the production plan for this order?<br />

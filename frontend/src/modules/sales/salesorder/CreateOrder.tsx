@@ -3,7 +3,9 @@ import { useFormShortcuts } from "../../../hooks/useFormShortcuts";
 import { useFormKeyboardNav } from "../../../hooks/useFormKeyboardNav";
 import { useDirtyNavGuard } from "../../../hooks/useDirtyNavGuard";
 import CommonConfirmModal from "../../../components/ui/CommonConfirmModal/CommonConfirmModal";
-import { FaCheck } from "react-icons/fa";
+import { FaCheck, FaPrint, FaDownload, FaTimes } from "react-icons/fa";
+import { useAppSelector } from "../../../hooks/reduxHooks";
+import { SalesOrderDeliveryEstimate } from "../../../components/salesOrder/SalesOrderDeliveryEstimate";
 import BusyItemsTable from "../../../components/form/OrderItemsTable/BusyItemsTable";
 import type { BusyColumn } from "../../../components/form/OrderItemsTable/BusyItemsTable";
 import { useNavigate, useParams, useLocation } from "react-router-dom";
@@ -356,6 +358,12 @@ const SalesOrderForm: React.FC = () => {
     const { customers, loadCustomers } = useCustomers();
     const { employees, loadEmployees } = useEmployees();
 
+    const company = useAppSelector((state) => state.company.data);
+    const [showEstimateModal, setShowEstimateModal] = useState(false);
+    const [estimateOrderForPdf, setEstimateOrderForPdf] = useState<any | null>(null);
+    const [draftRemarks, setDraftRemarks] = useState<Record<string | number, string>>({});
+    const [generatingPdf, setGeneratingPdf] = useState(false);
+
     const [salesProducts, setSalesProducts] = useState<any[]>([]);
     const [expandedItemIndex, setExpandedItemIndex] = useState<number | null>(null);
     const [companyState, setCompanyState] = useState<string>("");
@@ -451,6 +459,12 @@ const SalesOrderForm: React.FC = () => {
     useEffect(() => {
         const handleKeyDown = (e: KeyboardEvent) => {
             if (e.key === "Escape") {
+                if (showEstimateModal) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setShowEstimateModal(false);
+                    return;
+                }
                 if (saveConfirmOpenRef.current) return;
                 e.preventDefault();
                 e.stopPropagation();
@@ -468,7 +482,7 @@ const SalesOrderForm: React.FC = () => {
         };
         document.addEventListener("keydown", handleKeyDown, true);
         return () => document.removeEventListener("keydown", handleKeyDown, true);
-    }, [navigate, handleCreateInvoiceNavigate]);
+    }, [navigate, handleCreateInvoiceNavigate, showEstimateModal]);
 
     // ─── Load company info for inter-state ───────────────────────────
     useEffect(() => {
@@ -893,6 +907,129 @@ const SalesOrderForm: React.FC = () => {
         toast.error("Quantity must be greater than 0");
     };
 
+    // ─── Print / Estimate Modal Handlers ──────────────────────────
+    const handleOpenPrintPreview = useCallback(() => {
+        const formValues = getValues();
+        if (!formValues.customerId) {
+            toast.warning("Please select a Customer first.");
+            return;
+        }
+
+        const validItems = (formValues.items || []).filter(
+            (item) => item.salesProductId && Number(item.orderQuantity) > 0
+        );
+        if (validItems.length === 0) {
+            toast.warning("Please add at least one item with a quantity greater than 0.");
+            return;
+        }
+
+        const cust = customers.find((c) => String(c.id) === String(formValues.customerId));
+        const previewItems = validItems.map((item, idx) => {
+            const sp = salesProducts.find((s) => String(s.id) === String(item.salesProductId));
+            const itemId = item.salesProductId || `temp-${idx}`;
+            return {
+                id: itemId,
+                productId: item.salesProductId,
+                product: {
+                    productName: sp?.salesProductName || sp?.salesProductCode || "Product",
+                    productCode: sp?.salesProductCode || "",
+                },
+                quantity: Number(item.orderQuantity) || 0,
+                unit: item.unit || "Pcs.",
+                remarks: draftRemarks[itemId] || "",
+            };
+        });
+
+        const previewOrder = {
+            orderNo: formValues.orderNo || "NEW-ORDER",
+            orderDate: formValues.orderDate || today,
+            customer: cust ? {
+                displayName: cust.displayName,
+                firmName: cust.firmName,
+                phone: (cust as any).phone || "",
+                mobile: formValues.mobile || (Array.isArray(cust.mobile) ? cust.mobile[0]?.number : cust.mobile),
+                gstin: cust.gstin,
+                billingAddressLine1: cust.billingAddressLine1,
+                billingAddressLine2: (cust as any).billingAddressLine2 || "",
+                billingCity: cust.billingCity,
+                billingState: cust.billingState,
+                billingPincode: cust.billingPincode,
+            } : null,
+            items: previewItems,
+            remarks: formValues.narration || "",
+            notes: formValues.narration || "",
+        };
+
+        setEstimateOrderForPdf(previewOrder);
+        setShowEstimateModal(true);
+    }, [getValues, customers, salesProducts, draftRemarks]);
+
+    const estimateOrderWithDraftRemarks = useMemo(() => {
+        if (!estimateOrderForPdf) return null;
+        return {
+            ...estimateOrderForPdf,
+            items: (estimateOrderForPdf.items || []).map((item: any) => ({
+                ...item,
+                remarks: draftRemarks[item.id] !== undefined ? draftRemarks[item.id] : (item.remarks ?? ""),
+            })),
+        };
+    }, [estimateOrderForPdf, draftRemarks]);
+
+    const generatePdf = async (action: "view" | "download") => {
+        if (!estimateOrderForPdf) return;
+        setGeneratingPdf(true);
+        try {
+            const html2canvas = (await import("html2canvas-pro")).default;
+            const { jsPDF } = await import("jspdf");
+
+            const element = document.getElementById("pdf-estimate-section-create");
+            if (!element) {
+                toast.error("Estimate elements not found");
+                return;
+            }
+
+            const canvas = await html2canvas(element, { scale: 3, useCORS: true });
+            const imgData = canvas.toDataURL("image/png");
+
+            const pdf = new jsPDF("p", "mm", "a4");
+            const margin = 8;
+            const pageWidth = pdf.internal.pageSize.getWidth();
+            const pageHeight = pdf.internal.pageSize.getHeight();
+
+            const imgWidth = pageWidth - 2 * margin;
+            const imgHeight = (canvas.height * imgWidth) / canvas.width;
+            const availableHeight = pageHeight - 2 * margin;
+
+            if (imgHeight <= availableHeight) {
+                pdf.addImage(imgData, "PNG", margin, margin, imgWidth, imgHeight);
+            } else {
+                let heightLeft = imgHeight;
+                let position = margin;
+
+                pdf.addImage(imgData, "PNG", margin, position, imgWidth, imgHeight);
+                heightLeft -= availableHeight;
+
+                while (heightLeft > 0) {
+                    position -= availableHeight;
+                    pdf.addPage();
+                    pdf.addImage(imgData, "PNG", margin, position, imgWidth, imgHeight);
+                    heightLeft -= availableHeight;
+                }
+            }
+
+            if (action === "download") {
+                pdf.save(`${estimateOrderForPdf?.orderNo || "sales-order"}.pdf`);
+            } else {
+                const pdfUrl = pdf.output("bloburl");
+                window.open(pdfUrl, "_blank");
+            }
+        } catch {
+            toast.error(`Failed to ${action} PDF`);
+        } finally {
+            setGeneratingPdf(false);
+        }
+    };
+
     // ─── Wire save shortcut (after cleanEmptyRows / onSubmit are defined) ──
     handleSaveRef.current = () => {
         if (!isSubmitting) {
@@ -1048,6 +1185,13 @@ const SalesOrderForm: React.FC = () => {
                         )}
                     </div>
                     <div className="flex justify-end gap-3">
+                        <CustomButton
+                            text="Print"
+                            icon={FaPrint}
+                            variant="secondary"
+                            type="button"
+                            onClick={handleOpenPrintPreview}
+                        />
                         {preloadedOrder?.status !== "INVOICED" && (
                             <>
                                 <CustomButton text="Clear" variant="danger" onClick={() => reset(isEditMode && editValuesRef.current ? editValuesRef.current : defaultValues)} disabled={isSubmitting} />
@@ -1061,6 +1205,135 @@ const SalesOrderForm: React.FC = () => {
                 </div>
             </div>
         </div>
+
+        {/* Sales Order Estimate Modal (Preview) */}
+        {showEstimateModal && (
+            <>
+                <style>{`
+                @media print {
+                    @page { size: A4 portrait; margin: 8mm; }
+                    html, body {
+                        background: #fff !important;
+                        height: auto !important;
+                        margin: 0 !important;
+                        padding: 0 !important;
+                        overflow: visible !important;
+                    }
+                    body * {
+                        visibility: hidden !important;
+                    }
+                    #print-only-estimate-section-create,
+                    #print-only-estimate-section-create * {
+                        visibility: visible !important;
+                        -webkit-print-color-adjust: exact;
+                        print-color-adjust: exact;
+                    }
+                    #print-only-estimate-section-create {
+                        position: absolute !important;
+                        top: 0 !important;
+                        left: 0 !important;
+                        width: 100% !important;
+                        margin: 0 !important;
+                        padding: 0 !important;
+                        display: block !important;
+                        page-break-inside: avoid !important;
+                        break-inside: avoid !important;
+                        page-break-after: avoid !important;
+                        break-after: avoid !important;
+                    }
+                    .no-print {
+                        display: none !important;
+                    }
+                }
+            `}</style>
+                <div className="fixed inset-0 z-50 overflow-y-auto no-print" data-escape-guarded={true}>
+                    <div
+                        className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm transition-opacity"
+                        onClick={() => setShowEstimateModal(false)}
+                    />
+                    <div className="flex min-h-full items-end justify-center p-4 text-center sm:items-center sm:p-0">
+                        <div className="relative transform overflow-hidden rounded-2xl bg-card text-left shadow-xl transition-all sm:my-8 sm:w-full sm:max-w-4xl">
+                            {/* Header */}
+                            <div className="px-6 py-4 border-b border-line-soft flex items-center justify-between">
+                                <h3 className="text-lg font-bold text-ink">
+                                    Sales Order Confirmation
+                                </h3>
+                                <button
+                                    type="button"
+                                    onClick={() => setShowEstimateModal(false)}
+                                    className="rounded-lg p-1 text-ink-subtle hover:bg-card-2 hover:text-ink-muted transition-colors"
+                                >
+                                    <FaTimes size={18} />
+                                </button>
+                            </div>
+
+                            {/* Body */}
+                            <div className="p-6 bg-card-2 min-h-[400px] max-h-[calc(100vh-200px)] overflow-y-auto">
+                                {estimateOrderWithDraftRemarks ? (
+                                    <SalesOrderDeliveryEstimate
+                                        order={estimateOrderWithDraftRemarks}
+                                        company={company}
+                                        formatDate={formatDate}
+                                        isEditable={true}
+                                        itemRemarks={draftRemarks}
+                                        onItemRemarksChange={(id, val) =>
+                                            setDraftRemarks((prev) => ({
+                                                ...prev,
+                                                [id]: val,
+                                            }))
+                                        }
+                                    />
+                                ) : (
+                                    <div className="text-center py-10 text-ink-subtle">
+                                        No preview data available.
+                                    </div>
+                                )}
+                            </div>
+
+                            {/* Footer */}
+                            <div className="px-6 py-4 border-t border-line-soft bg-card-2 flex items-center justify-end gap-2">
+                                <CustomButton
+                                    text="Print"
+                                    icon={FaPrint}
+                                    onClick={() => window.print()}
+                                    variant="primary"
+                                />
+                                <CustomButton
+                                    text={generatingPdf ? "Downloading..." : "Download PDF"}
+                                    icon={FaDownload}
+                                    onClick={() => generatePdf("download")}
+                                    variant="secondary"
+                                    disabled={generatingPdf}
+                                />
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </>
+        )}
+
+        {/* Print-Only Estimate Section */}
+        {estimateOrderWithDraftRemarks && (
+            <div id="print-only-estimate-section-create" className="hidden print:block">
+                <SalesOrderDeliveryEstimate
+                    order={estimateOrderWithDraftRemarks}
+                    company={company}
+                    formatDate={formatDate}
+                />
+            </div>
+        )}
+
+        {/* Off-screen section for PDF generation */}
+        {estimateOrderWithDraftRemarks && (
+            <div id="pdf-estimate-section-create" style={{ position: "absolute", left: "-9999px", top: "0", width: "794px", minHeight: "1123px", background: "white" }}>
+                <SalesOrderDeliveryEstimate
+                    order={estimateOrderWithDraftRemarks}
+                    company={company}
+                    formatDate={formatDate}
+                />
+            </div>
+        )}
+
         <CommonConfirmModal
             show={saveConfirmOpen}
             onHide={() => { setSaveConfirmOpen(false); if (resetRef.current) { const r = resetRef.current; proceedRef.current = null; resetRef.current = null; r(); } setTimeout(() => lastFocusedRef.current?.focus(), 50); }}

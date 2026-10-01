@@ -616,6 +616,7 @@ class DailyPlanService {
       throw new ApiError(404, `Daily Plan with ID ${dailyPlanId} not found`);
     }
 
+    /*
     if (existingPlan.status !== "DRAFT" && existingPlan.status !== "PLANNED") {
       throw new ApiError(400, `Cannot delete Daily Plan because its status is ${existingPlan.status}. Only DRAFT or PLANNED shifts can be deleted.`);
     }
@@ -650,6 +651,14 @@ class DailyPlanService {
         `Cannot delete: Raw Material has already been issued for ${planDateStr}. This shift is locked.`
       );
     }
+    */
+
+    // Clean up relations that could block deletion
+    await prisma.dailyPlanOperator.deleteMany({ where: { dailyPlanId } }).catch(() => {});
+    await prisma.hourlyProduction.updateMany({
+      where: { dailyPlanId },
+      data: { dailyPlanId: null },
+    }).catch(() => {});
 
     // ✅ If this is the LAST daily plan for the PO, revert PO status back to WEEKLY_SCHEDULED
     const remainingPlans = await prisma.dailyProductionPlan.count({
@@ -1070,6 +1079,7 @@ class DailyPlanService {
       select: { dailyPlanId: true, status: true },
     });
 
+    /*
     const activeOrFinished = plans.filter(p => p.status !== "DRAFT" && p.status !== "PLANNED");
     if (activeOrFinished.length > 0) {
       throw new ApiError(
@@ -1077,6 +1087,7 @@ class DailyPlanService {
         `Cannot delete: ${activeOrFinished.length} shift(s) are already in progress, completed, or stopped. Only Draft or Planned shifts can be deleted.`
       );
     }
+    */
 
     const deleted: string[] = [];
     const skipped: { dailyPlanId: string; reason: string }[] = [];

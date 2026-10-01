@@ -60,9 +60,14 @@ const today = new Date().toISOString().split("T")[0];
 
 /** Add N days to a YYYY-MM-DD string */
 function addDays(dateStr: string, n: number): string {
-    const d = new Date(dateStr);
-    d.setDate(d.getDate() + n);
-    return d.toISOString().split("T")[0];
+    if (!dateStr) return "";
+    const cleanStr = dateStr.split("T")[0];
+    const parts = cleanStr.split("-").map(Number);
+    if (parts.length !== 3 || parts.some(isNaN)) return "";
+    const [y, m, d] = parts;
+    const date = new Date(y, m - 1, d);
+    date.setDate(date.getDate() + n);
+    return formatLocalDate(date);
 }
 
 /** Safely extract YYYY-MM-DD string from ISO string, date string, or Date object */
@@ -865,8 +870,11 @@ const ProductionOrderCreate: React.FC = () => {
                                             const val = e.target.value;
                                             field.onChange(val);
                                             if (weeklyErrors.weekStart) setWeeklyErrors(prev => ({ ...prev, weekStart: undefined }));
-                                            const currentWeekEnd = getValues("weekEndDate");
-                                            if (currentWeekEnd && val && currentWeekEnd < val) {
+                                            if (val) {
+                                                const autoEndDate = addDays(val, 5); // 6-day week span (Day 1 to Day 6)
+                                                setValue("weekEndDate", autoEndDate, { shouldDirty: true, shouldValidate: true });
+                                                if (weeklyErrors.weekEnd) setWeeklyErrors(prev => ({ ...prev, weekEnd: undefined }));
+                                            } else {
                                                 setValue("weekEndDate", "", { shouldDirty: true, shouldValidate: true });
                                             }
                                         }}
