@@ -317,6 +317,61 @@ export class AuthRepository {
 
   // ============================================================
   // PASSWORD RESET
+  async findAccountByEmail(email: string) {
+    const cleanEmail = email.trim();
+    // 1. Check User by user.email OR employee.email
+    const user = await prisma.user.findFirst({
+      where: {
+        OR: [
+          { email: { equals: cleanEmail, mode: "insensitive" } },
+          { employee: { email: { equals: cleanEmail, mode: "insensitive" } } }
+        ]
+      },
+      include: {
+        employee: { select: { fullName: true, email: true } },
+        role: { select: { code: true, name: true } }
+      }
+    });
+
+    if (user) {
+      return {
+        type: "user" as const,
+        userId: user.userId,
+        adminId: undefined,
+        fullName: user.fullName || user.employee?.fullName || user.username,
+        email: user.email || user.employee?.email || cleanEmail,
+        username: user.username,
+        user
+      };
+    }
+
+    // 2. Check Admin by admin.email
+    const admin = await prisma.admin.findFirst({
+      where: {
+        email: { equals: cleanEmail, mode: "insensitive" }
+      },
+      include: {
+        role: { select: { code: true, name: true } }
+      }
+    });
+
+    if (admin) {
+      return {
+        type: "admin" as const,
+        userId: undefined,
+        adminId: admin.id,
+        fullName: admin.fullName,
+        email: admin.email || cleanEmail,
+        username: admin.username,
+        admin
+      };
+    }
+
+    return null;
+  }
+
+  // ============================================================
+  // PASSWORD RESET
   // ============================================================
 
   async createPasswordResetToken(payload: {
@@ -324,8 +379,9 @@ export class AuthRepository {
     adminId?: bigint;
     tokenHash: string;
     requestedIp?: string;
+    expiresAt?: Date;
   }): Promise<any> {
-    const expiresAt = new Date(Date.now() + 60 * 60 * 1000); // 1 hour
+    const expiresAt = payload.expiresAt || new Date(Date.now() + 5 * 60 * 1000); // 5 minutes default
 
     return prisma.passwordResetToken.create({
       data: {
@@ -341,6 +397,23 @@ export class AuthRepository {
   async findPasswordResetToken(tokenHash: string): Promise<any | null> {
     return prisma.passwordResetToken.findUnique({
       where: { tokenHash }
+    });
+  }
+
+  async findActiveOtpToken(params: { tokenHash: string; userId?: string; adminId?: bigint }): Promise<any | null> {
+    return prisma.passwordResetToken.findFirst({
+      where: {
+        tokenHash: params.tokenHash,
+        ...(params.userId ? { userId: params.userId } : {}),
+        ...(params.adminId ? { adminId: params.adminId } : {}),
+        usedAt: null,
+        expiresAt: {
+          gt: new Date()
+        }
+      },
+      orderBy: {
+        createdAt: "desc"
+      }
     });
   }
 

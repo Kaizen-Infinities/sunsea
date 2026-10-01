@@ -18,6 +18,7 @@ export interface UserResponseDto {
     avatarUrl?: string | null;
     profilePicture?: string | null;
     photoUrl?: string | null;
+    mustChangePw?: boolean;
 }
 
 export interface ProfileResponseDto {

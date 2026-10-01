@@ -44,21 +44,18 @@ const LoginPage = () => {
         const errors = { email: "", password: "" };
 
         if (!email.trim()) {
-            errors.email = "Email Address is required";
+            errors.email = "Username or Email is required";
             isValid = false;
-        } else {
-            const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-            if (!emailRegex.test(email.trim())) {
-                errors.email = "Please enter a valid email address";
-                isValid = false;
-            }
+        } else if (email.trim().length < 3) {
+            errors.email = "Username or Email must be at least 3 characters";
+            isValid = false;
         }
 
         if (!password) {
             errors.password = "Password is required";
             isValid = false;
-        } else if (password.length < 4) {
-            errors.password = "Password must be at least 4 characters";
+        } else if (password.length < 1) {
+            errors.password = "Password is required";
             isValid = false;
         }
 
@@ -81,6 +78,14 @@ const LoginPage = () => {
 
             if (loginUser.fulfilled.match(resultAction)) {
                 const user = resultAction.payload;
+
+                // If first-time password reset is required, redirect to force password reset page
+                if (user?.mustChangePw) {
+                    toast.info("Password reset is required for your account. Please set a new password.");
+                    navigate("/force-password-reset", { replace: true });
+                    return;
+                }
+
                 toast.success(`Welcome back, ${user?.fullName || "User"}`);
 
                 const locationState = location.state as { from?: any } | null;
@@ -88,7 +93,7 @@ const LoginPage = () => {
 
                 navigate(fromPath, { replace: true });
             } else {
-                const message = resultAction.payload as string || "Invalid email or password";
+                const message = resultAction.payload as string || "Invalid username/email or password";
                 setServerError(message);
                 toast.error(message);
             }
@@ -204,13 +209,13 @@ const LoginPage = () => {
                     {/* ── FORM ── */}
                     <form onSubmit={handleLogin} className="space-y-4" noValidate>
 
-                        {/* Email Address */}
+                        {/* Username or Email Address */}
                         <TextInput
-                            label="Email Address"
+                            label="Username or Email"
                             name="email"
                             type="text"
                             value={email}
-                            placeholder="you@sunsea.com"
+                            placeholder="Enter username or email"
                             required
                             icon={<FaEnvelope />}
                             disabled={loading}
@@ -259,20 +264,19 @@ const LoginPage = () => {
                         />
 
                         {/* Forgot password */}
-                        {/* <div className="flex justify-end pt-1">
+                        <div className="flex justify-end !-mt-1 mb-1">
                             <button
                                 type="button"
                                 onClick={() => navigate("/reset")}
                                 disabled={loading}
-                                className="text-sm text-blue-600 hover:text-blue-700 font-medium transition-colors focus:outline-none"
+                                className="text-xs text-red-500 hover:text-red-600 font-bold hover:underline underline-offset-2 transition-colors focus:outline-none cursor-pointer py-1"
                             >
-                                Forgot password?{" "}
-                                <span className="underline underline-offset-2">Click here</span>
+                                Forgot password?
                             </button>
-                        </div> */}
+                        </div>
 
                         {/* Submit Button */}
-                        <div className="pt-2">
+                        <div className="pt-1">
                             <Button
                                 text={loading ? "Signing In..." : "Login Now"}
                                 type="submit"

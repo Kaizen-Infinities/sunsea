@@ -48,6 +48,10 @@ export interface ChangePasswordDto {
   newPassword: string;
 }
 
+export interface ForceChangePasswordDto {
+  newPassword: string;
+}
+
 // ============================================================
 // TOKEN PAYLOADS
 // ============================================================
@@ -70,7 +74,7 @@ export type JwtPayload = AccessTokenPayload;
 export interface UserResponseDto {
   userId: string;
   fullName: string;
-  email: string;
+  email: string | null;
   username: string;
   roleId: string | null;
   status: UserStatus;
@@ -78,6 +82,7 @@ export interface UserResponseDto {
   mfaEnabled: boolean;
   avatarUrl?: string | null;
   isSuperAdmin?: boolean;
+  mustChangePw?: boolean;
 }
 
 export interface ProfileResponseDto {
@@ -93,6 +98,7 @@ export interface AuthTokens {
 
 export interface AuthResult {
   user: UserResponseDto;
+  mustChangePw?: boolean;
   tokens: AuthTokens;
   sessionInfo?: {
     deviceLabel: string;

@@ -38,7 +38,7 @@ export const loginSchema = z.object({
 });
 
 /**
- * Password reset request validation schema.
+ * Password reset request validation schema (Sends OTP).
  */
 export const passwordResetRequestSchema = z.object({
   body: z.object({
@@ -47,12 +47,35 @@ export const passwordResetRequestSchema = z.object({
 });
 
 /**
- * Password reset validation schema.
+ * Password reset verify OTP schema.
+ */
+export const passwordResetVerifyOtpSchema = z.object({
+  body: z.object({
+    email: z.string().email("Invalid email format"),
+    otp: z.string().min(4, "OTP code is required")
+  })
+});
+
+/**
+ * Password reset with OTP validation schema.
+ */
+export const passwordResetWithOtpSchema = z.object({
+  body: z.object({
+    email: z.string().email("Invalid email format"),
+    otp: z.string().min(4, "OTP code is required"),
+    newPassword: z.string().min(6, "Password must be at least 6 characters")
+  })
+});
+
+/**
+ * Legacy token-based password reset schema.
  */
 export const passwordResetSchema = z.object({
   body: z.object({
-    token: z.string().min(1, "Reset token is required"),
-    newPassword: passwordSchema
+    token: z.string().optional(),
+    email: z.string().email().optional(),
+    otp: z.string().optional(),
+    newPassword: z.string().min(6, "Password must be at least 6 characters")
   })
 });
 
@@ -62,6 +85,15 @@ export const passwordResetSchema = z.object({
 export const changePasswordSchema = z.object({
   body: z.object({
     oldPassword: z.string().min(1, "Current password is required"),
+    newPassword: passwordSchema
+  })
+});
+
+/**
+ * Force change password validation schema (for first-time login without OTP).
+ */
+export const forceChangePasswordSchema = z.object({
+  body: z.object({
     newPassword: passwordSchema
   })
 });

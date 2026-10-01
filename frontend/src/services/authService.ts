@@ -27,6 +27,30 @@ export const authService = {
         const response = await apiClient.post(`${config?.auth?.logoutAllSessions}`);
         return response.data;
     },
+
+    sendPasswordResetOtp: async (email: string) => {
+        const response = await apiClient.post(`${config?.auth?.sendOtp}`, { email });
+        return response.data;
+    },
+
+    verifyPasswordResetOtp: async (email: string, otp: string) => {
+        const response = await apiClient.post(`${config?.auth?.verifyOtp}`, { email, otp });
+        return response.data;
+    },
+
+    resetPasswordWithOtp: async (payload: { email: string; otp: string; newPassword: string }) => {
+        const response = await apiClient.post(`${config?.auth?.resetPasswordOtp}`, payload);
+        return response.data;
+    },
+
+    forceChangePassword: async (payload: { newPassword: string }, token?: string) => {
+        const headers: Record<string, string> = {};
+        if (token) {
+            headers["Authorization"] = `Bearer ${token}`;
+        }
+        const response = await apiClient.post(`${config?.auth?.forceChangePassword}`, payload, { headers });
+        return response.data;
+    },
 };
 
 export default authService;
