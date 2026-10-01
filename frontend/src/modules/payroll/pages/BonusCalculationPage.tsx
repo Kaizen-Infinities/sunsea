@@ -321,9 +321,9 @@ const BonusCalculationPage: React.FC = () => {
       </div>
 
       {/* ── Bonus Calculation Matrix Table Container ── */}
-      <div className="bg-card rounded-2xl border border-line-soft shadow-xs overflow-hidden">
+      <div className="bg-card rounded-2xl border border-line-soft shadow-xs overflow-hidden flex flex-col">
         {/* Table Title Bar */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between px-5 py-3.5 border-b border-line-soft gap-3 bg-card-2/50">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between px-5 py-3.5 border-b border-line-soft gap-3 bg-card-2/50 shrink-0">
           <div>
             <h2 className="text-sm font-extrabold text-ink tracking-tight flex items-center gap-2">
               <span>Bonus & Leave History Matrix</span>
@@ -340,169 +340,152 @@ const BonusCalculationPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Dual-Pane Table: Left Frozen Pane + Right Horizontally Scrollable Pane */}
-        <div className="flex border-t border-line-soft overflow-hidden">
-          {/* ── LEFT PANE: Frozen Columns (S.No, Roll No, Employee Name) ── */}
-          <div className="w-[352px] shrink-0 border-r border-line-soft bg-card shadow-[4px_0_10px_-2px_rgba(0,0,0,0.08)] z-20 flex flex-col">
-            {/* Left Header */}
-            <div className="h-[73px] bg-card-2 border-b border-line-soft flex items-center text-ink font-extrabold uppercase text-[11px] tracking-wider shrink-0">
-              <div className="w-[52px] h-full flex items-center justify-center border-r border-line-soft shrink-0">
-                S.No
-              </div>
-              <div className="w-[90px] h-full flex items-center justify-center border-r border-line-soft shrink-0">
-                Roll No
-              </div>
-              <div className="w-[210px] h-full flex items-center px-4 shrink-0">
-                Employee Name
-              </div>
-            </div>
+        {/* Scrollable Table with Fixed Header & Frozen Left Columns */}
+        <div className="overflow-auto max-h-[calc(100vh-320px)] min-h-[400px] w-full">
+          <table className="min-w-max w-full text-xs border-collapse text-ink">
+            <thead className="sticky top-0 z-30 shadow-xs bg-card-2">
+              {/* Row 1: Group Headers */}
+              <tr className="bg-card-2 text-ink font-extrabold uppercase text-[11px] tracking-wider h-[42px] border-b border-line-soft">
+                {/* Frozen Column 1: S.No */}
+                <th
+                  rowSpan={2}
+                  className="w-[52px] min-w-[52px] max-w-[52px] sticky left-0 top-0 z-40 bg-card-2 text-center border-b border-r border-line-soft whitespace-nowrap align-middle"
+                >
+                  S.No
+                </th>
+                {/* Frozen Column 2: Roll No */}
+                <th
+                  rowSpan={2}
+                  className="w-[90px] min-w-[90px] max-w-[90px] sticky left-[52px] top-0 z-40 bg-card-2 text-center border-b border-r border-line-soft whitespace-nowrap align-middle"
+                >
+                  Roll No
+                </th>
+                {/* Frozen Column 3: Employee Name */}
+                <th
+                  rowSpan={2}
+                  className="w-[210px] min-w-[210px] max-w-[210px] sticky left-[142px] top-0 z-40 bg-card-2 text-left px-4 border-b border-r border-line-soft shadow-[4px_0_10px_-2px_rgba(0,0,0,0.12)] whitespace-nowrap align-middle"
+                >
+                  Employee Name
+                </th>
 
-            {/* Left Body Rows */}
-            <div className="divide-y divide-line-soft flex-1">
-              {filteredEmployees.length === 0 ? (
-                <div className="h-24 flex items-center justify-center text-xs text-ink-muted font-medium">
-                  No data
-                </div>
-              ) : (
-                filteredEmployees.map((emp, i) => (
-                  <div
-                    key={emp.employeeId}
-                    onMouseEnter={() => setHoveredEmpId(emp.employeeId)}
-                    onMouseLeave={() => setHoveredEmpId(null)}
-                    className={`h-11 flex items-center text-xs transition-colors font-medium ${
-                      hoveredEmpId === emp.employeeId ? 'bg-primary/10' : 'bg-card'
-                    }`}
-                  >
-                    <div className="w-[52px] h-full flex items-center justify-center border-r border-line-soft font-mono text-ink-subtle shrink-0">
-                      {i + 1}
-                    </div>
-                    <div className="w-[90px] h-full flex items-center justify-center border-r border-line-soft font-mono font-bold text-primary shrink-0">
-                      {emp.rollNo}
-                    </div>
-                    <div
-                      className="w-[210px] h-full flex items-center px-4 font-bold text-ink whitespace-nowrap overflow-hidden text-ellipsis shrink-0"
-                      title={emp.employeeName}
-                    >
-                      <span className="truncate">{emp.employeeName}</span>
-                      {emp.department && emp.department !== '—' && (
-                        <span className="text-[10px] font-normal text-ink-subtle ml-1 shrink-0">
-                          ({emp.department})
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
+                <th className="px-3 py-2 text-center border-b border-r border-line-soft min-w-[120px] bg-card-2 whitespace-nowrap align-middle" rowSpan={2}>
+                  Date Of Joining
+                </th>
+                <th className="px-3 py-2 text-center border-b border-r border-line-soft min-w-[110px] bg-card-2 whitespace-nowrap align-middle" rowSpan={2}>
+                  Total Exp. (Yrs)
+                </th>
+                <th className="px-3 py-2 text-right border-b border-line-soft min-w-[120px] bg-card-2 whitespace-nowrap align-middle" rowSpan={2}>
+                  Monthly Salary
+                </th>
+                <th className="px-3 py-2 text-center border-b border-r border-line-soft min-w-[110px] bg-card-2 whitespace-nowrap align-middle" rowSpan={2}>
+                  Salary Type
+                </th>
 
-            {/* Left Footer Total */}
-            {filteredEmployees.length > 0 && (
-              <div className="h-12 bg-card-2 border-t-2 border-line-soft flex items-center px-4 font-extrabold uppercase text-xs text-ink shrink-0">
-                Total ({filteredEmployees.length} Employees)
-              </div>
-            )}
-          </div>
-
-          {/* ── RIGHT PANE: Horizontally Scrollable Matrix Columns ── */}
-          <div className="flex-1 overflow-x-auto min-w-0 bg-card">
-            <table className="min-w-max w-full text-xs border-collapse text-ink">
-              <thead>
-                {/* Row 1: Group Headers */}
-                <tr className="bg-card-2 text-ink font-extrabold uppercase text-[11px] tracking-wider h-[42px] border-b border-line-soft">
-                  <th className="px-3 py-2 text-center border-r border-line-soft min-w-[120px] whitespace-nowrap align-middle" rowSpan={2}>
-                    Date Of Joining
-                  </th>
-                  <th className="px-3 py-2 text-center border-r border-line-soft min-w-[110px] whitespace-nowrap align-middle" rowSpan={2}>
-                    Total Exp. (Yrs)
-                  </th>
-                  <th className="px-3 py-2 text-right border-r border-line-soft min-w-[120px] whitespace-nowrap align-middle" rowSpan={2}>
-                    Monthly Salary
-                  </th>
-                  <th className="px-3 py-2 text-center border-r border-line-soft min-w-[110px] whitespace-nowrap align-middle" rowSpan={2}>
-                    Salary Type
-                  </th>
-
-                  {/* Dynamic Months Group Headers */}
-                  {data?.months.map(m => (
-                    <th
-                      key={m.monthKey}
-                      colSpan={2}
-                      className="px-3 py-1.5 text-center border-r border-line-soft bg-card-2 text-ink min-w-[130px]"
-                    >
-                      <div className="flex flex-col items-center">
-                        <span className="font-extrabold text-xs text-ink">{m.label}</span>
-                        <span className="text-[10px] font-mono text-ink-subtle">({m.daysInMonth} Days)</span>
-                      </div>
-                    </th>
-                  ))}
-
-                  {/* Period Total */}
+                {/* Dynamic Months Group Headers */}
+                {data?.months.map(m => (
                   <th
+                    key={m.monthKey}
                     colSpan={2}
-                    className="px-3 py-1.5 text-center border-r border-line-soft bg-primary/10 text-primary min-w-[140px]"
+                    className="px-3 py-1.5 text-center border-b border-r border-line-soft bg-card-2 text-ink min-w-[130px]"
                   >
                     <div className="flex flex-col items-center">
-                      <span className="font-extrabold text-xs">Period Total</span>
-                      <span className="text-[10px] font-mono">
-                        ({data?.months.reduce((s, m) => s + m.daysInMonth, 0) || 365} Days)
-                      </span>
+                      <span className="font-extrabold text-xs text-ink">{m.label}</span>
+                      <span className="text-[10px] font-mono text-ink-subtle">({m.daysInMonth} Days)</span>
                     </div>
                   </th>
+                ))}
 
-                  <th className="px-3 py-2 text-right border-r border-line-soft min-w-[110px] bg-primary/10 text-primary whitespace-nowrap align-middle" rowSpan={2}>
-                    Per Day Bonus
-                  </th>
-                  <th className="px-4 py-2 text-right border-r border-line-soft min-w-[120px] bg-primary/20 text-primary font-black whitespace-nowrap align-middle" rowSpan={2}>
-                    Bonus (₹)
-                  </th>
-                  <th className="px-3 py-2 text-right border-r border-line-soft min-w-[105px] bg-card-2 text-ink whitespace-nowrap align-middle" rowSpan={2}>
-                    Paid Amount
-                  </th>
-                  <th className="px-3 py-2 text-right min-w-[105px] bg-card-2 text-ink whitespace-nowrap align-middle" rowSpan={2}>
-                    Balance
-                  </th>
+                {/* Period Total */}
+                <th
+                  colSpan={2}
+                  className="px-3 py-1.5 text-center border-b border-r border-line-soft bg-primary/20 text-primary min-w-[140px]"
+                >
+                  <div className="flex flex-col items-center">
+                    <span className="font-extrabold text-xs">Period Total</span>
+                    <span className="text-[10px] font-mono">
+                      ({data?.months.reduce((s, m) => s + m.daysInMonth, 0) || 365} Days)
+                    </span>
+                  </div>
+                </th>
+
+                <th className="px-3 py-2 text-right border-b border-r border-line-soft min-w-[110px] bg-primary/10 text-primary whitespace-nowrap align-middle" rowSpan={2}>
+                  Per Day Bonus
+                </th>
+                <th className="px-4 py-2 text-right border-b border-r border-line-soft min-w-[120px] bg-primary/20 text-primary font-black whitespace-nowrap align-middle" rowSpan={2}>
+                  Bonus (₹)
+                </th>
+                <th className="px-3 py-2 text-right border-b border-r border-line-soft min-w-[105px] bg-card-2 text-ink whitespace-nowrap align-middle" rowSpan={2}>
+                  Paid Amount
+                </th>
+                <th className="px-3 py-2 text-right border-b min-w-[105px] bg-card-2 text-ink whitespace-nowrap align-middle" rowSpan={2}>
+                  Balance
+                </th>
+              </tr>
+
+              {/* Row 2: Sub-headers */}
+              <tr className="bg-card-2 text-[10px] font-bold text-ink-muted uppercase h-[31px] border-b border-line-soft">
+                {data?.months.map(m => (
+                  <React.Fragment key={m.monthKey}>
+                    <th className="px-2 py-1 text-center border-b border-r border-line-soft min-w-[65px] text-red-500 bg-card-2">
+                      Leave
+                    </th>
+                    <th className="px-2 py-1 text-center border-b border-r border-line-soft min-w-[65px] text-emerald-500 bg-card-2">
+                      Present
+                    </th>
+                  </React.Fragment>
+                ))}
+                {/* Period Total Sub-headers */}
+                <th className="px-2.5 py-1 text-center border-b border-r border-line-soft min-w-[70px] text-red-400 bg-primary/10 font-black">
+                  Leave
+                </th>
+                <th className="px-2.5 py-1 text-center border-b border-r border-line-soft min-w-[70px] text-emerald-400 bg-primary/10 font-black">
+                  Present
+                </th>
+              </tr>
+            </thead>
+
+            {/* Body */}
+            <tbody className="divide-y divide-line-soft bg-card">
+              {filteredEmployees.length === 0 ? (
+                <tr>
+                  <td colSpan={11 + (data?.months.length || 0) * 2} className="h-24 text-center text-ink-muted font-medium">
+                    No employee attendance or bonus records found for the selected range.
+                  </td>
                 </tr>
+              ) : (
+                filteredEmployees.map((emp, i) => {
+                  const isEven = i % 2 === 0;
+                  const solidBg = isEven ? 'bg-card' : 'bg-card-2';
+                  const isHovered = hoveredEmpId === emp.employeeId;
+                  const rowBg = isHovered ? 'bg-primary/10' : solidBg;
 
-                {/* Row 2: Sub-headers */}
-                <tr className="bg-card-2 text-[10px] font-bold text-ink-muted uppercase h-[31px] border-b border-line-soft">
-                  {data?.months.map(m => (
-                    <React.Fragment key={m.monthKey}>
-                      <th className="px-2 py-1 text-center border-r border-line-soft min-w-[65px] text-red-600 bg-red-50/60">
-                        Leave
-                      </th>
-                      <th className="px-2 py-1 text-center border-r border-line-soft min-w-[65px] text-emerald-700 bg-emerald-50/60">
-                        Present
-                      </th>
-                    </React.Fragment>
-                  ))}
-                  {/* Period Total Sub-headers */}
-                  <th className="px-2.5 py-1 text-center border-r border-line-soft min-w-[70px] text-red-600 bg-red-100/70 font-black">
-                    Leave
-                  </th>
-                  <th className="px-2.5 py-1 text-center border-r border-line-soft min-w-[70px] text-emerald-700 bg-emerald-100/70 font-black">
-                    Present
-                  </th>
-                </tr>
-              </thead>
-
-              {/* Body */}
-              <tbody className="divide-y divide-line-soft bg-card">
-                {filteredEmployees.length === 0 ? (
-                  <tr>
-                    <td colSpan={8 + (data?.months.length || 0) * 2} className="h-24 text-center text-ink-muted font-medium">
-                      No employee attendance or bonus records found for the selected range.
-                    </td>
-                  </tr>
-                ) : (
-                  filteredEmployees.map((emp) => (
+                  return (
                     <tr
                       key={emp.employeeId}
                       onMouseEnter={() => setHoveredEmpId(emp.employeeId)}
                       onMouseLeave={() => setHoveredEmpId(null)}
-                      className={`h-11 transition-colors font-medium ${
-                        hoveredEmpId === emp.employeeId ? 'bg-primary/10' : 'bg-card'
-                      }`}
+                      className={`h-11 transition-colors font-medium ${rowBg} hover:bg-primary/10`}
                     >
+                      {/* Frozen S.No */}
+                      <td className={`w-[52px] min-w-[52px] max-w-[52px] sticky left-0 z-20 ${rowBg} text-center border-r border-line-soft font-mono text-ink-subtle`}>
+                        {i + 1}
+                      </td>
+
+                      {/* Frozen Roll No */}
+                      <td className={`w-[90px] min-w-[90px] max-w-[90px] sticky left-[52px] z-20 ${rowBg} text-center border-r border-line-soft font-mono font-bold text-primary`}>
+                        {emp.rollNo}
+                      </td>
+
+                      {/* Frozen Employee Name */}
+                      <td className={`w-[210px] min-w-[210px] max-w-[210px] sticky left-[142px] z-20 ${rowBg} px-4 border-r border-line-soft shadow-[4px_0_10px_-2px_rgba(0,0,0,0.12)] whitespace-nowrap overflow-hidden text-ellipsis`} title={emp.employeeName}>
+                        <span className="font-bold text-ink">{emp.employeeName}</span>
+                        {emp.department && emp.department !== '—' && (
+                          <span className="text-[10px] font-normal text-ink-subtle ml-1">
+                            ({emp.department})
+                          </span>
+                        )}
+                      </td>
+
                       {/* DOJ */}
                       <td className="px-3 py-2 text-center border-r border-line-soft font-mono text-ink-muted whitespace-nowrap">
                         {emp.formattedDoj}
@@ -574,83 +557,91 @@ const BonusCalculationPage: React.FC = () => {
                         {fmtRs(emp.balance)}
                       </td>
                     </tr>
-                  ))
-                )}
-              </tbody>
-
-              {/* Table Footer Summary Row */}
-              {filteredEmployees.length > 0 && (
-                <tfoot className="bg-card-2 border-t-2 border-line-soft font-bold text-xs h-12">
-                  <tr className="text-ink">
-                    <td className="px-3 py-2 text-center border-r border-line-soft font-mono">
-                      —
-                    </td>
-                    <td className="px-3 py-2 text-center border-r border-line-soft font-mono">
-                      —
-                    </td>
-                    <td className="px-3 py-2 text-right border-r border-line-soft font-mono font-black text-ink whitespace-nowrap">
-                      {fmtRs(filteredSummary.totalGrossSalary)}
-                    </td>
-                    <td className="px-3 py-2 text-center border-r border-line-soft">
-                      —
-                    </td>
-
-                    {/* Monthly totals */}
-                    {data?.months.map(m => {
-                      const mLeave = filteredEmployees.reduce((s, e) => {
-                        const d = e.monthlyData.find(x => x.monthKey === m.monthKey);
-                        return s + (d?.leaveDays || 0);
-                      }, 0);
-                      const mPres = filteredEmployees.reduce((s, e) => {
-                        const d = e.monthlyData.find(x => x.monthKey === m.monthKey);
-                        return s + (d?.presentDays || 0);
-                      }, 0);
-                      return (
-                        <React.Fragment key={m.monthKey}>
-                          <td className="px-2 py-2 text-center border-r border-line-soft font-mono text-red-600 font-bold bg-red-50/40">
-                            {Number(mLeave.toFixed(1))}
-                          </td>
-                          <td className="px-2 py-2 text-center border-r border-line-soft font-mono text-emerald-700 font-bold bg-emerald-50/40">
-                            {Number(mPres.toFixed(1))}
-                          </td>
-                        </React.Fragment>
-                      );
-                    })}
-
-                    {/* Period Leave Total */}
-                    <td className="px-3 py-2 text-center border-r border-line-soft font-mono font-black text-red-600 bg-red-100/50">
-                      {filteredSummary.totalLeaveDays}
-                    </td>
-
-                    {/* Period Present Total */}
-                    <td className="px-3 py-2 text-center border-r border-line-soft font-mono font-black text-emerald-700 bg-emerald-100/50">
-                      {filteredSummary.totalPresentDays}
-                    </td>
-
-                    {/* Per day bonus indicator */}
-                    <td className="px-3 py-2 text-right border-r border-line-soft font-mono text-ink-subtle bg-primary/5">
-                      —
-                    </td>
-
-                    {/* Overall Bonus Total */}
-                    <td className="px-4 py-2 text-right border-r border-line-soft font-mono font-black text-primary text-sm whitespace-nowrap bg-primary/20">
-                      {fmtRs(filteredSummary.totalBonus)}
-                    </td>
-
-                    {/* Paid Total */}
-                    <td className="px-3 py-2 text-right border-r border-line-soft font-mono text-ink-muted whitespace-nowrap">
-                      {fmtRs(filteredSummary.totalPaidAmount)}
-                    </td>
-
-                    {/* Balance Total */}
-                    <td className="px-3 py-2 text-right font-mono font-black text-ink whitespace-nowrap">
-                      {fmtRs(filteredSummary.totalBalance)}
-                    </td>
-                  </tr>
-                </tfoot>
+                  );
+                })
               )}
-            </table>
-          </div>
+            </tbody>
+
+            {/* Table Footer Summary Row */}
+            {filteredEmployees.length > 0 && (
+              <tfoot className="sticky bottom-0 z-30 bg-card-2 border-t-2 border-line-soft font-bold text-xs shadow-[0_-4px_10px_rgba(0,0,0,0.12)]">
+                <tr className="text-ink">
+                  {/* Frozen Total Column spanning S.No, Roll No, Employee Name */}
+                  <td
+                    colSpan={3}
+                    className="w-[352px] min-w-[352px] max-w-[352px] sticky left-0 bottom-0 z-40 bg-card-2 px-4 py-2.5 font-extrabold uppercase text-xs text-ink border-r border-line-soft shadow-[4px_0_10px_-2px_rgba(0,0,0,0.12)]"
+                  >
+                    Total ({filteredEmployees.length} Employees)
+                  </td>
+
+                  <td className="px-3 py-2 text-center border-r border-line-soft font-mono">
+                    —
+                  </td>
+                  <td className="px-3 py-2 text-center border-r border-line-soft font-mono">
+                    —
+                  </td>
+                  <td className="px-3 py-2 text-right border-r border-line-soft font-mono font-black text-ink whitespace-nowrap">
+                    {fmtRs(filteredSummary.totalGrossSalary)}
+                  </td>
+                  <td className="px-3 py-2 text-center border-r border-line-soft">
+                    —
+                  </td>
+
+                  {/* Monthly totals */}
+                  {data?.months.map(m => {
+                    const mLeave = filteredEmployees.reduce((s, e) => {
+                      const d = e.monthlyData.find(x => x.monthKey === m.monthKey);
+                      return s + (d?.leaveDays || 0);
+                    }, 0);
+                    const mPres = filteredEmployees.reduce((s, e) => {
+                      const d = e.monthlyData.find(x => x.monthKey === m.monthKey);
+                      return s + (d?.presentDays || 0);
+                    }, 0);
+                    return (
+                      <React.Fragment key={m.monthKey}>
+                        <td className="px-2 py-2 text-center border-r border-line-soft font-mono text-red-600 font-bold bg-red-50/40">
+                          {Number(mLeave.toFixed(1))}
+                        </td>
+                        <td className="px-2 py-2 text-center border-r border-line-soft font-mono text-emerald-700 font-bold bg-emerald-50/40">
+                          {Number(mPres.toFixed(1))}
+                        </td>
+                      </React.Fragment>
+                    );
+                  })}
+
+                  {/* Period Leave Total */}
+                  <td className="px-3 py-2 text-center border-r border-line-soft font-mono font-black text-red-600 bg-red-100/50">
+                    {filteredSummary.totalLeaveDays}
+                  </td>
+
+                  {/* Period Present Total */}
+                  <td className="px-3 py-2 text-center border-r border-line-soft font-mono font-black text-emerald-700 bg-emerald-100/50">
+                    {filteredSummary.totalPresentDays}
+                  </td>
+
+                  {/* Per day bonus indicator */}
+                  <td className="px-3 py-2 text-right border-r border-line-soft font-mono text-ink-subtle bg-primary/5">
+                    —
+                  </td>
+
+                  {/* Overall Bonus Total */}
+                  <td className="px-4 py-2 text-right border-r border-line-soft font-mono font-black text-primary text-sm whitespace-nowrap bg-primary/20">
+                    {fmtRs(filteredSummary.totalBonus)}
+                  </td>
+
+                  {/* Paid Total */}
+                  <td className="px-3 py-2 text-right border-r border-line-soft font-mono text-ink-muted whitespace-nowrap">
+                    {fmtRs(filteredSummary.totalPaidAmount)}
+                  </td>
+
+                  {/* Balance Total */}
+                  <td className="px-3 py-2 text-right font-mono font-black text-ink whitespace-nowrap">
+                    {fmtRs(filteredSummary.totalBalance)}
+                  </td>
+                </tr>
+              </tfoot>
+            )}
+          </table>
         </div>
       </div>
     </div>

@@ -378,10 +378,9 @@ export function computeEmployeePayroll(
 
   // 6. PF — only for PF-eligible salary types (60% of gross bank salary)
   const pfEligible = employee.salaryType === 'PF_MONTHLY' || employee.salaryType === 'FIXED_MONTHLY';
-  const grossForPf = earnedSalary + totalOtPay;
-  const pfWageBase = settings.pfWageFormula === 'BASIC' && employee.basicSalary > 0
-    ? (employee.basicSalary * paidDays) / (totalDays || 1)
-    : Math.round(grossForPf * 0.60);
+  const divisor = totalDays > 0 ? totalDays : 30;
+  const basePfSalary = (employee.monthlySalary || 0) * 0.60;
+  const pfWageBase = (basePfSalary / divisor) * paidDays;
   const pfWageRaw = Math.min(pfWageBase, settings.maxPfWage);
   const pfWage = applyRounding(pfWageRaw, settings.pfRoundingRule);
   const { employeePf, employerPf } = pfEligible && settings.pfEnabled

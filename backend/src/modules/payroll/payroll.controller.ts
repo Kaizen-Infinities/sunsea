@@ -62,24 +62,24 @@ class PayrollController {
   bulkUpsertAttendance = asyncHandler(async (req: Request, res: Response) => {
     const { period, records, clearedDates } = req.body;
     const mapped = (records || []).map((r: any) => ({
-      employeeId:          BigInt(r.employeeId),
-      date:                r.date,
+      employeeId: BigInt(r.employeeId),
+      date: r.date,
       period,
-      status:              r.status,
-      inTime:              r.inTime ?? null,
-      outTime:             r.outTime ?? null,
-      otHours:             r.otHours ?? 0,
-      otAmount:            r.otAmount ?? 0,
-      otDays:              r.otDays ?? 0,
-      otDaysAmount:        r.otDaysAmount ?? 0,
-      teaOtCount:          r.teaOtCount ?? 0,
-      teaOtAmount:         r.teaOtAmount ?? 0,
-      lateMinutes:         r.lateMinutes ?? 0,
-      lateDeduction:       r.lateDeduction ?? 0,
-      permissionMinutes:   r.permissionMinutes ?? 0,
+      status: r.status,
+      inTime: r.inTime ?? null,
+      outTime: r.outTime ?? null,
+      otHours: r.otHours ?? 0,
+      otAmount: r.otAmount ?? 0,
+      otDays: r.otDays ?? 0,
+      otDaysAmount: r.otDaysAmount ?? 0,
+      teaOtCount: r.teaOtCount ?? 0,
+      teaOtAmount: r.teaOtAmount ?? 0,
+      lateMinutes: r.lateMinutes ?? 0,
+      lateDeduction: r.lateDeduction ?? 0,
+      permissionMinutes: r.permissionMinutes ?? 0,
       permissionDeduction: r.permissionDeduction ?? 0,
-      salaryAdvance:       r.salaryAdvance ?? 0,
-      shiftId:             r.shiftId ?? null,
+      salaryAdvance: r.salaryAdvance ?? 0,
+      shiftId: r.shiftId ?? null,
     }));
     const result = await payrollService.bulkUpsertAttendance(mapped);
 
@@ -100,14 +100,14 @@ class PayrollController {
     const { period, type, status, year, month, week, page = '1', limit = '20' } = req.query as Record<string, string>;
     const result = await payrollService.listRuns({
       period, type, status, year, month, week,
-      page:  parseInt(page,  10),
+      page: parseInt(page, 10),
       limit: parseInt(limit, 10),
     });
     res.json(new ApiResponse('Payroll runs fetched', result));
   });
 
   getRun = asyncHandler(async (req: Request, res: Response) => {
-    const id  = parseInt(String(req.params.id), 10);
+    const id = parseInt(String(req.params.id), 10);
     const run = await payrollService.getRun(id);
     res.json(new ApiResponse('Payroll run fetched', run));
   });
@@ -123,26 +123,26 @@ class PayrollController {
       period,
       type,
       employeeCategory: employeeCategory ?? 'ALL',
-      calendarDays:     calendarDays     ?? 31,
-      attendance:       attendance       ?? [],
-      createdById:      userId,
-      companyId:        company.id,
+      calendarDays: calendarDays ?? 31,
+      attendance: attendance ?? [],
+      createdById: userId,
+      companyId: company.id,
     });
 
     res.status(201).json(new ApiResponse('Payroll computed successfully', run));
   });
 
   approveRun = asyncHandler(async (req: Request, res: Response) => {
-    const id     = parseInt(String(req.params.id), 10);
+    const id = parseInt(String(req.params.id), 10);
     const userId = (req as any).user?.userId ?? 'unknown';
-    const run    = await payrollService.approveRun(id, userId);
+    const run = await payrollService.approveRun(id, userId);
     res.json(new ApiResponse('Payroll run approved', run));
   });
 
   lockRun = asyncHandler(async (req: Request, res: Response) => {
-    const id     = parseInt(String(req.params.id), 10);
+    const id = parseInt(String(req.params.id), 10);
     const userId = (req as any).user?.userId ?? 'unknown';
-    const run    = await payrollService.lockRun(id, userId);
+    const run = await payrollService.lockRun(id, userId);
     res.json(new ApiResponse('Payroll run locked', run));
   });
 
@@ -153,7 +153,7 @@ class PayrollController {
   });
 
   getPayslip = asyncHandler(async (req: Request, res: Response) => {
-    const runId    = parseInt(String(req.params.id),       10);
+    const runId = parseInt(String(req.params.id), 10);
     const resultId = parseInt(String(req.params.resultId), 10);
     const data = await payrollService.getPayslip(runId, resultId);
     res.json(new ApiResponse('Payslip fetched', data));

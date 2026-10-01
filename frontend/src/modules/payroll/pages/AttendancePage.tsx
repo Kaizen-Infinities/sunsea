@@ -1437,10 +1437,10 @@ const AttendancePage: React.FC = () => {
     dates.forEach(date => {
       const c = getCell(empId, date);
       if (c.status === 'PRESENT' || c.status === 'LEAVE_PAID') P++;
-      if (c.status === 'ABSENT' || c.status === 'LEAVE_UNPAID')  A++;
-      if (c.status === 'HALF_DAY')   HD++;
+      if (c.status === 'ABSENT' || c.status === 'LEAVE_UNPAID') A++;
+      if (c.status === 'HALF_DAY') HD++;
       if (c.status === 'HOLIDAY' || c.status === 'WEEKLY_OFF') H++;
-      OT   += c.otHours;
+      OT += c.otHours;
       Late += c.lateMinutes;
     });
     return { P, A, HD, H, OT, Late };
@@ -1511,10 +1511,10 @@ const AttendancePage: React.FC = () => {
   if (loading) return <CommonLoader text="Loading employees and payroll settings…" />;
 
   return (
-    <div data-escape-guarded className="min-h-screen bg-page flex flex-col">
+    <div data-escape-guarded className="h-[calc(100vh-4.5rem)] flex flex-col bg-page overflow-hidden -my-4 -mx-3 sm:-mx-4 md:-mx-6 lg:-mx-8">
 
       {/* ── Header ── */}
-      <div className="bg-card border-b border-line-soft px-6 py-4 sticky top-0 z-30">
+      <div className="bg-card border-b border-line-soft px-6 py-3 shrink-0 z-30">
         <div className="flex items-center justify-between gap-4 flex-wrap">
           <div className="flex items-center gap-4">
             <button onClick={handleBack}
@@ -1579,7 +1579,7 @@ const AttendancePage: React.FC = () => {
       </div>
 
       {/* ── Controls ── */}
-      <div className="bg-card-2 border-b border-line-soft px-6 py-3 flex flex-wrap items-center gap-3">
+      <div className="bg-card-2 border-b border-line-soft px-6 py-2.5 flex flex-wrap items-center gap-3 shrink-0 z-20">
 
         {/* Period type toggle */}
         <div className="flex gap-1 bg-card rounded-lg p-1 border border-line-soft">
@@ -1667,7 +1667,7 @@ const AttendancePage: React.FC = () => {
 
       {/* ── Info banners ── */}
       {hasSavedData && (
-        <div className="bg-blue-500/10 border-b border-blue-500/20 px-6 py-2 flex items-center gap-2 text-xs text-blue-400">
+        <div className="bg-blue-500/10 border-b border-blue-500/20 px-6 py-2 flex items-center gap-2 text-xs text-blue-400 shrink-0">
           <Info size={13} />
           Showing saved attendance for <strong className="mx-1">{period}</strong>.
           Changes will overwrite on next save.
@@ -1675,7 +1675,7 @@ const AttendancePage: React.FC = () => {
       )}
 
       {/* ── Legend ── */}
-      <div className="bg-card border-b border-line-soft px-6 py-2 flex flex-wrap items-center gap-3">
+      <div className="bg-card border-b border-line-soft px-6 py-2 flex flex-wrap items-center gap-3 shrink-0 z-20">
         <span className="text-[10px] font-bold text-ink-subtle uppercase tracking-wider">Legend:</span>
         {STATUSES.map(st => (
           <div key={st} className="flex items-center gap-1">
@@ -1700,7 +1700,7 @@ const AttendancePage: React.FC = () => {
 
       {/* ── Week divider labels in full-month mode ── */}
       {runType === 'WEEKLY' && fullMonthMode && (
-        <div className="bg-card-2 border-b border-line-soft px-6 py-2 flex flex-wrap gap-2">
+        <div className="bg-card-2 border-b border-line-soft px-6 py-2 flex flex-wrap gap-2 shrink-0">
           {monthWeeks.map(w => {
             const isWkLocked = lockedPeriods.includes(w.period) || lockedPeriods.includes(`${year}-${String(month).padStart(2,'0')}`);
             return (
@@ -1718,7 +1718,7 @@ const AttendancePage: React.FC = () => {
       )}
 
       {/* ── Grid ── */}
-      <div className="flex-1 p-4 overflow-hidden">
+      <div className="flex-1 min-h-0 p-4 overflow-hidden flex flex-col">
         {filteredEmployees.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-64 text-ink-subtle">
             <Users size={36} className="mb-3 opacity-30" />
@@ -1731,14 +1731,14 @@ const AttendancePage: React.FC = () => {
             </p>
           </div>
         ) : (
-          <div className="bg-card rounded-xl border border-line-soft shadow-xs overflow-hidden h-full">
-            <div className="overflow-auto h-full">
+          <div className="bg-card rounded-xl border border-line-soft shadow-xs overflow-hidden flex-1 min-h-0 flex flex-col">
+            <div className="overflow-auto flex-1 min-h-0 w-full">
               <table className="text-xs border-collapse" style={{ minWidth: `${250 + dates.length * 38 + 200}px` }}>
 
                 {/* THEAD */}
-                <thead className="sticky top-0 z-20">
+                <thead className="sticky top-0 z-30 shadow-xs bg-card-2">
                   <tr className="bg-card-2">
-                    <th className="sticky left-0 z-30 bg-card-2 text-left px-4 py-2.5 font-bold text-ink uppercase tracking-wider border-b border-r border-line-soft shadow-[4px_0_10px_-2px_rgba(0,0,0,0.12)] w-[250px] min-w-[250px] max-w-[250px]">
+                    <th className="sticky left-0 top-0 z-40 bg-card-2 text-left px-4 py-2.5 font-bold text-ink uppercase tracking-wider border-b border-r border-line-soft shadow-[4px_0_10px_-2px_rgba(0,0,0,0.12)] w-[250px] min-w-[250px] max-w-[250px]">
                       Employee
                     </th>
                     {dates.map((date, idx) => {
@@ -1750,7 +1750,7 @@ const AttendancePage: React.FC = () => {
                       const locked = isDateLocked(date);
                       return (
                         <th key={date}
-                          className={`px-0 py-2 text-center font-semibold border-b border-r border-line-soft ${
+                          className={`px-0 py-2 text-center font-semibold border-b border-r border-line-soft bg-card-2 ${
                             isWeekStart ? 'border-l-2 border-l-primary/40' : ''
                           } ${locked ? 'bg-card-2' : isOff ? (isSun ? 'bg-red-500/10' : 'bg-amber-500/10') : 'bg-card-2'}`}
                           style={{ width: 38, minWidth: 38 }}
@@ -1766,12 +1766,12 @@ const AttendancePage: React.FC = () => {
                       );
                     })}
                     {/* Summary */}
-                    <th className="px-2 py-2 text-center font-bold text-emerald-400 bg-emerald-500/10 border-b border-r border-line-soft">P</th>
-                    <th className="px-2 py-2 text-center font-bold text-red-400 bg-red-500/10 border-b border-r border-line-soft">A</th>
-                    <th className="px-2 py-2 text-center font-bold text-amber-400 bg-amber-500/10 border-b border-r border-line-soft">HD</th>
-                    <th className="px-2 py-2 text-center font-bold text-blue-400 bg-blue-500/10 border-b border-r border-line-soft">H</th>
+                    <th className="px-2 py-2 text-center font-bold text-emerald-400 bg-emerald-500/10 border-b border-r border-line-soft bg-card-2">P</th>
+                    <th className="px-2 py-2 text-center font-bold text-red-400 bg-red-500/10 border-b border-r border-line-soft bg-card-2">A</th>
+                    <th className="px-2 py-2 text-center font-bold text-amber-400 bg-amber-500/10 border-b border-r border-line-soft bg-card-2">HD</th>
+                    <th className="px-2 py-2 text-center font-bold text-blue-400 bg-blue-500/10 border-b border-r border-line-soft bg-card-2">H</th>
                     <th className="px-2 py-2 text-center font-semibold text-ink-subtle bg-card-2 border-b border-r border-line-soft whitespace-nowrap">OT m</th>
-                    <th className="px-2 py-2 text-center font-semibold text-ink-subtle bg-card-2 border-b border-line-soft whitespace-nowrap">Late</th>
+                    <th className="px-2 py-2 text-center font-semibold text-ink-subtle bg-card-2 border-b border-r border-line-soft whitespace-nowrap">Late</th>
                   </tr>
                 </thead>
 

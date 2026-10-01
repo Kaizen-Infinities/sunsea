@@ -343,6 +343,8 @@ function computeResult(
   // ─────────────────────────────────────────────────────────────────────────────
   // STEP 6 — PF (Provident Fund)
   // PF Wage = 60% of Gross Bank Salary (up to max PF cap)
+  // Original PF Salary = Monthly (PF) Gross Salary * 60%
+  // Earned PF Salary = (Original PF Salary / formulaDivisor) * presentDays
   // Employee PF = 12% of PF Wage, Employer PF = 12% of PF Wage
   // ─────────────────────────────────────────────────────────────────────────────
   const isPfApp = pc.pfApplicable ?? (emp as any).pfApplicable ?? true;
@@ -350,13 +352,11 @@ function computeResult(
   let pfWage = 0, employeePf = 0, employerPf = 0;
   if (hasPf) {
     const maxPfCap = Number(settings.maxPfWage) > 0 ? Number(settings.maxPfWage) : 15000;
-    const earnedBasic = formulaDivisor > 0
-      ? Math.max(0, (basicSalary / formulaDivisor) * presentDays)
-      : basicSalary;
-    const baseWage = settings.pfWageFormula === 'BASIC' && basicSalary > 0
-      ? earnedBasic
-      : grossSalary * 0.60;
-    pfWage = Math.min(baseWage, maxPfCap);
+    const basePfSalary = monthlySalary * 0.60;
+    const earnedPfSalary = formulaDivisor > 0
+      ? Math.max(0, (basePfSalary / formulaDivisor) * presentDays)
+      : basePfSalary;
+    pfWage = Math.min(earnedPfSalary, maxPfCap);
     const empPfRate = Number(settings.employeePfPercent) > 0 ? Number(settings.employeePfPercent) : 12;
     const emrPfRate = Number(settings.employerPfPercent) > 0 ? Number(settings.employerPfPercent) : 12;
     employeePf = Math.round(pfWage * empPfRate / 100);
@@ -437,7 +437,7 @@ function computeResult(
     // Bank transfer is NEVER affected by round off (exact rupees)
     bankTransfer = Math.round(Math.max(0, grossSalary - bankDeductions));
     cashPayment = Math.round(Math.max(0, earnedCashInHand + otPay - cashDeductions));
-    
+
     // Round off is ONLY applied to the cash portion for monthly salary
     cashPaid = isRoundOffApplicable ? (Math.ceil(cashPayment / 10) * 10) : cashPayment;
     finalCashInHand = isRoundOffApplicable ? cashPaid : cashPayment;

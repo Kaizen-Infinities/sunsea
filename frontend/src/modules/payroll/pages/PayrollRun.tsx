@@ -607,215 +607,6 @@ const Step2: React.FC<{
       </div>
     );
   }
-  const columns: DataTableColumn<AttRow>[] = [
-    {
-      header: "EMPLOYEE",
-      align: "left",
-      render: (row) => (
-        <div>
-          <p className="font-semibold text-text-primary text-xs">{row.name}</p>
-          <p className="text-[10px] text-text-muted">{row.code} · {row.salaryType.replace(/_/g, ' ')}</p>
-        </div>
-      ),
-    },
-    {
-      header: "PRESENT",
-      headerNode: (
-        <span>
-          PRESENT <br />
-          <span className="font-normal normal-case text-ink-subtle">/ {calDays}d</span>
-        </span>
-      ),
-      align: "center",
-      render: (row) => {
-        const displayPresent = runType === 'MONTHLY' ? row.presentDays + row.halfDays * 0.5 : row.presentDays;
-        return (
-          <span className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-emerald-100 text-emerald-700 font-bold text-sm">
-            {displayPresent % 1 === 0 ? displayPresent : displayPresent.toFixed(1)}
-          </span>
-        );
-      },
-    },
-    {
-      header: "ABSENT",
-      align: "center",
-      render: (row) => (
-        <span
-          className={`inline-flex items-center justify-center w-8 h-8 rounded-full font-bold text-sm ${row.absentDays > 0 ? 'bg-red-100 text-red-700' : 'bg-card-2 text-ink-subtle'
-            }`}
-        >
-          {row.absentDays > 0 ? row.absentDays : '—'}
-        </span>
-      ),
-    },
-    {
-      header: "HALF DAY",
-      headerNode: (
-        <span>
-          HALF <br />
-          <span className="font-normal normal-case text-ink-subtle">Day</span>
-        </span>
-      ),
-      align: "center",
-      render: (row) => (
-        <span
-          className={`inline-flex items-center justify-center w-8 h-8 rounded-full font-bold text-sm ${row.halfDays > 0 ? 'bg-amber-100 text-amber-700' : 'bg-card-2 text-ink-subtle'
-            }`}
-        >
-          {row.halfDays > 0 ? row.halfDays : '—'}
-        </span>
-      ),
-    },
-    {
-      header: "OT DURATION",
-      headerNode: (
-        <span>
-          OT <br />
-          <span className="font-normal normal-case text-ink-subtle">Duration</span>
-        </span>
-      ),
-      align: "center",
-      render: (row) => (
-        <div>
-          <span className={`font-mono text-xs ${row.otHours > 0 ? 'text-blue-400 font-bold' : 'text-text-muted'}`}>
-            {row.otHours > 0 ? `${Math.round(row.otHours * 60)}m (${Number(row.otHours).toFixed(1)}h)` : '—'}
-          </span>
-          {Number((row as any).otAmount) > 0 && (
-            <div className="text-[10px] font-mono font-bold text-emerald-400">
-              ₹{Number((row as any).otAmount)}
-            </div>
-          )}
-        </div>
-      ),
-    },
-    {
-      header: "OT DAYS",
-      headerNode: (
-        <span>
-          OT <br />
-          <span className="font-normal normal-case text-ink-subtle">Days</span>
-        </span>
-      ),
-      align: "center",
-      render: (row) => (
-        <div>
-          <span className={`font-mono text-xs ${row.otDays > 0 ? 'text-blue-600 font-bold' : 'text-text-muted'}`}>
-            {row.otDays > 0 ? `${row.otDays.toFixed(1)}d` : '—'}
-          </span>
-          {Number((row as any).otDaysAmount) > 0 && (
-            <div className="text-[10px] font-mono font-bold text-emerald-500">
-              ₹{Number((row as any).otDaysAmount)}
-            </div>
-          )}
-        </div>
-      ),
-    },
-    {
-      header: "TEA OT",
-      headerNode: (
-        <span>
-          Tea <br />
-          <span className="font-normal normal-case text-ink-subtle">OT</span>
-        </span>
-      ),
-      align: "center",
-      render: (row) => (
-        <div>
-          <span className={`font-mono text-xs ${row.teaOtCount > 0 ? 'text-blue-600 font-bold' : 'text-text-muted'}`}>
-            {row.teaOtCount > 0 ? row.teaOtCount : '—'}
-          </span>
-          {Number((row as any).teaOtAmount) > 0 && (
-            <div className="text-[10px] font-mono font-bold text-emerald-500">
-              ₹{Number((row as any).teaOtAmount)}
-            </div>
-          )}
-        </div>
-      ),
-    },
-    {
-      header: "LATE MIN",
-      headerNode: (
-        <span>
-          LATE <br />
-          <span className="font-normal normal-case text-ink-subtle">min</span>
-        </span>
-      ),
-      align: "center",
-      render: (row) => (
-        <div>
-          <span className={`font-mono text-xs ${row.lateMinutes > 0 ? 'text-orange-600 font-bold' : 'text-text-muted'}`}>
-            {row.lateMinutes > 0 ? `${row.lateMinutes}m` : '—'}
-          </span>
-          {Number((row as any).lateDeduction) > 0 && (
-            <div className="text-[10px] font-mono font-bold text-red-500">
-              ₹{Number((row as any).lateDeduction)}
-            </div>
-          )}
-        </div>
-      ),
-    },
-    {
-      header: "PERM MIN",
-      headerNode: (
-        <span>
-          PERM <br />
-          <span className="font-normal normal-case text-ink-subtle">min</span>
-        </span>
-      ),
-      align: "center",
-      render: (row) => (
-        <div>
-          <span className={`font-mono text-xs ${row.permissionMinutes > 0 ? 'text-orange-600 font-bold' : 'text-text-muted'}`}>
-            {row.permissionMinutes > 0 ? `${row.permissionMinutes}m` : '—'}
-          </span>
-          {Number((row as any).permissionDeduction) > 0 && (
-            <div className="text-[10px] font-mono font-bold text-red-500">
-              ₹{Number((row as any).permissionDeduction)}
-            </div>
-          )}
-        </div>
-      ),
-    },
-    {
-      header: "ADVANCE ₹",
-      align: "right",
-      render: (row) => (
-        <EditableAdvanceInput
-          initialValue={row.advance}
-          employeeId={row.employeeId}
-          textColorClass="text-violet-700"
-          onSave={(empId, amount) => onAdvanceChange?.(empId, amount)}
-        />
-      ),
-    },
-    {
-      header: "STATUS",
-      align: "center",
-      render: (row) => {
-        const totalTracked = row.presentDays + row.absentDays + row.halfDays;
-        const missingDays = calDays - totalTracked;
-        const overCap = totalTracked > calDays;
-        return totalTracked === 0 ? (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-red-100 text-red-700">
-            <AlertTriangle size={9} /> No Data
-          </span>
-        ) : overCap ? (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-red-100 text-red-700">
-            <AlertTriangle size={9} /> Over
-          </span>
-        ) : missingDays > 3 ? (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-100 text-amber-700">
-            <Info size={9} /> {missingDays}d unset
-          </span>
-        ) : (
-          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-100 text-emerald-700">
-            OK
-          </span>
-        );
-      },
-    },
-  ];
-
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
@@ -833,23 +624,199 @@ const Step2: React.FC<{
         </button>
       </div>
 
-      {/* Per-employee attendance breakdown using reusable DataTable component */}
-      <div className="bg-card rounded-2xl border border-line-soft shadow-xs overflow-hidden">
-        <DataTable
-          columns={columns}
-          data={rows}
-          rowKey={(row) => row.employeeId}
-          emptyMessage="No attendance records found."
-          rowClassName={(row) => {
-            const totalTracked = row.presentDays + row.absentDays + row.halfDays;
-            const missingDays = calDays - totalTracked;
-            const overCap = totalTracked > calDays;
-            return totalTracked === 0 ? 'bg-red-50/40' :
-              overCap ? 'bg-red-50' :
-                missingDays > 5 ? 'bg-amber-50/50' : '';
-          }}
-          density="compact"
-        />
+      {/* Per-employee attendance breakdown table with sticky header and scrollable content */}
+      <div className="bg-card rounded-2xl border border-line-soft shadow-xs overflow-hidden flex flex-col">
+        <div className="overflow-auto max-h-[calc(100vh-340px)] min-h-[350px] w-full">
+          <table className="min-w-max w-full text-xs border-collapse text-ink">
+            <thead className="sticky top-0 z-30 shadow-xs bg-card-2">
+              <tr className="bg-card-2 text-ink font-extrabold uppercase text-[11px] tracking-wider">
+                <th className="px-4 py-2.5 text-left border-b border-r border-line-soft whitespace-nowrap align-middle bg-card-2 sticky left-0 top-0 z-40 shadow-[4px_0_10px_-2px_rgba(0,0,0,0.12)] min-w-[180px]">
+                  EMPLOYEE
+                </th>
+                <th className="px-3 py-2.5 text-center border-b border-r border-line-soft whitespace-nowrap align-middle bg-card-2 min-w-[80px]">
+                  PRESENT<br /><span className="font-normal normal-case text-ink-subtle">/ {calDays}d</span>
+                </th>
+                <th className="px-3 py-2.5 text-center border-b border-r border-line-soft whitespace-nowrap align-middle bg-card-2 min-w-[70px]">
+                  ABSENT
+                </th>
+                <th className="px-3 py-2.5 text-center border-b border-r border-line-soft whitespace-nowrap align-middle bg-card-2 min-w-[70px]">
+                  HALF<br /><span className="font-normal normal-case text-ink-subtle">Day</span>
+                </th>
+                <th className="px-3 py-2.5 text-center border-b border-r border-line-soft whitespace-nowrap align-middle bg-card-2 min-w-[90px]">
+                  OT<br /><span className="font-normal normal-case text-ink-subtle">Duration</span>
+                </th>
+                <th className="px-3 py-2.5 text-center border-b border-r border-line-soft whitespace-nowrap align-middle bg-card-2 min-w-[75px]">
+                  OT<br /><span className="font-normal normal-case text-ink-subtle">Days</span>
+                </th>
+                <th className="px-3 py-2.5 text-center border-b border-r border-line-soft whitespace-nowrap align-middle bg-card-2 min-w-[65px]">
+                  TEA<br /><span className="font-normal normal-case text-ink-subtle">OT</span>
+                </th>
+                <th className="px-3 py-2.5 text-center border-b border-r border-line-soft whitespace-nowrap align-middle bg-card-2 min-w-[75px]">
+                  LATE<br /><span className="font-normal normal-case text-ink-subtle">min</span>
+                </th>
+                <th className="px-3 py-2.5 text-center border-b border-r border-line-soft whitespace-nowrap align-middle bg-card-2 min-w-[75px]">
+                  PERM<br /><span className="font-normal normal-case text-ink-subtle">min</span>
+                </th>
+                <th className="px-3 py-2.5 text-right border-b border-r border-line-soft whitespace-nowrap align-middle bg-card-2 min-w-[100px]">
+                  ADVANCE ₹
+                </th>
+                <th className="px-3 py-2.5 text-center border-b border-line-soft whitespace-nowrap align-middle bg-card-2 min-w-[80px]">
+                  STATUS
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line-soft bg-card">
+              {rows.length === 0 && (
+                <tr>
+                  <td colSpan={11} className="h-24 text-center text-ink-muted font-medium">
+                    No attendance records found.
+                  </td>
+                </tr>
+              )}
+              {rows.map((row, idx) => {
+                const isEven = idx % 2 === 0;
+                const solidBg = isEven ? 'bg-card' : 'bg-card-2';
+                const totalTracked = row.presentDays + row.absentDays + row.halfDays;
+                const missingDays = calDays - totalTracked;
+                const overCap = totalTracked > calDays;
+                const displayPresent = runType === 'MONTHLY' ? row.presentDays + row.halfDays * 0.5 : row.presentDays;
+                const highlightBg = totalTracked === 0 ? 'bg-red-50/40' : overCap ? 'bg-red-50' : missingDays > 5 ? 'bg-amber-50/50' : solidBg;
+
+                return (
+                  <tr key={row.employeeId} className={`${highlightBg} hover:bg-primary/5 transition-colors`}>
+                    {/* Employee sticky column */}
+                    <td className={`px-4 py-2 border-r border-line-soft sticky left-0 z-20 ${solidBg} shadow-[4px_0_10px_-2px_rgba(0,0,0,0.12)] min-w-[180px]`}>
+                      <p className="font-semibold text-text-primary text-xs truncate">{row.name}</p>
+                      <p className="text-[10px] text-text-muted">{row.code} · {row.salaryType.replace(/_/g, ' ')}</p>
+                    </td>
+
+                    {/* Present */}
+                    <td className="px-3 py-2 text-center border-r border-line-soft">
+                      <span className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-emerald-100 text-emerald-700 font-bold text-sm">
+                        {displayPresent % 1 === 0 ? displayPresent : displayPresent.toFixed(1)}
+                      </span>
+                    </td>
+
+                    {/* Absent */}
+                    <td className="px-3 py-2 text-center border-r border-line-soft">
+                      <span className={`inline-flex items-center justify-center w-8 h-8 rounded-full font-bold text-sm ${row.absentDays > 0 ? 'bg-red-100 text-red-700' : 'bg-card-2 text-ink-subtle'}`}>
+                        {row.absentDays > 0 ? row.absentDays : '—'}
+                      </span>
+                    </td>
+
+                    {/* Half Day */}
+                    <td className="px-3 py-2 text-center border-r border-line-soft">
+                      <span className={`inline-flex items-center justify-center w-8 h-8 rounded-full font-bold text-sm ${row.halfDays > 0 ? 'bg-amber-100 text-amber-700' : 'bg-card-2 text-ink-subtle'}`}>
+                        {row.halfDays > 0 ? row.halfDays : '—'}
+                      </span>
+                    </td>
+
+                    {/* OT Duration */}
+                    <td className="px-3 py-2 text-center border-r border-line-soft">
+                      <div>
+                        <span className={`font-mono text-xs ${row.otHours > 0 ? 'text-blue-400 font-bold' : 'text-text-muted'}`}>
+                          {row.otHours > 0 ? `${Math.round(row.otHours * 60)}m (${Number(row.otHours).toFixed(1)}h)` : '—'}
+                        </span>
+                        {Number((row as any).otAmount) > 0 && (
+                          <div className="text-[10px] font-mono font-bold text-emerald-400">
+                            ₹{Number((row as any).otAmount)}
+                          </div>
+                        )}
+                      </div>
+                    </td>
+
+                    {/* OT Days */}
+                    <td className="px-3 py-2 text-center border-r border-line-soft">
+                      <div>
+                        <span className={`font-mono text-xs ${row.otDays > 0 ? 'text-blue-600 font-bold' : 'text-text-muted'}`}>
+                          {row.otDays > 0 ? `${row.otDays.toFixed(1)}d` : '—'}
+                        </span>
+                        {Number((row as any).otDaysAmount) > 0 && (
+                          <div className="text-[10px] font-mono font-bold text-emerald-500">
+                            ₹{Number((row as any).otDaysAmount)}
+                          </div>
+                        )}
+                      </div>
+                    </td>
+
+                    {/* Tea OT */}
+                    <td className="px-3 py-2 text-center border-r border-line-soft">
+                      <div>
+                        <span className={`font-mono text-xs ${row.teaOtCount > 0 ? 'text-blue-600 font-bold' : 'text-text-muted'}`}>
+                          {row.teaOtCount > 0 ? row.teaOtCount : '—'}
+                        </span>
+                        {Number((row as any).teaOtAmount) > 0 && (
+                          <div className="text-[10px] font-mono font-bold text-emerald-500">
+                            ₹{Number((row as any).teaOtAmount)}
+                          </div>
+                        )}
+                      </div>
+                    </td>
+
+                    {/* Late Min */}
+                    <td className="px-3 py-2 text-center border-r border-line-soft">
+                      <div>
+                        <span className={`font-mono text-xs ${row.lateMinutes > 0 ? 'text-orange-600 font-bold' : 'text-text-muted'}`}>
+                          {row.lateMinutes > 0 ? `${row.lateMinutes}m` : '—'}
+                        </span>
+                        {Number((row as any).lateDeduction) > 0 && (
+                          <div className="text-[10px] font-mono font-bold text-red-500">
+                            ₹{Number((row as any).lateDeduction)}
+                          </div>
+                        )}
+                      </div>
+                    </td>
+
+                    {/* Perm Min */}
+                    <td className="px-3 py-2 text-center border-r border-line-soft">
+                      <div>
+                        <span className={`font-mono text-xs ${row.permissionMinutes > 0 ? 'text-orange-600 font-bold' : 'text-text-muted'}`}>
+                          {row.permissionMinutes > 0 ? `${row.permissionMinutes}m` : '—'}
+                        </span>
+                        {Number((row as any).permissionDeduction) > 0 && (
+                          <div className="text-[10px] font-mono font-bold text-red-500">
+                            ₹{Number((row as any).permissionDeduction)}
+                          </div>
+                        )}
+                      </div>
+                    </td>
+
+                    {/* Advance */}
+                    <td className="px-3 py-2 text-right border-r border-line-soft">
+                      <EditableAdvanceInput
+                        initialValue={row.advance}
+                        employeeId={row.employeeId}
+                        textColorClass="text-violet-700"
+                        onSave={(empId, amount) => onAdvanceChange?.(empId, amount)}
+                      />
+                    </td>
+
+                    {/* Status */}
+                    <td className="px-3 py-2 text-center">
+                      {totalTracked === 0 ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-red-100 text-red-700">
+                          <AlertTriangle size={9} /> No Data
+                        </span>
+                      ) : overCap ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-red-100 text-red-700">
+                          <AlertTriangle size={9} /> Over
+                        </span>
+                      ) : missingDays > 3 ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-100 text-amber-700">
+                          <Info size={9} /> {missingDays}d unset
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-100 text-emerald-700">
+                          OK
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
         {/* Total Summary Footer — Step 3 Styled Footer */}
         <div className="bg-card border-t border-line-soft">
           <div className="flex flex-col xl:flex-row items-center justify-between">
@@ -1037,8 +1004,8 @@ const Step3: React.FC<{
   };
 
   // Table cell helpers
-  const th = "px-3 py-2.5 text-center border-r border-line-soft whitespace-nowrap align-middle";
-  const thR = "px-3 py-2.5 text-right border-r border-line-soft whitespace-nowrap align-middle";
+  const th = "px-3 py-2.5 text-center border-b border-r border-line-soft whitespace-nowrap align-middle bg-card-2";
+  const thR = "px-3 py-2.5 text-right border-b border-r border-line-soft whitespace-nowrap align-middle bg-card-2";
   const td = "px-3 py-2 text-center border-r border-line-soft font-mono whitespace-nowrap";
   const tdR = "px-3 py-2 text-right border-r border-line-soft font-mono whitespace-nowrap";
   const tdDed = "px-3 py-2 text-right border-r border-line-soft font-mono text-red-500 whitespace-nowrap";
@@ -1100,15 +1067,15 @@ const Step3: React.FC<{
         </div>
       )}
 
-      {/* Results table — Excel-style matching factory salary sheet */}
-      <div className="bg-card rounded-2xl border border-line-soft shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
+      {/* Results table — Excel-style matching factory salary sheet with Sticky Header & Scrollable content */}
+      <div className="bg-card rounded-2xl border border-line-soft shadow-xs overflow-hidden flex flex-col">
+        <div className="overflow-auto max-h-[calc(100vh-280px)] min-h-[350px] w-full">
           <table className="min-w-max w-full text-xs border-collapse text-ink">
-            <thead>
-              <tr className="bg-card-2 text-ink font-extrabold uppercase text-[11px] tracking-wider border-b border-line-soft">
-                <th className={`${th} min-w-[40px]`}>S.No</th>
-                <th className={`${th} min-w-[60px]`}>Emp No</th>
-                <th className={`${th} min-w-[140px] text-left`}>Employee Name</th>
+            <thead className="sticky top-0 z-30 shadow-xs bg-card-2">
+              <tr className="bg-card-2 text-ink font-extrabold uppercase text-[11px] tracking-wider">
+                <th className={`${th} w-[45px] min-w-[45px] max-w-[45px] sticky left-0 top-0 z-40 bg-card-2`}>S.No</th>
+                <th className={`${th} w-[65px] min-w-[65px] max-w-[65px] sticky left-[45px] top-0 z-40 bg-card-2`}>Emp No</th>
+                <th className={`${th} w-[160px] min-w-[160px] max-w-[160px] text-left sticky left-[110px] top-0 z-40 bg-card-2 shadow-[4px_0_10px_-2px_rgba(0,0,0,0.12)]`}>Employee Name</th>
                 <th className={`${thR} min-w-[110px]`}>Actual Salary<br /><span className="font-normal normal-case text-ink-subtle">Per Month</span></th>
                 <th className={`${thR} min-w-[100px]`}>(PF) Gross<br /><span className="font-normal normal-case text-ink-subtle">Salary</span></th>
                 <th className={`${thR} min-w-[100px]`}>Balance<br /><span className="font-normal normal-case text-ink-subtle">Cash Salary</span></th>
@@ -1124,7 +1091,7 @@ const Step3: React.FC<{
                 <th className={`${thR} min-w-[80px] text-red-500`}>ESI<br /><span className="font-normal normal-case">Deduction</span></th>
                 <th className={`${thR} min-w-[100px]`}>Bank<br /><span className="font-normal normal-case text-ink-subtle">Transfer</span></th>
                 <th className={`${thR} min-w-[100px]`}>Cash<br /><span className="font-normal normal-case text-ink-subtle">Payment</span></th>
-                <th className="px-3 py-2.5 text-right min-w-[100px] whitespace-nowrap align-middle bg-emerald-500/10 text-emerald-700 font-black">Cash<br /><span className="font-normal normal-case">Paid</span></th>
+                <th className="px-3 py-2.5 text-right min-w-[100px] whitespace-nowrap align-middle bg-emerald-500/10 text-emerald-700 font-black border-b border-line-soft">Cash<br /><span className="font-normal normal-case">Paid</span></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line-soft bg-card">
@@ -1132,6 +1099,8 @@ const Step3: React.FC<{
                 <tr><td colSpan={19} className="h-24 text-center text-ink-muted font-medium">No payroll results found.</td></tr>
               )}
               {results.map((r, idx) => {
+                const isEven = idx % 2 === 0;
+                const solidBg = isEven ? 'bg-card' : 'bg-card-2';
                 const grossSal = Number(r.monthlySalary || 0);
                 const configuredCash = Number((r as any).initialCashInHand ?? r.cashInHand ?? 0);
                 const isCashEmployee = r.paymentMode === 'CASH' && !r.pfApplicable;
@@ -1144,11 +1113,11 @@ const Step3: React.FC<{
                 const cashPayment = Number(r.cashPayment ?? r.actualSalary ?? r.netSalary);
                 const cashPaid = Number(r.cashPaid ?? r.netSalary);
                 return (
-                  <tr key={r.id} className={`hover:bg-primary/5 transition-colors ${r.hasVariance ? 'border-l-2 border-l-amber-400' : ''}`}>
-                    <td className={`${td} text-ink-muted`}>{idx + 1}</td>
-                    <td className={`${td} font-semibold`}>{r.employeeCode}</td>
-                    <td className="px-3 py-2 border-r border-line-soft min-w-[140px]">
-                      <p className="font-semibold text-ink text-xs">{r.employeeName}</p>
+                  <tr key={r.id} className={`${solidBg} hover:bg-primary/5 transition-colors ${r.hasVariance ? 'border-l-2 border-l-amber-400' : ''}`}>
+                    <td className={`${td} text-ink-muted w-[45px] min-w-[45px] max-w-[45px] sticky left-0 z-20 ${solidBg}`}>{idx + 1}</td>
+                    <td className={`${td} font-semibold w-[65px] min-w-[65px] max-w-[65px] sticky left-[45px] z-20 ${solidBg}`}>{r.employeeCode}</td>
+                    <td className={`px-3 py-2 border-r border-line-soft w-[160px] min-w-[160px] max-w-[160px] sticky left-[110px] z-20 ${solidBg} shadow-[4px_0_10px_-2px_rgba(0,0,0,0.12)]`}>
+                      <p className="font-semibold text-ink text-xs truncate">{r.employeeName}</p>
                     </td>
                     <td className={`${tdR} font-bold`}>{fmtRs(actualSalPerMonth)}</td>
                     <td className={tdR}>{r.pfApplicable ? fmtRs(grossSal) : '—'}</td>
@@ -1178,33 +1147,36 @@ const Step3: React.FC<{
                   </tr>
                 );
               })}
-              {/* Totals row */}
-              {results.length > 0 && (() => {
-                const totActualSalPerMonth = results.reduce((s, r) => {
-                  const g = Number(r.monthlySalary || 0);
-                  const c = Number((r as any).initialCashInHand ?? r.cashInHand ?? 0);
-                  return s + (r.pfApplicable ? g + c : g);
-                }, 0);
-                const totBalanceCash = results.reduce((s, r) => {
-                  const c = Number((r as any).initialCashInHand ?? r.cashInHand ?? 0);
-                  const isCash = r.paymentMode === 'CASH' && !r.pfApplicable;
-                  return s + (c > 0 ? c : (isCash ? Number(r.monthlySalary || 0) : 0));
-                }, 0);
-                const totGrossPf = results.reduce((s, r) => {
-                  return s + (r.pfApplicable ? Number(r.monthlySalary || 0) : 0);
-                }, 0);
-                const totOt = results.reduce((s, r) => s + Number(r.otPay || 0), 0);
-                const totAdv = results.reduce((s, r) => s + Number(r.salaryAdvance || 0), 0);
-                const totPerm = results.reduce((s, r) => s + Number(r.permissionDeduction || 0), 0);
-                const totLate = results.reduce((s, r) => s + Number(r.lateEntryDeduction || 0), 0);
-                const totPf = results.reduce((s, r) => s + Number(r.employeePf || 0), 0);
-                const totEsi = results.reduce((s, r) => s + Number(r.employeeEsi || 0), 0);
-                const totBank = results.reduce((s, r) => s + Number(r.bankTransfer ?? 0), 0);
-                const totCashPay = results.reduce((s, r) => s + Number(r.cashPayment ?? r.actualSalary ?? r.netSalary), 0);
-                const totCashPaid = results.reduce((s, r) => s + Number(r.cashPaid ?? r.netSalary), 0);
-                return (
-                  <tr className="bg-card-2 font-bold border-t-2 border-line-soft text-ink">
-                    <td className={`${td} font-black`} colSpan={3}>TOTAL ({results.length} employees)</td>
+            </tbody>
+            {results.length > 0 && (() => {
+              const totActualSalPerMonth = results.reduce((s, r) => {
+                const g = Number(r.monthlySalary || 0);
+                const c = Number((r as any).initialCashInHand ?? r.cashInHand ?? 0);
+                return s + (r.pfApplicable ? g + c : g);
+              }, 0);
+              const totBalanceCash = results.reduce((s, r) => {
+                const c = Number((r as any).initialCashInHand ?? r.cashInHand ?? 0);
+                const isCash = r.paymentMode === 'CASH' && !r.pfApplicable;
+                return s + (c > 0 ? c : (isCash ? Number(r.monthlySalary || 0) : 0));
+              }, 0);
+              const totGrossPf = results.reduce((s, r) => {
+                return s + (r.pfApplicable ? Number(r.monthlySalary || 0) : 0);
+              }, 0);
+              const totOt = results.reduce((s, r) => s + Number(r.otPay || 0), 0);
+              const totAdv = results.reduce((s, r) => s + Number(r.salaryAdvance || 0), 0);
+              const totPerm = results.reduce((s, r) => s + Number(r.permissionDeduction || 0), 0);
+              const totLate = results.reduce((s, r) => s + Number(r.lateEntryDeduction || 0), 0);
+              const totPf = results.reduce((s, r) => s + Number(r.employeePf || 0), 0);
+              const totEsi = results.reduce((s, r) => s + Number(r.employeeEsi || 0), 0);
+              const totBank = results.reduce((s, r) => s + Number(r.bankTransfer ?? 0), 0);
+              const totCashPay = results.reduce((s, r) => s + Number(r.cashPayment ?? r.actualSalary ?? r.netSalary), 0);
+              const totCashPaid = results.reduce((s, r) => s + Number(r.cashPaid ?? r.netSalary), 0);
+              return (
+                <tfoot className="sticky bottom-0 z-30 bg-card-2 font-bold border-t-2 border-line-soft text-ink shadow-[0_-4px_10px_rgba(0,0,0,0.12)]">
+                  <tr>
+                    <td className={`${td} font-black sticky left-0 bottom-0 z-30 bg-card-2 shadow-[4px_0_10px_-2px_rgba(0,0,0,0.12)] w-[270px]`} colSpan={3}>
+                      TOTAL ({results.length} employees)
+                    </td>
                     <td className={`${tdR} font-black`}>{fmtRs(totActualSalPerMonth)}</td>
                     <td className={tdR}>{totGrossPf > 0 ? fmtRs(totGrossPf) : '—'}</td>
                     <td className={tdR}>{totBalanceCash > 0 ? fmtRs(totBalanceCash) : '—'}</td>
@@ -1222,13 +1194,12 @@ const Step3: React.FC<{
                     <td className={`${tdR} font-black`}>{fmtRs(totCashPay)}</td>
                     <td className="px-3 py-2 text-right whitespace-nowrap font-mono font-black text-emerald-700 bg-emerald-500/5">{fmtRs(totCashPaid)}</td>
                   </tr>
-                );
-              })()}
-            </tbody>
+                </tfoot>
+              );
+            })()}
           </table>
         </div>
       </div>
-
 
       <div className="flex items-center justify-between">
         <button onClick={onBack} className="inline-flex items-center gap-2 px-4 py-2 border border-border text-text-secondary rounded-lg text-sm font-semibold hover:bg-card-2 transition-colors">
@@ -1599,6 +1570,8 @@ const Step5: React.FC<{
             rowKey={(r) => r.id}
             emptyMessage="No bank transfer records."
             density="compact"
+            minHeightClassName="min-h-[160px]"
+            maxHeightClassName="max-h-[350px]"
           />
           <div className="bg-card-2 border-t border-line-soft px-5 py-3 flex items-center justify-between text-xs font-bold text-text-primary">
             <span>TOTAL BANK</span>
@@ -1627,6 +1600,8 @@ const Step5: React.FC<{
             rowKey={(r) => r.id}
             emptyMessage="No cash payment records."
             density="compact"
+            minHeightClassName="min-h-[160px]"
+            maxHeightClassName="max-h-[350px]"
           />
           <div className="bg-card-2 border-t border-line-soft px-5 py-3 flex items-center justify-between text-xs font-bold text-text-primary">
             <span>TOTAL CASH</span>
@@ -1643,27 +1618,29 @@ const Step5: React.FC<{
               <Wallet size={12} /> Cash In Hand ({bankCashInHandRows.length})
             </h3>
           </div>
-          <table className="w-full text-xs">
-            <thead>
-              <tr className="bg-card-2 border-b border-line-soft text-[10px] font-bold text-text-muted uppercase tracking-wider">
-                <th className="px-5 py-2.5 text-left">Employee</th>
-                <th className="px-5 py-2.5 text-right">Amount</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-line-soft">
-              {bankCashInHandRows.map(r => (
-                <tr key={r.id} className="hover:bg-card-2/60 transition-colors">
-                  <td className="px-5 py-2.5">
-                    <p className="font-semibold text-text-primary text-xs">{r.employeeName}</p>
-                    <p className="text-[10px] text-text-muted">{r.employeeCode}</p>
-                  </td>
-                  <td className="px-5 py-2.5 text-right">
-                    <span className="font-mono font-semibold text-text-primary text-xs">{fmtRs(Number(r.cashInHand || 0))}</span>
-                  </td>
+          <div className="max-h-[350px] overflow-auto">
+            <table className="w-full text-xs">
+              <thead className="sticky top-0 z-10 bg-card-2">
+                <tr className="bg-card-2 border-b border-line-soft text-[10px] font-bold text-text-muted uppercase tracking-wider">
+                  <th className="px-5 py-2.5 text-left bg-card-2">Employee</th>
+                  <th className="px-5 py-2.5 text-right bg-card-2">Amount</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-line-soft">
+                {bankCashInHandRows.map(r => (
+                  <tr key={r.id} className="hover:bg-card-2/60 transition-colors">
+                    <td className="px-5 py-2.5">
+                      <p className="font-semibold text-text-primary text-xs">{r.employeeName}</p>
+                      <p className="text-[10px] text-text-muted">{r.employeeCode}</p>
+                    </td>
+                    <td className="px-5 py-2.5 text-right">
+                      <span className="font-mono font-semibold text-text-primary text-xs">{fmtRs(Number(r.cashInHand || 0))}</span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
           <div className="bg-card-2 border-t border-line-soft px-5 py-3 flex items-center justify-between text-xs font-bold text-text-primary">
             <span>TOTAL CASH IN HAND</span>
             <span className="font-mono text-amber-700 text-sm">{fmtRs(totalCashInHand)}</span>
