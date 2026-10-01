@@ -34,7 +34,6 @@ import { useCustomerTypes } from "../../../hooks/useCustomerTypes";
 
 const ITEMS_PER_PAGE = 15;
 
-// ─── Group raw order items by Sales Product (same logic as SalesOrderDetail) ──
 function groupItemsBySalesProduct(orderItems: any[], salesProducts: any[]) {
     if (!salesProducts || salesProducts.length === 0) {
         return orderItems.map((oi) => ({
@@ -52,6 +51,52 @@ function groupItemsBySalesProduct(orderItems: any[], salesProducts: any[]) {
     const result: any[] = [];
     const processedIds = new Set<any>();
 
+    // Process items grouped by salesProductId first
+    const groupedBySp = new Map<string, any[]>();
+    orderItems.forEach(oi => {
+        const spId = oi.salesProductId ? String(oi.salesProductId) : null;
+        if (spId) {
+            if (!groupedBySp.has(spId)) groupedBySp.set(spId, []);
+            groupedBySp.get(spId)!.push(oi);
+        }
+    });
+
+    groupedBySp.forEach((items, spIdStr) => {
+        const sp = salesProducts.find(s => String(s.id) === spIdStr);
+        if (!sp) return;
+
+        const spComps = (sp?.components || []).filter(
+            (c: any) => c.componentProduct?.productType === "SALES_PRODUCTION"
+        );
+        if (spComps.length === 0) return;
+
+        items.forEach((oi) => processedIds.add(oi.id || oi.productId));
+
+        // Derive the sales-product-level quantity
+        const calcQty = Math.max(
+            ...items.map((oi) => {
+                const spComp = spComps.find(
+                    (c: any) => String(c.componentProductId) === String(oi.productId)
+                );
+                const perUnit = Number(spComp?.quantity || 1);
+                return Math.round(Number(oi.quantity || 1) / perUnit);
+            }),
+            1
+        );
+
+        result.push({
+            id: `sp-${sp.id}`,
+            product: {
+                productName: sp.salesProductName || sp.salesProductCode,
+                productCode: sp.salesProductCode,
+            },
+            quantity: calcQty,
+            unit: "Pcs.",
+            remarks: "",
+        });
+    });
+
+    // Fallback logic for items without salesProductId
     salesProducts.forEach((sp) => {
         const spComps = (sp?.components || []).filter(
             (c: any) => c.componentProduct?.productType === "SALES_PRODUCTION"
@@ -59,13 +104,15 @@ function groupItemsBySalesProduct(orderItems: any[], salesProducts: any[]) {
         if (spComps.length === 0) return;
 
         const matchingItems = orderItems.filter((oi) =>
+            !processedIds.has(oi.id || oi.productId) &&
+            !oi.salesProductId &&
             spComps.some((c: any) => String(c.componentProductId) === String(oi.productId))
         );
         if (matchingItems.length === 0) return;
 
         matchingItems.forEach((oi) => processedIds.add(oi.id || oi.productId));
 
-        // Derive the sales-product-level quantity (same formula as SalesOrderDetail)
+        // Derive the sales-product-level quantity
         const calcQty = Math.max(
             ...matchingItems.map((oi) => {
                 const spComp = spComps.find(
