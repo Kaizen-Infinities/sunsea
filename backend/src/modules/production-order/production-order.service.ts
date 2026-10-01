@@ -1325,6 +1325,7 @@ class ProductionOrderService {
     const existing = await this.findById(productionOrderId);
 
     // ── Primary Guard: block delete if any non-finished daily plan exists ──
+    /*
     const finishedStatuses = ["CANCELLED", "SHORT_CLOSED", "STOPPED", "COMPLETED"];
     const activePlanCount = await prisma.dailyProductionPlan.count({
       where: {
@@ -1343,9 +1344,45 @@ class ProductionOrderService {
     if (undeletableStatuses.includes(existing.status)) {
       throw new ApiError(400, `Production Order cannot be deleted with status "${existing.status}".`);
     }
+    */
 
     await prisma.$transaction(async (tx) => {
-      // 1. Nullify optional FKs that have no cascade
+      // 1. Find all dailyPlanIds linked to this PO or its weekly machine programs
+      const plans = await tx.dailyProductionPlan.findMany({
+        where: {
+          OR: [
+            { productionOrderId },
+            { weeklyMachineProgram: { productionOrderId } },
+          ],
+        },
+        select: { dailyPlanId: true },
+      });
+      const planIds = plans.map((p) => p.dailyPlanId);
+
+      // 2. Delete / unlink daily plan dependent records
+      if (planIds.length > 0) {
+        await tx.dailyPlanOperator.deleteMany({
+          where: { dailyPlanId: { in: planIds } },
+        });
+        await tx.dailyProductionPlan.updateMany({
+          where: { carryForwardFromPlanId: { in: planIds } },
+          data: { carryForwardFromPlanId: null },
+        });
+        await tx.hourlyProduction.updateMany({
+          where: { dailyPlanId: { in: planIds } },
+          data: { dailyPlanId: null },
+        });
+      }
+
+      // 3. Delete hourly production & wastages for this PO
+      await tx.productionWastage.deleteMany({
+        where: { productionOrderId },
+      });
+      await tx.hourlyProduction.deleteMany({
+        where: { productionOrderId },
+      });
+
+      // 4. Nullify optional FKs in stock adjustments & raw material transactions
       await tx.rawMaterialTransaction.updateMany({
         where: { productionOrderId },
         data: { productionOrderId: null },
@@ -1355,28 +1392,34 @@ class ProductionOrderService {
         data: { productionOrderId: null },
       });
 
-      // 2. Nullify HourlyProduction.dailyPlanId before daily plans are deleted
-      const dailyPlanIds = (await tx.dailyProductionPlan.findMany({
+      // 5. Delete other direct child records referencing this PO
+      await tx.goodsDispatchItem.deleteMany({
         where: { productionOrderId },
-        select: { dailyPlanId: true },
-      })).map((p) => p.dailyPlanId);
+      });
+      await tx.productionOrderHistory.deleteMany({
+        where: { productionOrderId },
+      });
 
-      if (dailyPlanIds.length > 0) {
-        await tx.hourlyProduction.updateMany({
-          where: { dailyPlanId: { in: dailyPlanIds } },
-          data: { dailyPlanId: null },
-        });
-      }
+      // 6. Delete DailyProductionPlans FIRST (before WeeklyMachinePrograms)
+      await tx.dailyProductionPlan.deleteMany({
+        where: {
+          OR: [
+            { productionOrderId },
+            { weeklyMachineProgram: { productionOrderId } },
+          ],
+        },
+      });
 
-      // 3. Delete WeeklyMachinePrograms (cascades to DailyProductionPlan)
-      await tx.weeklyMachineProgram.deleteMany({ where: { productionOrderId } });
+      // 7. Delete WeeklyMachinePrograms
+      await tx.weeklyMachineProgram.deleteMany({
+        where: { productionOrderId },
+      });
 
-      // 4. Delete remaining DailyProductionPlans not linked to a weekly program
-      await tx.dailyProductionPlan.deleteMany({ where: { productionOrderId } });
-
-      // 5. Delete the ProductionOrder (cascades: HourlyProduction, ProductionWastage, ProductionOrderHistory)
-      await tx.productionOrder.delete({ where: { productionOrderId } });
-    });
+      // 8. Delete the ProductionOrder
+      await tx.productionOrder.delete({
+        where: { productionOrderId },
+      });
+    }, { timeout: 20000, maxWait: 10000 });
 
     return { message: "Production order deleted successfully" };
   }
