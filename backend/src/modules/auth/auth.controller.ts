@@ -121,41 +121,98 @@ export const changePassword = asyncHandler(
   }
 );
 
-export const requestPasswordReset = asyncHandler(
+export const forceChangePassword = asyncHandler(
   async (req: Request, res: Response) => {
-    const payload = req.body as PasswordResetRequestDto;
+    const userId = req.user?.userId as string;
+    const { newPassword } = req.body as { newPassword: string };
 
-    const resetToken = await authService.requestPasswordReset(
-      payload.email,
-      req.ip
+    await authService.forceChangePassword(
+      userId,
+      newPassword,
+      req.ip,
+      req.get("user-agent") ?? undefined
     );
 
-    // In production, send email with reset link containing the token
-    // For now, return it (only for development/testing)
-    if (process.env.NODE_ENV !== "production") {
-      res.status(200).json(
-        new ApiResponse("Password reset email sent", { resetToken })
-      );
-    } else {
-      res.status(200).json(
-        new ApiResponse("If email exists, you will receive a reset link")
-      );
-    }
+    res.status(200).json(new ApiResponse("Password updated successfully. Please login with your new password."));
+    return;
+  }
+);
+
+export const requestPasswordReset = asyncHandler(
+  async (req: Request, res: Response) => {
+    const payload = req.body as { email: string };
+
+    await authService.sendPasswordResetOtp(payload.email, req.ip);
+
+    res.status(200).json(
+      new ApiResponse("Verification OTP sent successfully to your email. Valid for 5 minutes.")
+    );
+    return;
+  }
+);
+
+export const sendPasswordResetOtp = asyncHandler(
+  async (req: Request, res: Response) => {
+    const payload = req.body as { email: string };
+
+    await authService.sendPasswordResetOtp(payload.email, req.ip);
+
+    res.status(200).json(
+      new ApiResponse("Verification OTP sent successfully to your email. Valid for 5 minutes.")
+    );
+    return;
+  }
+);
+
+export const verifyPasswordResetOtp = asyncHandler(
+  async (req: Request, res: Response) => {
+    const { email, otp } = req.body as { email: string; otp: string };
+
+    const result = await authService.verifyPasswordResetOtp(email, otp);
+
+    res.status(200).json(
+      new ApiResponse("OTP verified successfully", result)
+    );
+    return;
+  }
+);
+
+export const resetPasswordWithOtp = asyncHandler(
+  async (req: Request, res: Response) => {
+    const { email, otp, newPassword } = req.body as { email: string; otp: string; newPassword: string };
+
+    await authService.resetPasswordWithOtp(email, otp, newPassword, req.ip);
+
+    res.status(200).json(
+      new ApiResponse("Password reset successfully! You can now log in with your new password.")
+    );
     return;
   }
 );
 
 export const resetPassword = asyncHandler(
   async (req: Request, res: Response) => {
-    const payload = req.body as PasswordResetDto;
+    const payload = req.body as any;
 
-    await authService.resetPassword(
-      payload.token,
-      payload.newPassword,
-      req.ip
-    );
+    if (payload.otp && payload.email) {
+      await authService.resetPasswordWithOtp(
+        payload.email,
+        payload.otp,
+        payload.newPassword,
+        req.ip
+      );
+    } else if (payload.token) {
+      await authService.resetPassword(
+        payload.token,
+        payload.newPassword,
+        req.ip
+      );
+    } else {
+      res.status(400).json(new ApiResponse("Missing token or OTP information for password reset"));
+      return;
+    }
 
-    res.status(200).json(new ApiResponse("Password reset successfully"));
+    res.status(200).json(new ApiResponse("Password reset successfully! You can now log in."));
     return;
   }
 );

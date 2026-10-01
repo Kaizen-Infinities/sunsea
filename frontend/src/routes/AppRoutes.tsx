@@ -18,6 +18,7 @@ const NotFoundPage = lazy(() => import("../modules/not-found/pages/NotFoundPage"
 const UnauthorizedPage = lazy(() => import("../modules/unauthorized/pages/UnauthorizedPage"));
 const LoginPage = lazy(() => import("../modules/login/pages/LoginPage"));
 const ResetPassword = lazy(() => import("../modules/passwordreset/pages/ResetPassword"));
+const ForcePasswordReset = lazy(() => import("../modules/passwordreset/pages/ForcePasswordReset"));
 
 // ===========================================================================
 // ADMINISTRATION & ORGANIZATION
@@ -743,6 +744,10 @@ const AppRoutes = () => {
           {/* Reset Route */}
           <Route path="/reset" element={<ResetPassword />} />
         </Route>
+
+        {/* Force Password Reset Route (First-time login / Required password reset) */}
+        <Route path="/force-password-reset" element={<ForcePasswordReset />} />
+        <Route path="/reset-password-required" element={<ForcePasswordReset />} />
 
         {/* 403 — Access Denied (outside BaseLayout so it's full-page) */}
         <Route path="/unauthorized" element={<UnauthorizedPage />} />

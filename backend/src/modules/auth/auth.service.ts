@@ -5,6 +5,8 @@ import { ApiError } from "../../utils/ApiError";
 import { authRepository } from "./auth.repository";
 import { hashPassword, comparePassword } from "../../utils/hashPassword";
 import { generateAccessToken } from "../../utils/generateAccessToken";
+import { sendEmail } from "../../utils/mailer";
+import { generateOtpEmailHtml } from "../../templates/otpEmailTemplate";
 import {
   AccessTokenPayload,
   AuthResult,
@@ -210,6 +212,7 @@ export class AuthService {
 
     return {
       user: this.formatUserResponse(user, isAdminLogin),
+      mustChangePw: Boolean(user.mustChangePw),
       tokens: {
         accessToken,
         accessTokenExpiresAt: new Date(Date.now() + ACCESS_TOKEN_EXPIRY_DAYS * 24 * 60 * 60 * 1000)
@@ -309,7 +312,7 @@ export class AuthService {
       await authRepository.createAuditLog({
         entityName: "User",
         entityId: userId,
-        action: "PASSWORD_CHANGE_FAILED",
+        action: "LOGIN_FAILED",
         changedBy: userId,
         ipAddress,
         userAgent
@@ -334,31 +337,165 @@ export class AuthService {
     });
   }
 
-  async requestPasswordReset(email: string, ipAddress?: string): Promise<string> {
-    const user = await authRepository.findUserByEmail(email);
+  async forceChangePassword(
+    userId: string,
+    newPassword: string,
+    ipAddress?: string,
+    userAgent?: string
+  ): Promise<void> {
+    const user = await authRepository.findUserById(userId);
 
-    // Don't reveal if user exists
     if (!user) {
-      return crypto.randomUUID(); // Return dummy token
+      throw new ApiError(404, "User not found");
     }
 
-    const resetToken = crypto.randomBytes(32).toString("hex");
-    const tokenHash = this.hashToken(resetToken);
+    const passwordHash = await hashPassword(newPassword);
+    await authRepository.updatePassword(userId, passwordHash);
 
-    await authRepository.createPasswordResetToken({
-      userId: user.userId,
-      tokenHash,
-      requestedIp: ipAddress
-    });
+    // Invalidate all password reset tokens
+    await authRepository.invalidatePasswordResetTokens(userId);
+
+    // Logout all existing sessions so user logs in afresh with new password
+    await authRepository.logoutAllUserSessions(userId);
 
     await authRepository.createAuditLog({
       entityName: "User",
-      entityId: user.userId,
+      entityId: userId,
+      action: "PASSWORD_RESET_COMPLETED",
+      changedBy: userId,
+      ipAddress,
+      userAgent
+    });
+  }
+
+  async requestPasswordReset(email: string, ipAddress?: string): Promise<string> {
+    return this.sendPasswordResetOtp(email, ipAddress);
+  }
+
+  async sendPasswordResetOtp(email: string, ipAddress?: string): Promise<string> {
+    const account = await authRepository.findAccountByEmail(email);
+
+    if (!account) {
+      throw new ApiError(404, "No registered account found with this email address. Please check and try again.");
+    }
+
+    // Generate 6-digit numeric OTP
+    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    const tokenHash = this.hashToken(otp);
+
+    // Invalidate existing active reset tokens for this account
+    await authRepository.invalidatePasswordResetTokens(account.userId, account.adminId);
+
+    // Store in DB with 5 minutes expiration
+    const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
+    await authRepository.createPasswordResetToken({
+      userId: account.userId,
+      adminId: account.adminId,
+      tokenHash,
+      requestedIp: ipAddress,
+      expiresAt
+    });
+
+    // Send OTP email using professional corporate template
+    try {
+      await sendEmail({
+        to: account.email,
+        subject: "Password Reset Verification Code - Sunsea Portal",
+        html: generateOtpEmailHtml({
+          fullName: account.fullName,
+          otp,
+          email: account.email,
+          expiresInMinutes: 5
+        })
+      });
+    } catch (err: any) {
+      console.error("Failed to send OTP email:", err);
+      throw new ApiError(500, `Failed to deliver OTP email: ${err.message || "Please check SMTP configuration"}`);
+    }
+
+    await authRepository.createAuditLog({
+      entityName: account.type === "admin" ? "Admin" : "User",
+      entityId: account.userId || account.adminId?.toString() || "",
       action: "PASSWORD_RESET_REQUESTED",
       ipAddress
     });
 
-    return resetToken;
+    return otp;
+  }
+
+  async verifyPasswordResetOtp(email: string, otp: string): Promise<{ valid: boolean; email: string }> {
+    const cleanOtp = otp.trim();
+    if (!cleanOtp) {
+      throw new ApiError(400, "Please enter the 6-digit OTP code.");
+    }
+
+    const account = await authRepository.findAccountByEmail(email);
+    if (!account) {
+      throw new ApiError(404, "No registered account found with this email address.");
+    }
+
+    const tokenHash = this.hashToken(cleanOtp);
+    const activeToken = await authRepository.findActiveOtpToken({
+      tokenHash,
+      userId: account.userId,
+      adminId: account.adminId
+    });
+
+    if (!activeToken) {
+      // Check if it exists but is expired or already used
+      const existingToken = await authRepository.findPasswordResetToken(tokenHash);
+      if (existingToken && new Date(existingToken.expiresAt) < new Date()) {
+        throw new ApiError(400, "This OTP has expired. Please request a new OTP code.");
+      }
+      throw new ApiError(400, "Invalid OTP code. Please enter the valid 6-digit OTP sent to your email.");
+    }
+
+    return { valid: true, email: account.email };
+  }
+
+  async resetPasswordWithOtp(
+    email: string,
+    otp: string,
+    newPassword: string,
+    ipAddress?: string
+  ): Promise<void> {
+    const cleanOtp = otp.trim();
+    const account = await authRepository.findAccountByEmail(email);
+    if (!account) {
+      throw new ApiError(404, "No registered account found with this email address.");
+    }
+
+    const tokenHash = this.hashToken(cleanOtp);
+    const activeToken = await authRepository.findActiveOtpToken({
+      tokenHash,
+      userId: account.userId,
+      adminId: account.adminId
+    });
+
+    if (!activeToken) {
+      throw new ApiError(400, "Invalid or expired OTP. Please verify and request a new code if needed.");
+    }
+
+    const passwordHash = await hashPassword(newPassword);
+
+    if (account.userId) {
+      await authRepository.updatePassword(account.userId, passwordHash);
+      await authRepository.logoutAllUserSessions(account.userId);
+    } else if (account.adminId) {
+      await authRepository.updateAdminPassword(account.adminId, passwordHash);
+      await authRepository.logoutAllUserSessions(undefined, account.adminId);
+    }
+
+    // Mark token as used & invalidate others
+    await authRepository.markPasswordResetTokenAsUsed(activeToken.id);
+    await authRepository.invalidatePasswordResetTokens(account.userId, account.adminId);
+
+    await authRepository.createAuditLog({
+      entityName: account.type === "admin" ? "Admin" : "User",
+      entityId: account.userId || account.adminId?.toString() || "",
+      action: "PASSWORD_RESET_COMPLETED",
+      ipAddress
+    });
   }
 
   async resetPassword(token: string, newPassword: string, ipAddress?: string): Promise<void> {
@@ -450,7 +587,8 @@ export class AuthService {
       lastLoginAt: user.lastLoginAt,
       mfaEnabled: user.mfaEnabled || false,
       avatarUrl: user.avatarUrl || user.profilePicture || user.photoUrl || user.employee?.photoUrl || null,
-      isSuperAdmin
+      isSuperAdmin,
+      mustChangePw: Boolean(user.mustChangePw)
     };
   }
 

@@ -6,7 +6,11 @@ import {
   logout,
   logoutAllSessions,
   changePassword,
+  forceChangePassword,
   requestPasswordReset,
+  sendPasswordResetOtp,
+  verifyPasswordResetOtp,
+  resetPasswordWithOtp,
   resetPassword,
   getProfile,
   getActiveSessions
@@ -18,7 +22,10 @@ import {
   registerSchema,
   loginSchema,
   changePasswordSchema,
+  forceChangePasswordSchema,
   passwordResetRequestSchema,
+  passwordResetVerifyOtpSchema,
+  passwordResetWithOtpSchema,
   passwordResetSchema
 } from "./auth.validation";
 
@@ -36,6 +43,21 @@ router.post("/login", validateMiddleware(loginSchema), login);
 router.post("/password-reset-request",
   validateMiddleware(passwordResetRequestSchema), 
   requestPasswordReset
+);
+
+router.post("/password-reset/send-otp",
+  validateMiddleware(passwordResetRequestSchema), 
+  sendPasswordResetOtp
+);
+
+router.post("/password-reset/verify-otp",
+  validateMiddleware(passwordResetVerifyOtpSchema), 
+  verifyPasswordResetOtp
+);
+
+router.post("/password-reset/reset-otp",
+  validateMiddleware(passwordResetWithOtpSchema), 
+  resetPasswordWithOtp
 );
 
 router.post("/password-reset",
@@ -64,6 +86,12 @@ router.post("/change-password",
   authMiddleware, 
   validateMiddleware(changePasswordSchema), 
   changePassword
+);
+
+router.post("/force-change-password",
+  authMiddleware,
+  validateMiddleware(forceChangePasswordSchema),
+  forceChangePassword
 );
 
 router.get("/me", authMiddleware, getProfile);

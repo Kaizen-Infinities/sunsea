@@ -17,7 +17,7 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
     redirectPath = "/unauthorized",
 }) => {
     const dispatch = useAppDispatch();
-    const { isAuthenticated, isInitialized } = useAppSelector((state) => state.auth);
+    const { isAuthenticated, isInitialized, user } = useAppSelector((state) => state.auth);
     const { data: company, loading: companyLoading } = useAppSelector((state) => state.company);
     const { can } = usePermission();
     const location = useLocation();
@@ -35,6 +35,10 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
 
     if (!isAuthenticated) {
         return <Navigate to="/login" state={{ from: location }} replace />;
+    }
+
+    if (user?.mustChangePw) {
+        return <Navigate to="/force-password-reset" replace />;
     }
 
     // Force redirection to onboarding if company is not onboarded

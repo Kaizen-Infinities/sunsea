@@ -4,7 +4,7 @@ import { useAppSelector } from "../hooks/reduxHooks";
 import CommonLoader from "../components/ui/Loader/CommonLoader";
 
 export const PublicRoute: React.FC = () => {
-    const { isAuthenticated, isInitialized } = useAppSelector((state) => state.auth);
+    const { isAuthenticated, isInitialized, user } = useAppSelector((state) => state.auth);
 
     // App is still fetching user details from refresh token at start
     if (!isInitialized) {
@@ -12,6 +12,9 @@ export const PublicRoute: React.FC = () => {
     }
 
     if (isAuthenticated) {
+        if (user?.mustChangePw) {
+            return <Navigate to="/force-password-reset" replace />;
+        }
         return <Navigate to="/dashboard" replace />;
     }
 

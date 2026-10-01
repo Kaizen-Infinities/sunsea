@@ -35,11 +35,15 @@ export const loginUser = createAsyncThunk(
     async (credentials: LoginDto, thunkAPI) => {
         try {
             const response = await authService.login(credentials);
-            const { accessToken, user } = response.data || {};
+            const { accessToken, user, mustChangePw } = response.data || {};
 
-            // Set access token first so subsequent requests (like get profile) carry it
+            // Set access token first so subsequent requests carry it
             thunkAPI.dispatch(setAccessToken(accessToken));
-            return user as UserResponseDto;
+            const formattedUser = {
+                ...user,
+                mustChangePw: mustChangePw !== undefined ? mustChangePw : user?.mustChangePw
+            };
+            return formattedUser as UserResponseDto;
         } catch (err: any) {
             const message = err.response?.data?.message || "Login failed";
             return thunkAPI.rejectWithValue(message);

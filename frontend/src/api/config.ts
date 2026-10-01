@@ -5,6 +5,10 @@ const config = {
         logout: "/auth/logout",
         sessions: "/auth/sessions",
         logoutAllSessions: "/auth/logout-all-sessions",
+        sendOtp: "/auth/password-reset/send-otp",
+        verifyOtp: "/auth/password-reset/verify-otp",
+        resetPasswordOtp: "/auth/password-reset/reset-otp",
+        forceChangePassword: "/auth/force-change-password",
     },
     department: {
         base: "/departments",
