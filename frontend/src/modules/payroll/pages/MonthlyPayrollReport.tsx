@@ -15,6 +15,7 @@ import { formatPeriod } from '../../../utils/dateUtils';
 import DataTable, { type DataTableColumn } from '../../../components/ui/table/DataTable';
 import PayslipModal from '../components/PayslipModal';
 import FilterPopover from '../../../components/ui/FilterPopover/FilterPopover';
+import SearchInput from '../../../components/ui/SearchInput/SearchInput';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 const fmt = (n: any) => Number(n || 0).toLocaleString('en-IN');
@@ -96,6 +97,7 @@ const MonthlyPayrollReport: React.FC = () => {
   const [view, setView] = useState<ViewMode>('ALL');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(ITEMS_PER_PAGE);
+  const [searchTerm, setSearchTerm] = useState('');
   // Track which result ids have PDF generation in progress (prevents double-click)
   const [pdfLoadingIds, setPdfLoadingIds] = useState<Set<number>>(new Set());
   const [payslipTarget, setPayslipTarget] = useState<{ runId: number; resultId: number; period: string; type: 'MONTHLY' | 'WEEKLY' } | null>(null);
@@ -210,6 +212,21 @@ const MonthlyPayrollReport: React.FC = () => {
   const allResults: ApiPayrollResult[] = run?.results ?? [];
   const pfEmployees = allResults.filter((r) => r.pfApplicable);
   const cashEmployees = allResults.filter((r) => !r.pfApplicable);
+  const activeData = view === 'PF' ? pfEmployees : view === 'CASH' ? cashEmployees : allResults;
+
+  useEffect(() => { setPage(1); }, [runIdx, view]);
+
+  const filteredData = activeData.filter((r) => {
+    if (!searchTerm.trim()) return true;
+    const term = searchTerm.toLowerCase();
+    return (
+      (r.employeeName && r.employeeName.toLowerCase().includes(term)) ||
+      (r.employeeCode && r.employeeCode.toLowerCase().includes(term)) ||
+      (r.department && r.department.toLowerCase().includes(term))
+    );
+  });
+  const totalPages = Math.max(1, Math.ceil(filteredData.length / pageSize));
+  const pagedData = filteredData.slice((page - 1) * pageSize, page * pageSize);
 
   const varianceCount = allResults.filter((r) => r.hasVariance).length;
 
@@ -358,16 +375,19 @@ const MonthlyPayrollReport: React.FC = () => {
   const allColumns: DataTableColumn<ApiPayrollResult>[] = [
     {
       header: '#',
-      align: 'left',
-      render: (_, idx) => <span className="text-text-muted">{idx + 1}</span>,
+      width: '50px',
+      align: 'center',
+      render: (_, idx) => <span className="text-text-muted">{(page - 1) * pageSize + idx + 1}</span>,
     },
     {
       header: 'EMP CODE',
-      align: 'left',
+      width: '90px',
+      align: 'center',
       render: (r) => <span className="font-mono text-xs text-text-secondary">{r.employeeCode}</span>,
     },
     {
       header: 'NAME',
+      width: 'minmax(160px, 1.5fr)',
       align: 'left',
       render: (r) => (
         <span className="font-semibold text-text-primary whitespace-nowrap">
@@ -378,12 +398,14 @@ const MonthlyPayrollReport: React.FC = () => {
     },
     {
       header: 'DEPT',
+      width: '110px',
       align: 'left',
       render: (r) => <span className="text-text-secondary">{r.department}</span>,
     },
     {
       header: 'TYPE',
-      align: 'left',
+      width: '95px',
+      align: 'center',
       render: (r) => (
         <span className={`px-1.5 py-0.5 rounded text-xs font-medium ${r.pfApplicable ? 'bg-violet-100 text-violet-700' : 'bg-emerald-100 text-emerald-700'
           }`}>
@@ -393,11 +415,13 @@ const MonthlyPayrollReport: React.FC = () => {
     },
     {
       header: 'PRESENT',
+      width: '80px',
       align: 'right',
       render: (r) => <span className="font-mono text-emerald-700 font-semibold">{r.presentDays}</span>,
     },
     {
       header: 'ABSENT',
+      width: '75px',
       align: 'right',
       render: (r) => (
         <span className={`font-mono ${Number(r.absentDays) > 0 ? 'text-red-600 font-semibold' : 'text-text-muted'}`}>
@@ -407,6 +431,7 @@ const MonthlyPayrollReport: React.FC = () => {
     },
     {
       header: 'HALF',
+      width: '70px',
       align: 'right',
       render: (r) => (
         <span className={`font-mono ${Number(r.halfDays) > 0 ? 'text-amber-600 font-semibold' : 'text-text-muted'}`}>
@@ -416,6 +441,7 @@ const MonthlyPayrollReport: React.FC = () => {
     },
     {
       header: 'LOP',
+      width: '70px',
       align: 'right',
       render: (r) => (
         <span className={`font-mono ${Number(r.lopDays) > 0 ? 'text-red-600 font-semibold' : 'text-text-muted'}`}>
@@ -425,6 +451,7 @@ const MonthlyPayrollReport: React.FC = () => {
     },
     {
       header: 'OT HRS',
+      width: '75px',
       align: 'right',
       render: (r) => (
         <span className={`font-mono ${Number(r.otHours) > 0 ? 'text-blue-600' : 'text-text-muted'}`}>
@@ -434,6 +461,7 @@ const MonthlyPayrollReport: React.FC = () => {
     },
     {
       header: 'OT PAY (₹)',
+      width: '95px',
       align: 'right',
       render: (r) => (
         <span className={`font-mono ${Number(r.otPay) > 0 ? 'text-blue-600' : 'text-text-muted'}`}>
@@ -443,216 +471,23 @@ const MonthlyPayrollReport: React.FC = () => {
     },
     {
       header: 'GROSS (₹)',
+      width: '105px',
       align: 'right',
       render: (r) => <span className="font-mono font-semibold">₹{fmt(r.grossSalary)}</span>,
     },
     {
       header: 'DEDUCTIONS (₹)',
+      width: '115px',
       align: 'right',
       render: (r) => (
-        <span className={`font-mono ${Number(r.totalDeductions) > 0 ? 'text-red-600' : 'text-text-muted'}`}>
+        <span className={`font-mono ${Number(r.totalDeductions) > 0 ? 'text-red-600 font-semibold' : 'text-text-muted'}`}>
           {Number(r.totalDeductions) > 0 ? `₹${fmt(r.totalDeductions)}` : '—'}
         </span>
       ),
     },
     {
       header: 'NET (₹)',
-      align: 'right',
-      render: (r) => (
-        <div className="flex flex-col items-end">
-          <span className="font-mono font-bold text-text-primary text-base">₹{fmt(r.netSalary)}</span>
-          {Number(r.cashInHand || 0) > 0 && (
-            <span className="text-[10px] text-indigo-700 font-semibold bg-indigo-50 px-1 rounded">
-              Cash in Hand ₹{fmt(r.cashInHand)}
-            </span>
-          )}
-        </div>
-      ),
-    },
-    {
-      header: 'MODE',
-      align: 'center',
-      render: (r) => (
-        <span className={`px-2 py-0.5 rounded text-xs font-medium ${r.paymentMode === 'BANK' ? 'bg-blue-100 text-blue-700' : 'bg-emerald-100 text-emerald-700'
-          }`}>
-          {r.paymentMode}
-        </span>
-      ),
-    },
-    actionsColumn,
-  ];
-
-  const pfColumns: DataTableColumn<ApiPayrollResult>[] = [
-    {
-      header: 'EMP CODE',
-      align: 'left',
-      render: (r) => <span className="font-mono text-xs text-text-secondary">{r.employeeCode}</span>,
-    },
-    {
-      header: 'NAME',
-      align: 'left',
-      render: (r) => (
-        <span className="font-semibold text-text-primary whitespace-nowrap">
-          {r.hasVariance && <AlertTriangle size={12} className="inline text-amber-500 mr-1" />}
-          {r.employeeName}
-        </span>
-      ),
-    },
-    {
-      header: 'DEPT',
-      align: 'left',
-      render: (r) => <span className="text-text-secondary">{r.department}</span>,
-    },
-    {
-      header: 'GROSS (₹)',
-      align: 'right',
-      render: (r) => <span className="font-mono font-semibold">₹{fmt(r.grossSalary)}</span>,
-    },
-    {
-      header: 'EARNED (₹)',
-      align: 'right',
-      render: (r) => <span className="font-mono">₹{fmt(r.earnedSalary)}</span>,
-    },
-    {
-      header: 'LOP DAYS',
-      align: 'right',
-      render: (r) => (
-        <span className={`font-mono ${Number(r.lopDays) > 0 ? 'text-red-600' : 'text-text-muted'}`}>
-          {Number(r.lopDays) > 0 ? r.lopDays : '—'}
-        </span>
-      ),
-    },
-    {
-      header: 'PF WAGE (₹)',
-      align: 'right',
-      render: (r) => <span className="font-mono">₹{fmt(r.pfWage)}</span>,
-    },
-    {
-      header: 'PF EMP (₹)',
-      align: 'right',
-      render: (r) => <span className="font-mono text-violet-700">₹{fmt(r.employeePf)}</span>,
-    },
-    {
-      header: 'PF ER (₹)',
-      align: 'right',
-      render: (r) => <span className="font-mono text-violet-500">₹{fmt(r.employerPf)}</span>,
-    },
-    {
-      header: 'ESI EMP (₹)',
-      align: 'right',
-      render: (r) => (
-        <span className="font-mono text-blue-700">
-          {Number(r.employeeEsi) > 0 ? `₹${fmt(r.employeeEsi)}` : '—'}
-        </span>
-      ),
-    },
-    {
-      header: 'ESI ER (₹)',
-      align: 'right',
-      render: (r) => (
-        <span className="font-mono text-blue-500">
-          {Number(r.employerEsi) > 0 ? `₹${fmt(r.employerEsi)}` : '—'}
-        </span>
-      ),
-    },
-    {
-      header: 'NET SALARY (₹)',
-      align: 'right',
-      render: (r) => (
-        <div className="flex flex-col items-end">
-          <span className="font-mono font-bold text-text-primary text-base">₹{fmt(r.netSalary)}</span>
-          {Number(r.cashInHand || 0) > 0 && (
-            <span className="text-[10px] text-indigo-700 font-semibold bg-indigo-50 px-1 rounded">
-              Cash in Hand ₹{fmt(r.cashInHand)}
-            </span>
-          )}
-        </div>
-      ),
-    },
-    actionsColumn,
-  ];
-
-  const cashColumns: DataTableColumn<ApiPayrollResult>[] = [
-    {
-      header: 'EMP CODE',
-      align: 'left',
-      render: (r) => <span className="font-mono text-xs text-text-secondary">{r.employeeCode}</span>,
-    },
-    {
-      header: 'NAME',
-      align: 'left',
-      render: (r) => (
-        <span className="font-semibold text-text-primary whitespace-nowrap">
-          {r.hasVariance && <AlertTriangle size={12} className="inline text-amber-500 mr-1" />}
-          {r.employeeName}
-        </span>
-      ),
-    },
-    {
-      header: 'DEPT',
-      align: 'left',
-      render: (r) => <span className="text-text-secondary">{r.department}</span>,
-    },
-    {
-      header: 'GROSS (₹)',
-      align: 'right',
-      render: (r) => <span className="font-mono font-semibold text-text-primary">₹{fmt(r.grossSalary)}</span>,
-    },
-    {
-      header: 'PRESENT DAYS',
-      align: 'right',
-      render: (r) => <span className="font-mono text-emerald-400 font-semibold">{r.presentDays}</span>,
-    },
-    {
-      header: 'OT PAY (₹)',
-      align: 'right',
-      render: (r) => (
-        <span className={`font-mono font-semibold ${Number(r.otPay) > 0 ? 'text-emerald-400' : 'text-text-muted'}`}>
-          {Number(r.otPay) > 0 ? `₹${fmt(r.otPay)}` : '—'}
-        </span>
-      ),
-    },
-    {
-      header: 'LATE DED. (₹)',
-      align: 'right',
-      render: (r) => (
-        <span className={`font-mono ${Number(r.lateEntryDeduction) > 0 ? 'text-red-400' : 'text-text-muted'}`}>
-          {Number(r.lateEntryDeduction) > 0 ? `₹${fmt(r.lateEntryDeduction)}` : '—'}
-        </span>
-      ),
-    },
-    {
-      header: 'PERM. DED. (₹)',
-      align: 'right',
-      render: (r) => (
-        <span className={`font-mono ${Number(r.permissionDeduction) > 0 ? 'text-red-400' : 'text-text-muted'}`}>
-          {Number(r.permissionDeduction) > 0 ? `₹${fmt(r.permissionDeduction)}` : '—'}
-        </span>
-      ),
-    },
-    {
-      header: 'ADVANCE (₹)',
-      align: 'right',
-      render: (r) => (
-        <span className={`font-mono ${Number(r.salaryAdvance) > 0 ? 'text-amber-400' : 'text-text-muted'}`}>
-          {Number(r.salaryAdvance) > 0 ? `₹${fmt(r.salaryAdvance)}` : '—'}
-        </span>
-      ),
-    },
-    {
-      header: 'TOTAL DED. (₹)',
-      align: 'right',
-      render: (r) => {
-        const tot = Number(r.totalDeductions || (Number(r.lateEntryDeduction || 0) + Number(r.permissionDeduction || 0) + Number(r.salaryAdvance || 0) + Number(r.loanRecovery || 0) + Number(r.otherDeductions || 0)));
-        return (
-          <span className={`font-mono font-semibold ${tot > 0 ? 'text-red-400' : 'text-text-muted'}`}>
-            {tot > 0 ? `₹${fmt(tot)}` : '—'}
-          </span>
-        );
-      },
-    },
-    {
-      header: 'NET SALARY (₹)',
+      width: '110px',
       align: 'right',
       render: (r) => (
         <div className="flex flex-col items-end">
@@ -667,6 +502,7 @@ const MonthlyPayrollReport: React.FC = () => {
     },
     {
       header: 'MODE',
+      width: '85px',
       align: 'center',
       render: (r) => (
         <span className={`px-2 py-0.5 rounded text-xs font-medium ${r.paymentMode === 'BANK' ? 'bg-blue-100 text-blue-700' : 'bg-emerald-100 text-emerald-700'
@@ -675,8 +511,262 @@ const MonthlyPayrollReport: React.FC = () => {
         </span>
       ),
     },
-    actionsColumn,
+    {
+      ...actionsColumn,
+      width: '95px',
+    },
   ];
+
+  const pfColumns: DataTableColumn<ApiPayrollResult>[] = [
+    {
+      header: '#',
+      width: '50px',
+      align: 'center',
+      render: (_, idx) => <span className="text-text-muted">{(page - 1) * pageSize + idx + 1}</span>,
+    },
+    {
+      header: 'EMP CODE',
+      width: '90px',
+      align: 'center',
+      render: (r) => <span className="font-mono text-xs text-text-secondary">{r.employeeCode}</span>,
+    },
+    {
+      header: 'NAME',
+      width: 'minmax(160px, 1.5fr)',
+      align: 'left',
+      render: (r) => (
+        <span className="font-semibold text-text-primary whitespace-nowrap">
+          {r.hasVariance && <AlertTriangle size={12} className="inline text-amber-500 mr-1" />}
+          {r.employeeName}
+        </span>
+      ),
+    },
+    {
+      header: 'DEPT',
+      width: '110px',
+      align: 'left',
+      render: (r) => <span className="text-text-secondary">{r.department}</span>,
+    },
+    {
+      header: 'GROSS (₹)',
+      width: '105px',
+      align: 'right',
+      render: (r) => <span className="font-mono font-semibold">₹{fmt(r.grossSalary)}</span>,
+    },
+    {
+      header: 'EARNED (₹)',
+      width: '105px',
+      align: 'right',
+      render: (r) => <span className="font-mono font-semibold">₹{fmt(r.earnedSalary)}</span>,
+    },
+    {
+      header: 'LOP',
+      width: '70px',
+      align: 'right',
+      render: (r) => (
+        <span className={`font-mono ${Number(r.lopDays) > 0 ? 'text-red-600 font-semibold' : 'text-text-muted'}`}>
+          {Number(r.lopDays) > 0 ? r.lopDays : '—'}
+        </span>
+      ),
+    },
+    {
+      header: 'PF WAGE (₹)',
+      width: '105px',
+      align: 'right',
+      render: (r) => <span className="font-mono">₹{fmt(r.pfWage)}</span>,
+    },
+    {
+      header: 'PF EMP (₹)',
+      width: '100px',
+      align: 'right',
+      render: (r) => <span className="font-mono text-red-600">₹{fmt(r.employeePf)}</span>,
+    },
+    {
+      header: 'PF ER (₹)',
+      width: '100px',
+      align: 'right',
+      render: (r) => <span className="font-mono text-blue-600">₹{fmt(r.employerPf)}</span>,
+    },
+    {
+      header: 'ESI EMP (₹)',
+      width: '100px',
+      align: 'right',
+      render: (r) => (
+        <span className={`font-mono ${Number(r.employeeEsi) > 0 ? 'text-red-600' : 'text-text-muted'}`}>
+          {Number(r.employeeEsi) > 0 ? `₹${fmt(r.employeeEsi)}` : '—'}
+        </span>
+      ),
+    },
+    {
+      header: 'ESI ER (₹)',
+      width: '100px',
+      align: 'right',
+      render: (r) => (
+        <span className={`font-mono ${Number(r.employerEsi) > 0 ? 'text-blue-600' : 'text-text-muted'}`}>
+          {Number(r.employerEsi) > 0 ? `₹${fmt(r.employerEsi)}` : '—'}
+        </span>
+      ),
+    },
+    {
+      header: 'NET SALARY (₹)',
+      width: '115px',
+      align: 'right',
+      render: (r) => (
+        <div className="flex flex-col items-end">
+          <span className="font-mono font-bold text-text-primary">₹{fmt(r.netSalary)}</span>
+          {Number(r.cashInHand || 0) > 0 && (
+            <span className="text-[10px] text-indigo-700 font-semibold bg-indigo-50 px-1 rounded">
+              Cash in Hand ₹{fmt(r.cashInHand)}
+            </span>
+          )}
+        </div>
+      ),
+    },
+    {
+      header: 'MODE',
+      width: '85px',
+      align: 'center',
+      render: (r) => (
+        <span className={`px-2 py-0.5 rounded text-xs font-medium ${r.paymentMode === 'BANK' ? 'bg-blue-100 text-blue-700' : 'bg-emerald-100 text-emerald-700'
+          }`}>
+          {r.paymentMode}
+        </span>
+      ),
+    },
+    {
+      ...actionsColumn,
+      width: '95px',
+    },
+  ];
+
+  const cashColumns: DataTableColumn<ApiPayrollResult>[] = [
+    {
+      header: '#',
+      width: '50px',
+      align: 'center',
+      render: (_, idx) => <span className="text-text-muted">{(page - 1) * pageSize + idx + 1}</span>,
+    },
+    {
+      header: 'EMP CODE',
+      width: '90px',
+      align: 'center',
+      render: (r) => <span className="font-mono text-xs text-text-secondary">{r.employeeCode}</span>,
+    },
+    {
+      header: 'NAME',
+      width: 'minmax(160px, 1.5fr)',
+      align: 'left',
+      render: (r) => (
+        <span className="font-semibold text-text-primary whitespace-nowrap">
+          {r.hasVariance && <AlertTriangle size={12} className="inline text-amber-500 mr-1" />}
+          {r.employeeName}
+        </span>
+      ),
+    },
+    {
+      header: 'DEPT',
+      width: '110px',
+      align: 'left',
+      render: (r) => <span className="text-text-secondary">{r.department}</span>,
+    },
+    {
+      header: 'GROSS (₹)',
+      width: '105px',
+      align: 'right',
+      render: (r) => <span className="font-mono font-semibold">₹{fmt(r.grossSalary)}</span>,
+    },
+    {
+      header: 'PRESENT',
+      width: '80px',
+      align: 'right',
+      render: (r) => <span className="font-mono text-emerald-700 font-semibold">{r.presentDays}</span>,
+    },
+    {
+      header: 'OT PAY (₹)',
+      width: '95px',
+      align: 'right',
+      render: (r) => (
+        <span className={`font-mono ${Number(r.otPay) > 0 ? 'text-blue-600' : 'text-text-muted'}`}>
+          {Number(r.otPay) > 0 ? `₹${fmt(r.otPay)}` : '—'}
+        </span>
+      ),
+    },
+    {
+      header: 'LATE DED. (₹)',
+      width: '105px',
+      align: 'right',
+      render: (r) => (
+        <span className={`font-mono ${Number(r.lateEntryDeduction) > 0 ? 'text-amber-400' : 'text-text-muted'}`}>
+          {Number(r.lateEntryDeduction) > 0 ? `₹${fmt(r.lateEntryDeduction)}` : '—'}
+        </span>
+      ),
+    },
+    {
+      header: 'PERM. DED. (₹)',
+      width: '105px',
+      align: 'right',
+      render: (r) => (
+        <span className={`font-mono ${Number(r.permissionDeduction) > 0 ? 'text-amber-400' : 'text-text-muted'}`}>
+          {Number(r.permissionDeduction) > 0 ? `₹${fmt(r.permissionDeduction)}` : '—'}
+        </span>
+      ),
+    },
+    {
+      header: 'ADVANCE (₹)',
+      width: '105px',
+      align: 'right',
+      render: (r) => (
+        <span className={`font-mono ${Number(r.salaryAdvance) > 0 ? 'text-amber-400' : 'text-text-muted'}`}>
+          {Number(r.salaryAdvance) > 0 ? `₹${fmt(r.salaryAdvance)}` : '—'}
+        </span>
+      ),
+    },
+    {
+      header: 'TOTAL DED. (₹)',
+      width: '115px',
+      align: 'right',
+      render: (r) => {
+        const tot = Number(r.totalDeductions || (Number(r.lateEntryDeduction || 0) + Number(r.permissionDeduction || 0) + Number(r.salaryAdvance || 0) + Number(r.loanRecovery || 0) + Number(r.otherDeductions || 0)));
+        return (
+          <span className={`font-mono font-semibold ${tot > 0 ? 'text-red-400' : 'text-text-muted'}`}>
+            {tot > 0 ? `₹${fmt(tot)}` : '—'}
+          </span>
+        );
+      },
+    },
+    {
+      header: 'NET SALARY (₹)',
+      width: '115px',
+      align: 'right',
+      render: (r) => (
+        <div className="flex flex-col items-end">
+          <span className="font-mono font-bold text-text-primary">₹{fmt(r.netSalary)}</span>
+          {Number(r.cashInHand || 0) > 0 && (
+            <span className="text-[10px] text-indigo-700 font-semibold bg-indigo-50 px-1 rounded">
+              Cash in Hand ₹{fmt(r.cashInHand)}
+            </span>
+          )}
+        </div>
+      ),
+    },
+    {
+      header: 'MODE',
+      width: '85px',
+      align: 'center',
+      render: (r) => (
+        <span className={`px-2 py-0.5 rounded text-xs font-medium ${r.paymentMode === 'BANK' ? 'bg-blue-100 text-blue-700' : 'bg-emerald-100 text-emerald-700'
+          }`}>
+          {r.paymentMode}
+        </span>
+      ),
+    },
+    {
+      ...actionsColumn,
+      width: '95px',
+    },
+  ];
+
+  const activeColumns = view === 'PF' ? pfColumns : view === 'CASH' ? cashColumns : allColumns;
 
   // ── Loading ──
   if (loading) return <CommonLoader text="Loading monthly payroll reports…" />;
@@ -744,40 +834,30 @@ const MonthlyPayrollReport: React.FC = () => {
             </FilterPopover>
           </div>
         </div>
-
-        <div className="bg-card rounded-xl border border-border p-12 text-center shadow-sm">
-          <p className="text-text-primary font-semibold text-lg">No monthly payroll runs found</p>
-          <p className="text-text-secondary text-sm mt-1">Try selecting a different month or year filter using the Filters button.</p>
+        <div className="text-center py-16 bg-card rounded-xl border border-border">
+          <p className="text-text-muted">No monthly payroll runs found for the selected period.</p>
         </div>
       </div>
     );
   }
 
-  // ── Active data for the selected view ──
-  const activeData = view === 'PF' ? pfEmployees : view === 'CASH' ? cashEmployees : allResults;
-  const activeColumns = view === 'PF' ? pfColumns : view === 'CASH' ? cashColumns : allColumns;
-
-  // ── Pagination ──
-  const totalPages = Math.max(1, Math.ceil(activeData.length / pageSize));
-  const pagedData = activeData.slice((page - 1) * pageSize, page * pageSize);
-
   return (
     <div className="min-h-screen p-6 space-y-5">
-
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-text-primary">Monthly Payroll Report</h1>
-          {run && (
-            <p className="text-sm text-text-secondary mt-0.5">
-              {run.runCode} — {formatPeriod(run.period)}
-              <span className={`ml-2 px-2 py-0.5 rounded-full text-xs font-semibold ${STATUS_COLOR[run.status]}`}>
-                {run.status}
-              </span>
-            </p>
-          )}
+          <p className="text-sm text-text-secondary mt-0.5">
+            {run ? `Period: ${formatPeriod(run.period)} • ${allResults.length} Employees` : 'View and export finalized monthly payroll summaries'}
+          </p>
         </div>
         <div className="flex items-center gap-3 flex-wrap justify-end">
+          <SearchInput
+            value={searchTerm}
+            onChange={(e) => { setSearchTerm(e.target.value); setPage(1); }}
+            placeholder="Search employee..."
+          />
+
           {/* Run Selector if multiple runs exist */}
           {runs.length > 1 && (
             <div className="flex items-center gap-1.5 bg-card border border-line-soft rounded-lg px-2.5 py-1.5 text-xs font-semibold shadow-sm">
@@ -891,9 +971,19 @@ const MonthlyPayrollReport: React.FC = () => {
           data={pagedData}
           rowKey={(r) => r.id}
           emptyMessage="No employees match the selected view."
-          rowClassName={(r) => (r.hasVariance ? 'bg-amber-50 border-l-4 border-l-amber-400' : '')}
+          rowClassName={(r) => (r.hasVariance ? 'bg-amber-50/60 border-l-4 border-l-amber-400' : '')}
           density="compact"
-          pagination={{ currentPage: page, totalPages, onPageChange: setPage }}
+          minHeightClassName="min-h-[350px]"
+          maxHeightClassName="max-h-[calc(100vh-320px)]"
+          pagination={{
+            currentPage: page,
+            totalPages,
+            onPageChange: setPage,
+            totalItems: filteredData.length,
+            pageSize,
+            onPageSizeChange: (ps) => { setPageSize(ps); setPage(1); },
+            pageSizeOptions: [10, 15, 25, 50, 100],
+          }}
         />
 
         {/* Footer Summary Bar matching PayrollRun design */}
