@@ -13,6 +13,7 @@ import CustomButton from "../../../components/ui/Button/Button";
 import DeleteButton from "../../../components/ui/DeleteButton/DeleteButton";
 import { useProducts } from "../../../hooks/useProducts";
 import { productService } from "../../../services/productService";
+import { productCapacityHistoryService } from "../../../services/productCapacityHistoryService";
 import { storeService } from "../../../services/storeService";
 import { rawMaterialService } from "../../../services/rawMaterialService";
 import { getImageUrl } from "../../../utils/ImageUrls";
@@ -58,6 +59,7 @@ const initialFormState = {
 
 type RawMaterialRow = { rawMaterialId: string; percentage: string };
 type InitialCapacityRow = {
+    id?: string | number;
     capDate: string;
     capShiftId: string;
     capRoleIds: string[];
@@ -188,6 +190,60 @@ const ProductForm: React.FC = () => {
     useSocketSync("customerGrade", undefined, fetchCustomerGradesData);
     useSocketSync("category", undefined, fetchCategoriesData);
 
+    const fetchProductCapacities = useCallback((prodId: number | string, currentEmps?: any[]) => {
+        productCapacityHistoryService.fetchByProduct(Number(prodId))
+            .then((records: any[]) => {
+                if (Array.isArray(records) && records.length > 0) {
+                    const empList = currentEmps || employees;
+                    const rows: InitialCapacityRow[] = records.map((r: any) => {
+                        const opNames = (r.operators || "").split(",").map((s: string) => s.trim()).filter(Boolean);
+                        const matchedEmpIds = empList
+                            .filter((e: any) => opNames.includes(e.fullName))
+                            .map((e: any) => String(e.id));
+
+                        const matchedRoleIds = new Set<string>();
+                        matchedEmpIds.forEach((empId: string) => {
+                            const emp = empList.find((e: any) => String(e.id) === empId);
+                            if (emp) {
+                                const rId = String(emp.roleId ?? emp.role?.id ?? emp.user?.roleId ?? emp.user?.role?.id ?? emp.designationId ?? "");
+                                if (rId) matchedRoleIds.add(rId);
+                            }
+                        });
+
+                        let formattedDate = new Date().toISOString().split("T")[0];
+                        if (r.productionDate) {
+                            try {
+                                formattedDate = new Date(r.productionDate).toISOString().split("T")[0];
+                            } catch {}
+                        }
+
+                        return {
+                            id: r.id,
+                            capDate: formattedDate,
+                            capShiftId: r.shiftId && r.shiftId !== "INITIAL" && r.shiftId !== "MANUAL" ? r.shiftId : (r.shiftId || ""),
+                            capMachine: r.machineId && r.machineId !== "INITIAL" && r.machineId !== "MANUAL" ? r.machineId : (r.machineId || ""),
+                            capRoleIds: Array.from(matchedRoleIds),
+                            capOperatorIds: matchedEmpIds.length > 0 ? matchedEmpIds : (r.operators ? [r.operators] : []),
+                            capQty: r.newCapacity != null ? String(r.newCapacity) : "",
+                        };
+                    });
+                    setInitialCapacities(rows);
+                } else {
+                    setInitialCapacities([{ ...emptyCapacityRow }]);
+                }
+            })
+            .catch((err) => {
+                console.error("Failed to load capacity history:", err);
+                setInitialCapacities([{ ...emptyCapacityRow }]);
+            });
+    }, [employees, emptyCapacityRow]);
+
+    useSocketSync("productCapacityHistory", undefined, () => {
+        if (isEditMode && id) {
+            fetchProductCapacities(id);
+        }
+    });
+
     const populateFormData = useCallback((productData: any) => {
         let latestStock: any = null;
         if (productData.finishedGoodsStocks && productData.finishedGoodsStocks.length > 0) {
@@ -243,30 +299,38 @@ const ProductForm: React.FC = () => {
         fetchCategoriesData();
         fetchStoresData();
         fetchRawMaterialsData();
-        fetchEmployeesData();
         fetchRolesData();
         fetchShiftsData();
         fetchMachinesData();
         fetchCustomerGradesData();
 
-        if (isEditMode && id) {
-            setIsLoadingData(true);
-            productService.fetchById(id)
-                .then(data => {
-                    populateFormData(data);
-                    setAuditInfo({
-                        createdAt: data.createdAt,
-                        createdBy: (data as any).createdUserName || (data as any).createdBy,
-                        editHistory: (data as any).editHistory,
-                    });
-                })
-                .catch(err => {
-                    console.error("Failed to fetch product:", err);
-                    toast.error("Failed to load product data");
-                    navigate("/products");
-                })
-                .finally(() => setIsLoadingData(false));
-        } else {
+        employeeService.fetchAll({ limit: 500 }).then((res: any) => {
+            const empData = Array.isArray(res) ? res : Array.isArray(res?.data) ? res.data : Array.isArray(res?.employees) ? res.employees : [];
+            setEmployees(empData);
+
+            if (isEditMode && id) {
+                setIsLoadingData(true);
+                productService.fetchById(id)
+                    .then(data => {
+                        populateFormData(data);
+                        setAuditInfo({
+                            createdAt: data.createdAt,
+                            createdBy: (data as any).createdUserName || (data as any).createdBy,
+                            editHistory: (data as any).editHistory,
+                        });
+                    })
+                    .catch(err => {
+                        console.error("Failed to fetch product:", err);
+                        toast.error("Failed to load product data");
+                        navigate("/products");
+                    })
+                    .finally(() => setIsLoadingData(false));
+
+                fetchProductCapacities(id, empData);
+            }
+        }).catch(() => {});
+
+        if (!isEditMode) {
             productService.fetchNextId()
                 .then(nextCode => setFormData(prev => ({ ...prev, productCode: nextCode })))
                 .catch(err => console.error("Failed to fetch next product code", err));
@@ -459,6 +523,7 @@ const ProductForm: React.FC = () => {
         setIsDirty(true);
     }, []);
 
+
     const remainingSlots = MAX_IMAGES - existingImages.length - newImageFiles.length;
 
     const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -632,22 +697,18 @@ const ProductForm: React.FC = () => {
             }));
             payload.append("rawMaterials", JSON.stringify(combinedBOM));
 
-            if (initialCapacities.length > 0) {
-                const capacityHistory = initialCapacities
-                    .filter(cap => cap.capQty && Number(cap.capQty) > 0)
-                    .map(cap => ({
-                        recordedAt: cap.capDate,
-                        shiftId: cap.capShiftId,
-                        machineId: cap.capMachine,
-                        operatorName: (cap.capOperatorIds || []).map(id =>
-                            employees.find(e => String(e.id) === id)?.fullName || id
-                        ).join(", "),
-                        newCapacity: Number(cap.capQty),
-                    }));
-                if (capacityHistory.length > 0) {
-                    payload.append("capacityHistory", JSON.stringify(capacityHistory));
-                }
-            }
+            const validCapacities = initialCapacities.filter(cap => cap.capQty && Number(cap.capQty) > 0);
+            const capacityHistory = validCapacities.map(cap => ({
+                id: cap.id || undefined,
+                recordedAt: cap.capDate,
+                shiftId: cap.capShiftId,
+                machineId: cap.capMachine,
+                operatorName: (cap.capOperatorIds || []).map(id =>
+                    employees.find(e => String(e.id) === id)?.fullName || id
+                ).join(", "),
+                newCapacity: Number(cap.capQty),
+            }));
+            payload.append("capacityHistory", JSON.stringify(capacityHistory));
 
             newImageFiles.forEach(file => payload.append("images", file));
             removedImageIds.forEach(imgId => payload.append("removedImageIds", String(imgId)));
@@ -667,6 +728,7 @@ const ProductForm: React.FC = () => {
                         editHistory: updated.editHistory,
                     });
                 }
+                fetchProductCapacities(id);
                 setIsDirty(false);
             } else {
                 await addProduct(payload as any);
@@ -1154,29 +1216,29 @@ const ProductForm: React.FC = () => {
                         </div>
                     </div>
 
-                    {/* ── Initial Capacity Setup — create mode only ── */}
-                    {!isEditMode && (
-                        <div>
-                            <div className="flex items-center justify-between mb-2 pb-1.5 border-b border-line-soft">
-                                <h3 className="text-xs font-bold text-ink uppercase tracking-wide">Initial Capacity Setup</h3>
-                            </div>
-
-                            <BusyItemsTable<InitialCapacityRow>
-                                columns={capacityColumns}
-                                rows={initialCapacities}
-                                onChange={(newRows) => {
-                                    setInitialCapacities(newRows);
-                                    setIsDirty(true);
-                                }}
-                                emptyRow={emptyCapacityRow}
-                                onAdd={handleAddInitialCapacity}
-                                onRemove={handleRemoveInitialCapacity}
-                                editable={true}
-                                rowHeight={40}
-                                visibleRows={5}
-                            />
+                    {/* ── Capacity History / Setup Table ── */}
+                    <div>
+                        <div className="flex items-center justify-between mb-2 pb-1.5 border-b border-line-soft">
+                            <h3 className="text-xs font-bold text-ink uppercase tracking-wide">
+                                {isEditMode ? "Capacity History" : "Initial Capacity Setup"}
+                            </h3>
                         </div>
-                    )}
+
+                        <BusyItemsTable<InitialCapacityRow>
+                            columns={capacityColumns}
+                            rows={initialCapacities}
+                            onChange={(newRows) => {
+                                setInitialCapacities(newRows);
+                                setIsDirty(true);
+                            }}
+                            emptyRow={emptyCapacityRow}
+                            onAdd={handleAddInitialCapacity}
+                            onRemove={handleRemoveInitialCapacity}
+                            editable={true}
+                            rowHeight={40}
+                            visibleRows={5}
+                        />
+                    </div>
 
                     {/* ── Footer Action Buttons ── */}
                     <div className="flex justify-end gap-3 pt-2 border-t border-line-soft">
@@ -1193,6 +1255,7 @@ const ProductForm: React.FC = () => {
                 </form>
             </div>
         </div>
+
         <CommonConfirmModal
             isOpen={saveConfirmOpen}
             onClose={handleResume}

@@ -176,13 +176,40 @@
 }
 
 /* Status tint overlays — stronger on light background */
-:root[data-theme="light"] .plan-card.bg-sky-500\/10     { background-color: rgba(14, 165, 233, 0.10) !important; border-color: rgba(14, 165, 233, 0.20); }
-:root[data-theme="light"] .plan-card.bg-indigo-500\/10  { background-color: rgba(99,  102, 241, 0.10) !important; border-color: rgba(99,  102, 241, 0.20); }
-:root[data-theme="light"] .plan-card.bg-violet-500\/10  { background-color: rgba(139, 92,  246, 0.10) !important; border-color: rgba(139, 92,  246, 0.20); }
-:root[data-theme="light"] .plan-card.bg-emerald-500\/10 { background-color: rgba(16,  185, 129, 0.10) !important; border-color: rgba(16,  185, 129, 0.20); }
-:root[data-theme="light"] .plan-card.bg-rose-500\/10    { background-color: rgba(244, 63,  94, 0.10)  !important; border-color: rgba(244, 63,  94, 0.20); }
-:root[data-theme="light"] .plan-card.bg-zinc-500\/10    { background-color: rgba(113, 113, 122, 0.08) !important; border-color: rgba(113, 113, 122, 0.18); }
-:root[data-theme="light"] .plan-card.bg-red-500\/10     { background-color: rgba(239, 68,  68, 0.10)  !important; border-color: rgba(239, 68,  68, 0.20); }
+:root[data-theme="light"] .plan-card.bg-sky-500\/10 {
+    background-color: rgba(14, 165, 233, 0.10) !important;
+    border-color: rgba(14, 165, 233, 0.20);
+}
+
+:root[data-theme="light"] .plan-card.bg-indigo-500\/10 {
+    background-color: rgba(99, 102, 241, 0.10) !important;
+    border-color: rgba(99, 102, 241, 0.20);
+}
+
+:root[data-theme="light"] .plan-card.bg-violet-500\/10 {
+    background-color: rgba(139, 92, 246, 0.10) !important;
+    border-color: rgba(139, 92, 246, 0.20);
+}
+
+:root[data-theme="light"] .plan-card.bg-emerald-500\/10 {
+    background-color: rgba(16, 185, 129, 0.10) !important;
+    border-color: rgba(16, 185, 129, 0.20);
+}
+
+:root[data-theme="light"] .plan-card.bg-rose-500\/10 {
+    background-color: rgba(244, 63, 94, 0.10) !important;
+    border-color: rgba(244, 63, 94, 0.20);
+}
+
+:root[data-theme="light"] .plan-card.bg-zinc-500\/10 {
+    background-color: rgba(113, 113, 122, 0.08) !important;
+    border-color: rgba(113, 113, 122, 0.18);
+}
+
+:root[data-theme="light"] .plan-card.bg-red-500\/10 {
+    background-color: rgba(239, 68, 68, 0.10) !important;
+    border-color: rgba(239, 68, 68, 0.20);
+}
 
 /* Empty cell placeholder */
 :root[data-theme="light"] .board-empty-cell {
@@ -775,7 +802,8 @@ ul {
         margin: 8mm;
     }
 
-    .no-print, .print\:hidden {
+    .no-print,
+    .print\:hidden {
         display: none !important;
     }
 
@@ -785,33 +813,48 @@ ul {
 
     #print-only-estimate-section,
     #print-only-estimate-section *,
+    #print-only-estimate-section-create,
+    #print-only-estimate-section-create *,
+    #print-only-invoice-section,
+    #print-only-invoice-section *,
+    #print-only-invoice-section-create,
+    #print-only-invoice-section-create *,
     #print-only-quotation-section,
     #print-only-quotation-section *,
     #printable-invoice-card,
     #printable-invoice-card *,
+    #printable-invoice-card-create,
+    #printable-invoice-card-create *,
     #printable-po-invoice-card,
     #printable-po-invoice-card *,
     #printable-grn-invoice-card,
     #printable-grn-invoice-card * {
         visibility: visible !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
     }
 
     #print-only-estimate-section,
+    #print-only-estimate-section-create,
+    #print-only-invoice-section,
+    #print-only-invoice-section-create,
     #print-only-quotation-section,
     #printable-invoice-card,
+    #printable-invoice-card-create,
     #printable-po-invoice-card,
     #printable-grn-invoice-card {
         position: absolute !important;
-        left: 2px !important;
+        left: 0 !important;
         top: 0 !important;
-        width: calc(100% - 4px) !important;
+        width: 100% !important;
         margin: 0 !important;
         padding: 0 !important;
         background: #fff !important;
         box-shadow: none !important;
     }
 
-    html, body {
+    html,
+    body {
         height: auto !important;
         overflow: visible !important;
         background: #fff !important;

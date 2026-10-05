@@ -1,11 +1,15 @@
 import { formatDate } from "../../../../utils/dateUtils";
-import React, { useEffect, useMemo } from "react";
+import React, { useEffect, useMemo, useCallback } from "react";
+import { FaPrint } from "react-icons/fa";
+import { useNavigate } from "react-router-dom";
 import type { PurchaseOrder } from "../../../../features/purchaseOrder/types";
 import { useSelector, useDispatch } from "react-redux";
 import { fetchRawMaterials } from "../../../../features/raw-materials/rawMaterialSlice";
 import type { AppDispatch } from "../../../../app/store";
 import CommonViewModal from "../../../../components/ui/CommonViewModal/CommonViewModal";
 import StatusBadge from "../../../../components/ui/StatusBadge/Badge";
+import CustomButton from "../../../../components/ui/Button/Button";
+import { grnInvoiceService } from "../../../../services/grnInvoiceService";
 import { useUsers } from "../../../../hooks/useUsers";
 
 import { getUomMultiplier } from "../utils/uomUtils";
@@ -33,6 +37,7 @@ const PurchaseOrderViewModal: React.FC<PurchaseOrderViewModalProps> = ({
   onHide,
   purchaseOrder,
 }) => {
+  const navigate = useNavigate();
   const dispatch = useDispatch<AppDispatch>();
   const rawMaterials = useSelector((state: any) => state.rawMaterials?.data || []);
   const user = useSelector((state: any) => state?.auth?.user);
@@ -48,6 +53,47 @@ const PurchaseOrderViewModal: React.FC<PurchaseOrderViewModalProps> = ({
       loadUsers();
     }
   }, [show, dispatch, rawMaterials.length, loadUsers]);
+
+  const handleCreateInvoiceNavigate = useCallback(() => {
+    if (!purchaseOrder?.id) return;
+    if (purchaseOrder.hasGrnInvoice || (purchaseOrder.grnInvoicesCount && purchaseOrder.grnInvoicesCount > 0)) {
+      grnInvoiceService.fetchAll({ poId: purchaseOrder.id })
+        .then((res: any) => {
+          const invoices = Array.isArray(res) ? res : (res?.data || res?.invoices || []);
+          if (invoices && invoices.length > 0) {
+            onHide();
+            navigate(`/invoice/edit/${invoices[0].id}`);
+          } else {
+            onHide();
+            navigate("/invoice/create", { state: { preselectedPoId: String(purchaseOrder.id) } });
+          }
+        })
+        .catch(() => {
+          onHide();
+          navigate("/invoice/create", { state: { preselectedPoId: String(purchaseOrder.id) } });
+        });
+    } else {
+      onHide();
+      navigate("/invoice/create", { state: { preselectedPoId: String(purchaseOrder.id) } });
+    }
+  }, [purchaseOrder, navigate, onHide]);
+
+  useEffect(() => {
+    if (!show) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement;
+      const inField = target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
+      if (inField) return;
+
+      if (e.key === "F6") {
+        e.preventDefault();
+        e.stopPropagation();
+        handleCreateInvoiceNavigate();
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown, true);
+    return () => document.removeEventListener("keydown", handleKeyDown, true);
+  }, [show, handleCreateInvoiceNavigate]);
 
   if (!purchaseOrder) return null;
 
@@ -191,6 +237,32 @@ const PurchaseOrderViewModal: React.FC<PurchaseOrderViewModalProps> = ({
       statusNode={<StatusBadge status={purchaseOrder.status} />}
       sections={sections}
       customContent={customContent}
+      footer={
+        <div className="flex items-center gap-2">
+          <CustomButton
+            text="Print"
+            icon={FaPrint}
+            variant="secondary"
+            type="button"
+            onClick={() => {
+              onHide();
+              navigate(`/po-invoice/${purchaseOrder.id}`);
+            }}
+          />
+          <CustomButton
+            text={(purchaseOrder.hasGrnInvoice || (purchaseOrder.grnInvoicesCount && purchaseOrder.grnInvoicesCount > 0)) ? "Edit Invoice (F6)" : "Create Invoice (F6)"}
+            variant="secondary"
+            type="button"
+            onClick={handleCreateInvoiceNavigate}
+          />
+          <CustomButton
+            text="Close"
+            variant="secondary"
+            type="button"
+            onClick={onHide}
+          />
+        </div>
+      }
     />
   );
 };

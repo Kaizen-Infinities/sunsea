@@ -1,6 +1,6 @@
 import { formatDate } from "../../../../utils/dateUtils";
 import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
-import { FaSave, FaUndo } from "react-icons/fa";
+import { FaSave, FaUndo, FaPrint, FaDownload, FaTimes } from "react-icons/fa";
 import BusyItemsTable, { DEFAULT_SUNDRY_OPTIONS } from "../../../../components/form/OrderItemsTable/BusyItemsTable";
 import type { BusyColumn, SundryRow } from "../../../../components/form/OrderItemsTable/BusyItemsTable";
 import AutocompleteInput from "../../../../components/form/AutocompleteInput/AutocompleteInput";
@@ -68,6 +68,25 @@ const emptyItem = (): GRNItem => ({
     netAmount: 0,
 });
 
+
+const numberToWords = (num: number): string => {
+    const a = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten",
+        "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen"];
+    const b = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"];
+
+    const inWords = (n: number): string => {
+        if (n < 20) return a[n];
+        if (n < 100) return b[Math.floor(n / 10)] + (n % 10 ? " " + a[n % 10] : "");
+        if (n < 1000) return a[Math.floor(n / 100)] + " Hundred" + (n % 100 ? " " + inWords(n % 100) : "");
+        if (n < 100000) return inWords(Math.floor(n / 1000)) + " Thousand" + (n % 1000 ? " " + inWords(n % 1000) : "");
+        if (n < 10000000) return inWords(Math.floor(n / 100000)) + " Lakh" + (n % 100000 ? " " + inWords(n % 100000) : "");
+        return inWords(Math.floor(n / 10000000)) + " Crore" + (n % 10000000 ? " " + inWords(n % 10000000) : "");
+    };
+
+    const rounded = Math.round(num);
+    if (rounded === 0) return "Zero Only";
+    return inWords(rounded) + " Only";
+};
 
 // ─── Component ────────────────────────────────────────────────────────────────
 const InvoiceDetailPage: React.FC = () => {
@@ -1355,6 +1374,332 @@ const InvoiceDetailPage: React.FC = () => {
         return s + (o?.sign === -1 ? -a : a);
     }, 0), [sundryRows]);
 
+    const [showPrintModal, setShowPrintModal] = useState(false);
+    const [generatingPdf, setGeneratingPdf] = useState(false);
+
+    const handleOpenPrintPreview = useCallback(() => {
+        if (!form.supplierId) {
+            toast.warning("Please select a supplier first.");
+            return;
+        }
+        const validItems = items.filter((item) => item.productId && Number(item.qty) > 0);
+        if (validItems.length === 0) {
+            toast.warning("Please add at least one item with a quantity greater than 0.");
+            return;
+        }
+        setShowPrintModal(true);
+    }, [form.supplierId, items]);
+
+    const handleDownloadPdf = async () => {
+        setGeneratingPdf(true);
+        try {
+            const html2canvas = (await import("html2canvas-pro")).default;
+            const { jsPDF } = await import("jspdf");
+
+            const element = document.getElementById("printable-grn-preview-card");
+            if (!element) return;
+
+            const canvas = await html2canvas(element, { scale: 3, useCORS: true });
+            const imgData = canvas.toDataURL("image/png");
+
+            const pdf = new jsPDF("p", "mm", "a4");
+            const margin = 8;
+            const pageWidth = pdf.internal.pageSize.getWidth();
+            const pageHeight = pdf.internal.pageSize.getHeight();
+
+            const imgWidth = pageWidth - 2 * margin;
+            const availableHeight = pageHeight - 2 * margin;
+            const imgHeight = (canvas.height * imgWidth) / canvas.width;
+            const renderHeight = imgHeight < availableHeight ? availableHeight : imgHeight;
+
+            let heightLeft = renderHeight;
+            let position = margin;
+
+            pdf.addImage(imgData, "PNG", margin, position, imgWidth, renderHeight);
+            heightLeft -= availableHeight;
+
+            while (heightLeft > 0) {
+                position -= availableHeight;
+                pdf.addPage();
+                pdf.addImage(imgData, "PNG", margin, position, imgWidth, imgHeight);
+                heightLeft -= availableHeight;
+            }
+
+            pdf.save(`${form.grnNumber || form.invoiceNo || "Purchase-Invoice"}.pdf`);
+        } catch {
+            toast.error("Failed to generate PDF");
+        } finally {
+            setGeneratingPdf(false);
+        }
+    };
+
+    const renderPurchaseInvoiceCard = (cardId: string) => {
+        const selectedSupplier = suppliers.find((s) => String(s.id) === String(form.supplierId));
+        const selectedStore = (stores || []).find((s: any) => s.storeId === form.storeId);
+        const validItems = items.filter((item) => item.productId && Number(item.qty) > 0);
+
+        const itemsMapped = validItems.map((item, idx) => {
+            const rm = (rawMaterials || []).find(
+                (m: any) => String(m.rawMaterialId) === String(item.productId) || String(m.id) === String(item.productId)
+            );
+            const mult = getUomMultiplier(item.uom, rm?.baseUom);
+            const lineSubtotal = Number(item.qty) * mult * Number(item.unitPrice);
+            const gRate = Number(item.tax) || 0;
+            const totalGstAmount = (lineSubtotal * gRate) / 100;
+            const cgstRate = isInterState ? 0 : gRate / 2;
+            const sgstRate = isInterState ? 0 : gRate / 2;
+            const igstRate = isInterState ? gRate : 0;
+            const cgstAmount = isInterState ? 0 : totalGstAmount / 2;
+            const sgstAmount = isInterState ? 0 : totalGstAmount / 2;
+            const igstAmount = isInterState ? totalGstAmount : 0;
+            const description = rm?.materialName || item.description || item.productId || "N/A";
+
+            return {
+                idx: idx + 1,
+                description,
+                qty: item.qty,
+                unit: item.uom || "kg",
+                rate: Number(item.unitPrice),
+                amount: lineSubtotal,
+                cgstRate,
+                sgstRate,
+                igstRate,
+                cgstAmount,
+                sgstAmount,
+                igstAmount,
+                totalAmount: lineSubtotal + totalGstAmount,
+            };
+        });
+
+        const totalTaxable = itemsMapped.reduce((s, i) => s + i.amount, 0);
+        const hasTax = totalTax > 0;
+        const displayGrandTotal = grandTotal + sundryTotal;
+
+        const sundryList = sundryRows.filter(r => r.type && Number(r.amount) > 0).map(r => {
+            const opt = DEFAULT_SUNDRY_OPTIONS.find(x => x.value === r.type);
+            const isNeg = opt?.sign === -1;
+            return {
+                label: opt?.label || r.type,
+                amount: Number(r.amount),
+                sign: isNeg ? -1 : 1,
+            };
+        });
+
+        return (
+            <div
+                id={cardId}
+                className="font-[Arial,sans-serif] text-black bg-white border-[1.5px] border-black w-full flex flex-col box-border text-[14px] shadow-lg font-medium p-0"
+            >
+                {/* Top bar */}
+                {hasTax && (
+                    <div className="flex justify-between items-center px-4 py-2 border-b-[1.5px] border-black text-[13px] font-semibold">
+                        <div>GSTIN : {company?.gstin || "-"}</div>
+                        <div className="italic">Triplicate Copy</div>
+                    </div>
+                )}
+
+                {/* Header */}
+                <div className="text-center border-b-[1.5px] border-black px-4 py-4">
+                    <div className="text-xl uppercase font-extrabold tracking-[3px]">Purchase Invoice</div>
+                </div>
+
+                {/* Invoice meta block */}
+                <div className="flex border-b-[1.5px] border-black">
+                    <div className="flex-1 border-r-[1.5px] border-black px-4 py-3 space-y-1.5">
+                        <div className="flex text-[13px]"><span className="w-[110px] font-bold">GRN No.</span><span>: {form.grnNumber}</span></div>
+                        <div className="flex text-[13px]"><span className="w-[110px] font-bold">Dated</span><span>: {form.grnDate ? formatDate(form.grnDate) : "-"}</span></div>
+                        <div className="flex text-[13px]"><span className="w-[110px] font-bold">Due Date</span><span>: {form.billDueDate ? formatDate(form.billDueDate) : "-"}</span></div>
+                    </div>
+                    <div className="flex-1 px-4 py-3 space-y-1.5">
+                        <div className="flex text-[13px]"><span className="w-[110px] font-bold">Invoice No.</span><span>: {form.invoiceNo || "—"}</span></div>
+                        {selectedPO?.poNumber && (
+                            <div className="flex text-[13px]"><span className="w-[110px] font-bold">Ref. PO No.</span><span>: {selectedPO.poNumber}</span></div>
+                        )}
+                    </div>
+                </div>
+
+                {/* Billed From / Shipped To */}
+                <div className="flex border-b-[1.5px] border-black">
+                    <div className="flex-1 border-r-[1.5px] border-black px-4 py-3">
+                        <div className="font-bold mb-1.5 text-[14px]">Billed from (Supplier) :</div>
+                        <div className="font-semibold text-[14px]">
+                            {selectedSupplier?.displayName || selectedSupplier?.legalName || (selectedSupplier as any)?.supplierName || "N/A"}
+                        </div>
+                        <div className="font-semibold text-[13px] mt-0.5">
+                            {form.billingAddressLine1}<br />
+                            {form.billingCity}, {form.billingState} - {form.billingPincode}
+                        </div>
+                        {selectedSupplier?.gstin && (
+                            <div className="mt-1.5 text-[13px]">GSTIN / UIN : {selectedSupplier.gstin}</div>
+                        )}
+                        {((selectedSupplier as any)?.phone || selectedSupplier?.mobile) && (
+                            <div className="mt-1 font-semibold text-[13px]">Phone: {(selectedSupplier as any)?.phone || (Array.isArray(selectedSupplier?.mobile) ? selectedSupplier?.mobile[0]?.number : selectedSupplier?.mobile)}</div>
+                        )}
+                    </div>
+                    <div className="flex-1 px-4 py-3">
+                        <div className="font-bold mb-1.5 text-[14px]">Shipped to (Store) :</div>
+                        <div className="font-semibold text-[14px]">
+                            {selectedStore?.storeName || "N/A"}
+                        </div>
+                        <div className="font-semibold text-[13px] mt-0.5">
+                            {form.shippingAddressLine1 || form.billingAddressLine1}<br />
+                            {form.shippingCity || form.billingCity}, {form.shippingState || form.billingState} - {form.shippingPincode || form.billingPincode}
+                        </div>
+                    </div>
+                </div>
+
+                {/* Items Table */}
+                <table className="w-full border-collapse text-[13.5px]">
+                    <thead>
+                        <tr>
+                            <th className="border border-black px-2 py-1 font-bold bg-[#f7f7f7] text-left" style={{ width: "35px" }}>S.N.</th>
+                            <th className="border border-black px-2 py-1 font-bold bg-[#f7f7f7] text-left">Description of Goods</th>
+                            <th className="border border-black px-2 py-1 font-bold bg-[#f7f7f7] text-right" style={{ width: "55px" }}>Qty.</th>
+                            <th className="border border-black px-2 py-1 font-bold bg-[#f7f7f7] text-left" style={{ width: "45px" }}>Unit</th>
+                            <th className="border border-black px-2 py-1 font-bold bg-[#f7f7f7] text-right" style={{ width: "60px" }}>Price</th>
+                            {hasTax && (isInterState ? (
+                                <>
+                                    <th className="border border-black px-2 py-1 font-bold bg-[#f7f7f7] text-left" style={{ width: "50px" }}>IGST Rate</th>
+                                    <th className="border border-black px-2 py-1 font-bold bg-[#f7f7f7] text-right" style={{ width: "65px" }}>IGST Amt</th>
+                                </>
+                            ) : (
+                                <>
+                                    <th className="border border-black px-2 py-1 font-bold bg-[#f7f7f7] text-left" style={{ width: "50px" }}>CGST Rate</th>
+                                    <th className="border border-black px-2 py-1 font-bold bg-[#f7f7f7] text-right" style={{ width: "65px" }}>CGST Amt</th>
+                                    <th className="border border-black px-2 py-1 font-bold bg-[#f7f7f7] text-left" style={{ width: "50px" }}>SGST Rate</th>
+                                    <th className="border border-black px-2 py-1 font-bold bg-[#f7f7f7] text-right" style={{ width: "65px" }}>SGST Amt</th>
+                                </>
+                            ))}
+                            <th className="border border-black px-2 py-1 font-bold bg-[#f7f7f7] text-right" style={{ width: "70px" }}>Amount(Rs.)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {itemsMapped.map((item, idx) => (
+                            <tr key={idx}>
+                                <td className="border border-black px-2 py-1 align-middle text-center">{idx + 1}.</td>
+                                <td className="border border-black px-2 py-1 align-middle text-left">{item.description}</td>
+                                <td className="border border-black px-2 py-1 align-middle text-right">{item.qty}</td>
+                                <td className="border border-black px-2 py-1 align-middle text-center">{item.unit}</td>
+                                <td className="border border-black px-2 py-1 align-middle text-right">{item.rate.toFixed(2)}</td>
+                                {hasTax && (isInterState ? (
+                                    <>
+                                        <td className="border border-black px-2 py-1 align-middle text-center">{item.igstRate}%</td>
+                                        <td className="border border-black px-2 py-1 align-middle text-right">{item.igstAmount.toFixed(2)}</td>
+                                    </>
+                                ) : (
+                                    <>
+                                        <td className="border border-black px-2 py-1 align-middle text-center">{item.cgstRate}%</td>
+                                        <td className="border border-black px-2 py-1 align-middle text-right">{item.cgstAmount.toFixed(2)}</td>
+                                        <td className="border border-black px-2 py-1 align-middle text-center">{item.sgstRate}%</td>
+                                        <td className="border border-black px-2 py-1 align-middle text-right">{item.sgstAmount.toFixed(2)}</td>
+                                    </>
+                                ))}
+                                <td className="border border-black px-2 py-1 align-middle text-right">{item.amount.toFixed(2)}</td>
+                            </tr>
+                        ))}
+                    </tbody>
+                    <tfoot>
+                        <tr>
+                            <td colSpan={!hasTax ? 5 : isInterState ? 7 : 9} className="border border-black px-2 py-1 text-right font-bold">
+                                Total
+                            </td>
+                            <td className="border border-black px-2 py-1 text-right font-bold font-mono">
+                                ₹{totalTaxable.toFixed(2)}
+                            </td>
+                        </tr>
+                        {hasTax && (
+                            <tr>
+                                <td colSpan={isInterState ? 7 : 9} className="border border-black px-2 py-1 text-right text-[13px]">
+                                    TAX
+                                </td>
+                                <td className="border border-black px-2 py-1 text-right text-[13px]">
+                                    + {(totalCgst + totalSgst + totalIgst).toFixed(2)}
+                                </td>
+                            </tr>
+                        )}
+                        {sundryList.map((cr, idx) => (
+                            <tr key={idx}>
+                                <td colSpan={!hasTax ? 5 : isInterState ? 7 : 9} className="border border-black px-2 py-1 text-right text-[13px]">
+                                    {cr.label}
+                                </td>
+                                <td className="border border-black px-2 py-1 text-right text-[13px]">
+                                    {cr.sign === 1 ? "+" : "-"} {cr.amount.toFixed(2)}
+                                </td>
+                            </tr>
+                        ))}
+                        <tr>
+                            <td colSpan={!hasTax ? 5 : isInterState ? 7 : 9} className="border border-black px-2 py-1 text-right font-bold">
+                                Grand Total
+                            </td>
+                            <td className="border border-black px-2 py-1 text-right font-bold font-mono">
+                                ₹{displayGrandTotal.toFixed(2)}
+                            </td>
+                        </tr>
+                    </tfoot>
+                </table>
+
+                {/* Tax Summary — only shown when tax exists */}
+                {hasTax && gstRateBreakdown.length > 0 && (
+                    <table className="w-full border-collapse text-[13.5px] mt-1">
+                        <thead>
+                            <tr>
+                                <th className="border border-black px-2 py-1 font-bold bg-[#f7f7f7] text-left" style={{ width: "60px" }}>Tax Rate</th>
+                                <th className="border border-black px-2 py-1 font-bold bg-[#f7f7f7] text-right">Taxable Amt.</th>
+                                {isInterState ? (
+                                    <th className="border border-black px-2 py-1 font-bold bg-[#f7f7f7] text-right">IGST Amt.</th>
+                                ) : (
+                                    <>
+                                        <th className="border border-black px-2 py-1 font-bold bg-[#f7f7f7] text-right">CGST Amt.</th>
+                                        <th className="border border-black px-2 py-1 font-bold bg-[#f7f7f7] text-right">SGST Amt.</th>
+                                    </>
+                                )}
+                                <th className="border border-black px-2 py-1 font-bold bg-[#f7f7f7] text-right">Total Tax</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {gstRateBreakdown.map((row, i) => (
+                                <tr key={i}>
+                                    <td className="border border-black px-2 py-1 align-middle text-center">{row.gstRate}%</td>
+                                    <td className="border border-black px-2 py-1 align-middle text-right">{(itemsMapped.filter(it => (isInterState ? it.igstRate : it.cgstRate * 2) === row.gstRate).reduce((s, it) => s + it.amount, 0)).toFixed(2)}</td>
+                                    {isInterState ? (
+                                        <td className="border border-black px-2 py-1 align-middle text-right">{row.igstAmount.toFixed(2)}</td>
+                                    ) : (
+                                        <>
+                                            <td className="border border-black px-2 py-1 align-middle text-right">{row.cgstAmount.toFixed(2)}</td>
+                                            <td className="border border-black px-2 py-1 align-middle text-right">{row.sgstAmount.toFixed(2)}</td>
+                                        </>
+                                    )}
+                                    <td className="border border-black px-2 py-1 align-middle text-right">{(row.cgstAmount + row.sgstAmount + row.igstAmount).toFixed(2)}</td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                )}
+
+                {/* Amount in words */}
+                <div className="px-4 py-2 border-t-[1.5px] border-black text-[13px] font-semibold">
+                    Amount in Words: <span className="font-bold">{numberToWords(displayGrandTotal)}</span>
+                </div>
+
+                {/* Remarks & Signatory */}
+                <div className="flex border-t-[1.5px] border-black min-h-[90px]">
+                    <div className="flex-1 p-3 border-r-[1.5px] border-black text-[12px]">
+                        <div className="font-bold mb-1">Remarks:</div>
+                        <div className="text-slate-700">{form.remarks || "—"}</div>
+                    </div>
+                    <div className="w-[260px] p-3 flex flex-col justify-between text-right">
+                        <div className="text-[12px] font-semibold text-slate-700">
+                            for {company?.legalName || company?.companyName || "Company"}
+                        </div>
+                        <div className="font-bold text-[13px] text-slate-900 border-t border-black pt-1">
+                            Authorised Signatory
+                        </div>
+                    </div>
+                </div>
+            </div>
+        );
+    };
+
     if (loadingPOs) {
         return <CommonLoader text="Loading..." fullScreen={false} />;
     }
@@ -1542,6 +1887,13 @@ const InvoiceDetailPage: React.FC = () => {
 
                     {/* Footer */}
                     <div className="flex justify-end gap-3 px-5 py-3 border-t border-line">
+                        <CustomButton
+                            text="Print"
+                            icon={FaPrint}
+                            variant="secondary"
+                            type="button"
+                            onClick={handleOpenPrintPreview}
+                        />
                         {!isEditMode && (
                             <CustomButton text="Clear Form" type="button" variant="secondary" icon={FaUndo} onClick={handleF8} />
                         )}
@@ -1549,6 +1901,97 @@ const InvoiceDetailPage: React.FC = () => {
                         <CustomButton text={saving ? "Saving..." : (isEditMode ? "Update Invoice" : "Confirm Invoice")} icon={FaSave} type="submit" disabled={saving} variant="primary" />
                     </div>
                 </form>
+            </div>
+
+            {/* Purchase Invoice Print Preview Modal */}
+            {showPrintModal && (
+                <>
+                    <style>{`
+                        @media print {
+                            @page { size: A4 portrait; margin: 8mm; }
+                            html, body {
+                                background: #fff !important;
+                                height: auto !important;
+                                overflow: visible !important;
+                                margin: 0 !important;
+                                padding: 0 !important;
+                            }
+                            body * { visibility: hidden !important; }
+                            #print-only-grn-section-create,
+                            #print-only-grn-section-create * {
+                                visibility: visible !important;
+                                -webkit-print-color-adjust: exact;
+                                print-color-adjust: exact;
+                                color: #000 !important;
+                                border-color: #000 !important;
+                            }
+                            #print-only-grn-section-create {
+                                position: absolute !important;
+                                left: 0 !important;
+                                top: 0 !important;
+                                width: 100% !important;
+                                margin: 0 !important;
+                                padding: 0 !important;
+                                box-shadow: none !important;
+                                display: block !important;
+                                background: #fff !important;
+                                page-break-inside: avoid !important;
+                                break-inside: avoid !important;
+                            }
+                            .no-print { display: none !important; }
+                        }
+                    `}</style>
+                    <div className="fixed inset-0 z-50 overflow-y-auto no-print" data-escape-guarded={true}>
+                        <div
+                            className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm transition-opacity"
+                            onClick={() => setShowPrintModal(false)}
+                        />
+                        <div className="flex min-h-full items-end justify-center p-4 text-center sm:items-center sm:p-0">
+                            <div className="relative transform overflow-hidden rounded-2xl bg-card text-left shadow-xl transition-all sm:my-8 sm:w-full sm:max-w-4xl">
+                                {/* Header */}
+                                <div className="px-6 py-4 border-b border-line-soft flex items-center justify-between">
+                                    <h3 className="text-lg font-bold text-ink">
+                                        Purchase Invoice Preview {form.grnNumber ? `#${form.grnNumber}` : ""}
+                                    </h3>
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowPrintModal(false)}
+                                        className="rounded-lg p-1 text-ink-subtle hover:bg-card-2 hover:text-ink-muted transition-colors"
+                                    >
+                                        <FaTimes size={18} />
+                                    </button>
+                                </div>
+
+                                {/* Body */}
+                                <div className="p-6 bg-card-2 min-h-[400px] max-h-[calc(100vh-200px)] overflow-y-auto">
+                                    {renderPurchaseInvoiceCard("printable-grn-preview-card")}
+                                </div>
+
+                                {/* Footer */}
+                                <div className="px-6 py-4 border-t border-line-soft bg-card-2 flex items-center justify-end gap-2">
+                                    <CustomButton
+                                        text="Print"
+                                        icon={FaPrint}
+                                        onClick={() => window.print()}
+                                        variant="primary"
+                                    />
+                                    <CustomButton
+                                        text={generatingPdf ? "Downloading..." : "Download PDF"}
+                                        icon={FaDownload}
+                                        onClick={handleDownloadPdf}
+                                        variant="secondary"
+                                        disabled={generatingPdf}
+                                    />
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </>
+            )}
+
+            {/* Print-Only GRN Section */}
+            <div id="print-only-grn-section-create" className="hidden print:block">
+                {renderPurchaseInvoiceCard("printable-grn-print-card")}
             </div>
         </div>
     );

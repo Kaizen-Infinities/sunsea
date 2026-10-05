@@ -19,11 +19,15 @@ export const purchaseOrderSchema = z.object({
 });
 
 export const validatePurchaseOrder = (data: PurchaseOrderFormData): Record<string, string> => {
+  const validItems = (data.items || []).filter(
+    (item) => item.productId || Number(item.quantity) > 0 || Number(item.unitPrice) > 0
+  );
+
   const result = purchaseOrderSchema.safeParse({
     poDate: data.poDate,
     supplierId: data.supplierId,
     storeId: data.storeId,
-    items: data.items.map((item) => ({
+    items: validItems.map((item) => ({
       productId: item.productId,
       uom: item.uom,
       quantity: Number(item.quantity),

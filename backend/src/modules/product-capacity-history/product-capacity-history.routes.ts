@@ -2,7 +2,7 @@ import { Router } from "express";
 import { productCapacityHistoryController } from "./product-capacity-history.controller";
 import { authMiddleware } from "../../middleware/auth.middleware";
 import { validateMiddleware } from "../../middleware/validate.middleware";
-import { productIdSchema, machineIdSchema } from "./product-capacity-history.validation";
+import { productIdSchema, machineIdSchema, idSchema, updateCapacityHistorySchema } from "./product-capacity-history.validation";
 
 const router = Router();
 
@@ -25,6 +25,20 @@ router.post(
   "/manual",
   authMiddleware,
   productCapacityHistoryController.manualChange
+);
+
+router.put(
+  "/:id",
+  authMiddleware,
+  validateMiddleware(updateCapacityHistorySchema),
+  productCapacityHistoryController.update
+);
+
+router.delete(
+  "/:id",
+  authMiddleware,
+  validateMiddleware(idSchema),
+  productCapacityHistoryController.delete
 );
 
 export default router;

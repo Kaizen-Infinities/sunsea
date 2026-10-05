@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
+import { formatDate } from "../../../../utils/dateUtils";
 import { useFormShortcuts } from "../../../../hooks/useFormShortcuts";
-import { FaSave, FaPaperPlane, FaCheck } from "react-icons/fa";
+import { FaSave, FaPaperPlane, FaCheck, FaPrint, FaDownload, FaTimes } from "react-icons/fa";
 import TextArea from "../../../../components/form/TextArea/TextArea";
 import BusyItemsTable from "../../../../components/form/OrderItemsTable/BusyItemsTable";
 import type { BusyColumn } from "../../../../components/form/OrderItemsTable/BusyItemsTable";
@@ -32,8 +33,24 @@ import { useAppDispatch, useAppSelector } from "../../../../hooks/reduxHooks";
 import { fetchStores } from "../../../../features/stores/storeSlice";
 import { useSocketSync } from "../../../../hooks/useSocketSync";
 import { useFormKeyboardNav } from "../../../../hooks/useFormKeyboardNav";
-import { useDirtyNavGuard } from "../../../../hooks/useDirtyNavGuard";
+import { useDirtyNavGuard, discardAndLeave } from "../../../../hooks/useDirtyNavGuard";
 
+
+const emptyPOItem: PurchaseOrderItem = {
+  productId: "",
+  uom: "",
+  quantity: 1,
+  unitPrice: 0,
+  tax: 0,
+  taxableAmount: 0,
+  cgstRate: 0,
+  cgstAmount: 0,
+  sgstRate: 0,
+  sgstAmount: 0,
+  igstRate: 0,
+  igstAmount: 0,
+  lineTotal: 0,
+};
 
 const initialFormData: PurchaseOrderFormData = {
   poNumber: "",
@@ -58,7 +75,7 @@ const initialFormData: PurchaseOrderFormData = {
 
   remarks: "",
 
-  items: [],
+  items: [{ ...emptyPOItem }],
 
   subtotal: 0,
   discountType: "PERCENT",
@@ -97,23 +114,25 @@ const mapPOToFormData = (po: any): PurchaseOrderFormData => {
     shippingPincode: po.shippingPincode ?? "",
     remarks: po.remarks ?? "",
 
-    items: po.items?.map((i: any) => ({
-      id: i.id,
-      productId: i.productId ? String(i.productId) : "",
-      product: i.product,
-      uom: i.uom ?? "",
-      quantity: Number(i.quantity ?? 0),
-      unitPrice: Number(i.unitPrice ?? 0),
-      tax: Number(i.tax ?? 0),
-      taxableAmount: Number(i.taxableAmount ?? 0),
-      cgstRate: Number(i.cgstRate ?? 0),
-      cgstAmount: Number(i.cgstAmount ?? 0),
-      sgstRate: Number(i.sgstRate ?? 0),
-      sgstAmount: Number(i.sgstAmount ?? 0),
-      igstRate: Number(i.igstRate ?? 0),
-      igstAmount: Number(i.igstAmount ?? 0),
-      lineTotal: Number(i.lineTotal ?? 0),
-    })) ?? [],
+    items: (po.items && po.items.length > 0)
+      ? po.items.map((i: any) => ({
+          id: i.id,
+          productId: i.productId ? String(i.productId) : "",
+          product: i.product,
+          uom: i.uom ?? "",
+          quantity: Number(i.quantity ?? 0),
+          unitPrice: Number(i.unitPrice ?? 0),
+          tax: Number(i.tax ?? 0),
+          taxableAmount: Number(i.taxableAmount ?? 0),
+          cgstRate: Number(i.cgstRate ?? 0),
+          cgstAmount: Number(i.cgstAmount ?? 0),
+          sgstRate: Number(i.sgstRate ?? 0),
+          sgstAmount: Number(i.sgstAmount ?? 0),
+          igstRate: Number(i.igstRate ?? 0),
+          igstAmount: Number(i.igstAmount ?? 0),
+          lineTotal: Number(i.lineTotal ?? 0),
+        }))
+      : [{ ...emptyPOItem }],
 
     subtotal: Number(po.subtotal ?? 0),
     discountType: po.discountType ?? "PERCENT",
@@ -497,7 +516,7 @@ const PurchaseOrderForm: React.FC = () => {
         billingState: company?.state || "",
         billingPincode: company?.zipcode || "",
         billingCountry: company?.country || "India",
-        items: [],
+        items: [{ ...emptyPOItem }],
         subtotal: 0,
         totalDiscount: 0,
         totalTax: 0,
@@ -827,21 +846,7 @@ const PurchaseOrderForm: React.FC = () => {
     setFormData((prev) => {
       const items = [
         ...prev.items,
-        {
-          productId: "",
-          uom: "",
-          quantity: 1,
-          unitPrice: 0,
-          tax: 0,
-          taxableAmount: 0,
-          cgstRate: 0,
-          cgstAmount: 0,
-          sgstRate: 0,
-          sgstAmount: 0,
-          igstRate: 0,
-          igstAmount: 0,
-          lineTotal: 0,
-        },
+        { ...emptyPOItem },
       ];
       return {
         ...prev,
@@ -855,10 +860,11 @@ const PurchaseOrderForm: React.FC = () => {
     setIsDirty(true);
     setFormData((prev) => {
       const items = prev.items.filter((_, i) => i !== index);
+      const finalItems = items.length > 0 ? items : [{ ...emptyPOItem }];
       return {
         ...prev,
-        items,
-        ...recalculateTotals(items, isInterState)(prev),
+        items: finalItems,
+        ...recalculateTotals(finalItems, isInterState)(prev),
       };
     });
   };
@@ -886,6 +892,7 @@ const PurchaseOrderForm: React.FC = () => {
         billingState: prev.billingState,
         billingPincode: prev.billingPincode,
         billingCountry: prev.billingCountry,
+        items: [{ ...emptyPOItem }],
       }));
     }
     setErrors({});
@@ -902,7 +909,20 @@ const PurchaseOrderForm: React.FC = () => {
       return;
     }
 
-    const validationErrors = validatePurchaseOrder(formData);
+    const validItems = (formData.items || []).filter(
+      (item) => item.productId && Number(item.quantity) > 0
+    );
+
+    if (validItems.length === 0) {
+      setErrors({ items: "At least one valid raw material item is required" });
+      toast.error("Please add at least one valid raw material item.");
+      return;
+    }
+
+    const validationErrors = validatePurchaseOrder({
+      ...formData,
+      items: validItems,
+    });
     if (Object.keys(validationErrors).length > 0) {
       setErrors(validationErrors);
       toast.error("Please fill all required fields correctly.");
@@ -932,7 +952,7 @@ const PurchaseOrderForm: React.FC = () => {
       discountType: formData.discountType,
       discountValue: formData.discountValue,
 
-      items: formData.items.map((item) => ({
+      items: validItems.map((item) => ({
         productId: item.productId,
         uom: item.uom,
         quantity: item.quantity,
@@ -988,6 +1008,228 @@ const PurchaseOrderForm: React.FC = () => {
     }
   };
 
+  const [showPrintModal, setShowPrintModal] = useState(false);
+  const [generatingPdf, setGeneratingPdf] = useState(false);
+
+  const handleOpenPrintPreview = useCallback(() => {
+    const validItems = (formData.items || []).filter(
+      (item) => item.productId && Number(item.quantity) > 0
+    );
+    if (validItems.length === 0) {
+      toast.warning("Please add at least one item with a quantity greater than 0.");
+      return;
+    }
+    setShowPrintModal(true);
+  }, [formData.items]);
+
+  const handleDownloadPdf = async () => {
+    setGeneratingPdf(true);
+    try {
+      const html2canvas = (await import("html2canvas-pro")).default;
+      const { jsPDF } = await import("jspdf");
+
+      const element = document.getElementById("printable-po-preview-card");
+      if (!element) return;
+
+      const canvas = await html2canvas(element, { scale: 3, useCORS: true });
+      const imgData = canvas.toDataURL("image/png");
+
+      const pdf = new jsPDF("p", "mm", "a4");
+      const margin = 10;
+      const pageWidth = pdf.internal.pageSize.getWidth();
+      const pageHeight = pdf.internal.pageSize.getHeight();
+
+      const imgWidth = pageWidth - 2 * margin;
+      const availableHeight = pageHeight - 2 * margin;
+      const imgHeight = (canvas.height * imgWidth) / canvas.width;
+      const renderHeight = imgHeight < availableHeight ? availableHeight : imgHeight;
+
+      let heightLeft = renderHeight;
+      let position = margin;
+
+      pdf.addImage(imgData, "PNG", margin, position, imgWidth, renderHeight);
+      heightLeft -= availableHeight;
+
+      while (heightLeft > 0) {
+        position -= availableHeight;
+        pdf.addPage();
+        pdf.addImage(imgData, "PNG", margin, position, imgWidth, imgHeight);
+        heightLeft -= availableHeight;
+      }
+
+      pdf.save(`${formData.poNumber || "Purchase-Order"}.pdf`);
+    } catch {
+      toast.error("Failed to generate PDF");
+    } finally {
+      setGeneratingPdf(false);
+    }
+  };
+
+  const renderPoDocumentCard = (cardId: string) => {
+    const validItems = (formData.items || []).filter(
+      (item) => item.productId && Number(item.quantity) > 0
+    );
+    const itemsMapped = validItems.map((item, idx) => {
+      const qty = Number(item.quantity ?? 0);
+      const rate = Number(item.unitPrice ?? 0);
+      const rm = (rawMaterials || []).find(
+        (m: any) => String(m.rawMaterialId) === String(item.productId) || String(m.id) === String(item.productId)
+      );
+      const mult = getUomMultiplier(item.uom, rm?.baseUom);
+      const amount = qty * mult * rate;
+      const taxPercent = Number(item.tax ?? 0);
+      const taxAmount = (amount * taxPercent) / 100;
+      const totalAmount = amount + taxAmount;
+      const description = rm?.materialName || item.productId || "N/A";
+      return {
+        idx: idx + 1,
+        description,
+        qty,
+        unit: item.uom || "kg",
+        rate,
+        amount,
+        taxPercent,
+        taxAmount,
+        totalAmount,
+      };
+    });
+
+    const totalQty = itemsMapped.reduce((s, i) => s + i.qty, 0);
+    const totalAmount = itemsMapped.reduce((s, i) => s + i.amount, 0);
+    const grandTotal = itemsMapped.reduce((s, i) => s + i.totalAmount, 0);
+
+    const supplierAddress = (() => {
+      const line1 = selectedSupplier?.billingAddressLine1 || formData.billingAddressLine1 || "";
+      const city = selectedSupplier?.billingCity || formData.billingCity || "";
+      const state = selectedSupplier?.billingState || formData.billingState || "";
+      const pincode = selectedSupplier?.billingPincode || formData.billingPincode || "";
+      const cityStatePin = [city, state].filter(Boolean).join(", ") + (pincode ? ` - ${pincode}` : "");
+      return { line1, cityStatePin };
+    })();
+
+    const emptyRowCount = Math.max(0, 10 - itemsMapped.length);
+
+    return (
+      <div
+        id={cardId}
+        className="font-sans text-black bg-white border border-black w-full min-h-[262mm] flex flex-col box-border shadow-lg p-0"
+      >
+        {/* Header */}
+        <div className="text-center border-b border-black py-[15px] px-[10px] shrink-0">
+          <div className="text-[12px] uppercase font-bold tracking-[2px] mb-[2px]">Purchase Order</div>
+          <h1 className="text-[24px] font-extrabold m-0 tracking-[3px]">PURCHASE ORDER</h1>
+        </div>
+
+        {/* Content area */}
+        <div className="flex-1 flex flex-col justify-between">
+          <div>
+            {/* Supplier Details + Order Details */}
+            <div className="flex border-b border-black">
+              {/* Supplier Details */}
+              <div className="flex-[1.2] border-r border-black p-3 text-[14px] leading-[1.5]">
+                <div className="font-bold mb-1">Supplier Details :</div>
+                <div className="font-semibold text-slate-800">
+                  {(selectedSupplier as any)?.supplierName || selectedSupplier?.displayName || selectedSupplier?.legalName || "N/A"}
+                </div>
+                <div className="text-slate-600 mt-1">
+                  {supplierAddress.line1 && <div>{supplierAddress.line1}</div>}
+                  {supplierAddress.cityStatePin && <div>{supplierAddress.cityStatePin}</div>}
+                  {!supplierAddress.line1 && !supplierAddress.cityStatePin && (
+                    <div className="text-slate-400 italic">Address not specified</div>
+                  )}
+                </div>
+                {selectedSupplier?.gstin && (
+                  <div className="mt-1 text-[13px]">GSTIN : {selectedSupplier.gstin}</div>
+                )}
+              </div>
+              {/* Order Details */}
+              <div className="flex-[0.8] p-3 text-[14px] leading-[1.6]">
+                <div className="flex mb-1.5">
+                  <span className="w-[90px] font-bold">Order No.</span>
+                  <span className="flex-1">: {formData.poNumber || "PO-DRAFT"}</span>
+                </div>
+                <div className="flex mb-1.5">
+                  <span className="w-[90px] font-bold">Dated</span>
+                  <span className="flex-1">: {formData.poDate ? formatDate(formData.poDate) : "-"}</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Intro text */}
+            <div className="px-3 py-2.5 text-[14px] border-b border-black text-slate-700">
+              We are pleased to place the order for the following items :
+            </div>
+
+            {/* Items Table */}
+            <table className="w-full border-collapse text-[14px]">
+              <thead>
+                <tr style={{ height: "32px" }}>
+                  <th className="text-center border border-black px-2.5 py-0 align-middle font-bold bg-[#f7f7f7]" style={{ width: "45px" }}>S.N.</th>
+                  <th className="text-left border border-black px-2.5 py-0 align-middle font-bold bg-[#f7f7f7]">Description of Goods</th>
+                  <th className="text-right border border-black px-2.5 py-0 align-middle font-bold bg-[#f7f7f7]" style={{ width: "70px" }}>Qty.</th>
+                  <th className="text-center border border-black px-2.5 py-0 align-middle font-bold bg-[#f7f7f7]" style={{ width: "70px" }}>Unit</th>
+                  <th className="text-right border border-black px-2.5 py-0 align-middle font-bold bg-[#f7f7f7]" style={{ width: "90px" }}>Rate (₹)</th>
+                  <th className="text-right border border-black px-2.5 py-0 align-middle font-bold bg-[#f7f7f7]" style={{ width: "100px" }}>Amount (₹)</th>
+                </tr>
+              </thead>
+              <tbody>
+                {itemsMapped.map((item) => (
+                  <tr key={item.idx} style={{ height: "28px" }}>
+                    <td className="text-center border border-black px-2.5 py-0 align-middle">{item.idx}.</td>
+                    <td className="border border-black px-2.5 py-0 align-middle font-medium text-slate-800">{item.description}</td>
+                    <td className="text-right border border-black px-2.5 py-0 align-middle font-bold">{item.qty}</td>
+                    <td className="text-center border border-black px-2.5 py-0 align-middle text-slate-600">{item.unit}</td>
+                    <td className="text-right border border-black px-2.5 py-0 align-middle">{item.rate.toFixed(2)}</td>
+                    <td className="text-right border border-black px-2.5 py-0 align-middle font-semibold">{item.amount.toFixed(2)}</td>
+                  </tr>
+                ))}
+                {Array.from({ length: emptyRowCount }).map((_, idx) => (
+                  <tr key={`empty-${idx}`} style={{ height: "28px" }}>
+                    <td className="border border-black px-2.5 py-0 align-middle"></td>
+                    <td className="border border-black px-2.5 py-0 align-middle"></td>
+                    <td className="border border-black px-2.5 py-0 align-middle"></td>
+                    <td className="border border-black px-2.5 py-0 align-middle"></td>
+                    <td className="border border-black px-2.5 py-0 align-middle"></td>
+                    <td className="border border-black px-2.5 py-0 align-middle"></td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr className="font-bold bg-[#f7f7f7] border-t border-black" style={{ height: "32px" }}>
+                  <td colSpan={2} className="text-right border border-black px-4 py-0 align-middle font-bold text-[14px]">
+                    Grand Total
+                  </td>
+                  <td className="text-right border border-black px-2.5 py-0 align-middle font-bold text-[14px]">
+                    {totalQty}
+                  </td>
+                  <td className="text-center border border-black px-2.5 py-0 align-middle text-[14px]">
+                    {itemsMapped[0]?.unit || "kg"}
+                  </td>
+                  <td className="border border-black px-2.5 py-0 align-middle"></td>
+                  <td className="text-right border border-black px-2.5 py-0 align-middle font-bold text-[14px]">
+                    ₹{grandTotal.toFixed(2)}
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+
+          {/* Authorised Signatory Block */}
+          <div className="mt-4 mb-3 flex justify-end px-4">
+            <div className="text-right pt-2 min-w-[200px]">
+              <div className="text-[14px] font-semibold text-slate-700 mb-6">
+                for {company?.legalName || company?.companyName || "Company"}
+              </div>
+              <div className="font-bold text-[14px] text-slate-900 border-t border-black pt-1">
+                Authorised Signatory
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
   const supplierOptions = (suppliers || []).map((s) => ({
     value: s?.id ? String(s.id) : "",
     label: s?.displayName || s?.legalName || "",
@@ -1032,23 +1274,26 @@ const PurchaseOrderForm: React.FC = () => {
           disabled: selectedInOther.has(o.value),
         }));
         return (
-          <AutocompleteInput
-            inline
-            name={`items[${index}].productId`}
-            value={item.productId ? String(item.productId) : ""}
-            options={opts}
-            placeholder="Type to search..."
-            error={errors[`items.${index}.productId`]}
-            onChange={(val) => {
-              handleItemProductChange(index, val);
-              setTimeout(() => {
-                const qtyCell = document.querySelector(`[data-r="${index}"][data-c="1"]`) as HTMLElement | null;
-                const qtyInput = qtyCell?.querySelector("input") as HTMLInputElement | null;
-                if (qtyInput) { qtyInput.focus(); qtyInput.select(); }
-              }, 50);
-            }}
-            disabled={isLocked}
-          />
+          <div style={{ display: "contents" }} data-enter-opens-autocomplete="true">
+            <AutocompleteInput
+              inline
+              openOnFocus
+              name={`items[${index}].productId`}
+              value={item.productId ? String(item.productId) : ""}
+              options={opts}
+              placeholder="Type to search..."
+              error={errors[`items.${index}.productId`]}
+              onChange={(val) => {
+                handleItemProductChange(index, val);
+                setTimeout(() => {
+                  const qtyCell = document.querySelector(`[data-r="${index}"][data-c="1"]`) as HTMLElement | null;
+                  const qtyInput = qtyCell?.querySelector("input") as HTMLInputElement | null;
+                  if (qtyInput) { qtyInput.focus(); qtyInput.select(); }
+                }, 50);
+              }}
+              disabled={isLocked}
+            />
+          </div>
         );
       },
     },
@@ -1220,16 +1465,34 @@ const PurchaseOrderForm: React.FC = () => {
                 <span className="text-sm font-semibold text-ink">Order Items</span>
               </div>
 
+              {typeof errors.items === "string" && (
+                <p className="text-xs text-rose-500 mb-2 font-medium">{errors.items}</p>
+              )}
+
               <BusyItemsTable
                 columns={orderItemColumns}
                 rows={formData.items}
                 onAdd={addItem}
                 onRemove={(i) => removeItem(i)}
+                emptyRow={emptyPOItem}
                 editable={!isLocked}
+                isRowDeletable={(_row, _index) => formData.items.length > 1}
                 visibleRows={10}
                 showTotals={[
                   { colKey: "total", value: `₹${formData.netAmount.toFixed(2)}` },
                 ]}
+                getFieldBeforeTable={() => {
+                  const store = document.querySelector('select[name="storeId"], input[name="storeId"]') as HTMLElement | null;
+                  if (store && !store.hasAttribute("disabled") && !(store as any).disabled) return store;
+                  const supplier = document.querySelector('select[name="supplierId"], input[name="supplierId"]') as HTMLElement | null;
+                  if (supplier && !supplier.hasAttribute("disabled") && !(supplier as any).disabled) return supplier;
+                  return document.querySelector('input[name="poDate"]') as HTMLElement | null;
+                }}
+                getFieldAfterTable={() => {
+                  const remarks = document.querySelector('textarea[name="remarks"]') as HTMLElement | null;
+                  if (remarks && !remarks.hasAttribute("disabled") && !(remarks as any).disabled) return remarks;
+                  return document.querySelector('button[type="submit"]') as HTMLElement | null;
+                }}
               />
             </div>
 
@@ -1254,7 +1517,7 @@ const PurchaseOrderForm: React.FC = () => {
 
           {/* Footer Buttons */}
           <div className="flex justify-between items-center px-5 py-4 border-t border-line-soft">
-            <div>
+            <div className="flex items-center gap-2">
               {id && (
                 <CustomButton
                   variant="secondary"
@@ -1264,15 +1527,115 @@ const PurchaseOrderForm: React.FC = () => {
                 />
               )}
             </div>
-            {!isLocked && (
-              <div className="flex justify-end gap-3">
-                <CustomButton text="Clear" variant="danger" onClick={handleClear} disabled={isSubmitting || isSubmittingForApproval} />
-                <CustomButton variant="secondary" text={isSubmitting ? "Saving..." : "Save as Draft"} icon={isSubmitting ? undefined : FaSave} onClick={(e: any) => handleSubmit(e, "DRAFT")} type="button" disabled={isSubmitting || isSubmittingForApproval} />
-                <CustomButton text={isSubmittingForApproval ? "Approving..." : "Approved"} icon={isSubmittingForApproval ? undefined : FaPaperPlane} onClick={(e: any) => handleSubmit(e, "APPROVED")} type="button" disabled={isSubmitting || isSubmittingForApproval} />
-              </div>
-            )}
+            <div className="flex justify-end gap-3">
+              <CustomButton
+                text="Print"
+                icon={FaPrint}
+                variant="secondary"
+                type="button"
+                onClick={handleOpenPrintPreview}
+              />
+              {!isLocked && (
+                <>
+                  <CustomButton text="Clear" variant="danger" onClick={handleClear} disabled={isSubmitting || isSubmittingForApproval} />
+                  <CustomButton variant="secondary" text={isSubmitting ? "Saving..." : "Save as Draft"} icon={isSubmitting ? undefined : FaSave} onClick={(e: any) => handleSubmit(e, "DRAFT")} type="button" disabled={isSubmitting || isSubmittingForApproval} />
+                  <CustomButton text={isSubmittingForApproval ? "Approving..." : "Approved"} icon={isSubmittingForApproval ? undefined : FaPaperPlane} onClick={(e: any) => handleSubmit(e, "APPROVED")} type="button" disabled={isSubmitting || isSubmittingForApproval} />
+                </>
+              )}
+            </div>
           </div>
         </form>
+      </div>
+
+      {/* Purchase Order Print Preview Modal */}
+      {showPrintModal && (
+        <>
+          <style>{`
+            @media print {
+              @page { size: A4 portrait; margin: 8mm; }
+              html, body {
+                background: #fff !important;
+                height: auto !important;
+                overflow: visible !important;
+                margin: 0 !important;
+                padding: 0 !important;
+              }
+              body * { visibility: hidden !important; }
+              #print-only-po-section-create,
+              #print-only-po-section-create * {
+                visibility: visible !important;
+                -webkit-print-color-adjust: exact;
+                print-color-adjust: exact;
+                color: #000 !important;
+                border-color: #000 !important;
+              }
+              #print-only-po-section-create {
+                position: absolute !important;
+                left: 0 !important;
+                top: 0 !important;
+                width: 100% !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                box-shadow: none !important;
+                display: block !important;
+                background: #fff !important;
+                page-break-inside: avoid !important;
+                break-inside: avoid !important;
+              }
+              .no-print { display: none !important; }
+            }
+          `}</style>
+          <div className="fixed inset-0 z-50 overflow-y-auto no-print" data-escape-guarded={true}>
+            <div
+              className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm transition-opacity"
+              onClick={() => setShowPrintModal(false)}
+            />
+            <div className="flex min-h-full items-end justify-center p-4 text-center sm:items-center sm:p-0">
+              <div className="relative transform overflow-hidden rounded-2xl bg-card text-left shadow-xl transition-all sm:my-8 sm:w-full sm:max-w-4xl">
+                {/* Header */}
+                <div className="px-6 py-4 border-b border-line-soft flex items-center justify-between">
+                  <h3 className="text-lg font-bold text-ink">
+                    Purchase Order Preview {formData.poNumber ? `#${formData.poNumber}` : ""}
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setShowPrintModal(false)}
+                    className="rounded-lg p-1 text-ink-subtle hover:bg-card-2 hover:text-ink-muted transition-colors"
+                  >
+                    <FaTimes size={18} />
+                  </button>
+                </div>
+
+                {/* Body */}
+                <div className="p-6 bg-card-2 min-h-[400px] max-h-[calc(100vh-200px)] overflow-y-auto">
+                  {renderPoDocumentCard("printable-po-preview-card")}
+                </div>
+
+                {/* Footer */}
+                <div className="px-6 py-4 border-t border-line-soft bg-card-2 flex items-center justify-end gap-2">
+                  <CustomButton
+                    text="Print"
+                    icon={FaPrint}
+                    onClick={() => window.print()}
+                    variant="primary"
+                  />
+                  <CustomButton
+                    text={generatingPdf ? "Downloading..." : "Download PDF"}
+                    icon={FaDownload}
+                    onClick={handleDownloadPdf}
+                    variant="secondary"
+                    disabled={generatingPdf}
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* Print-Only PO Section */}
+      <div id="print-only-po-section-create" className="hidden print:block">
+        {renderPoDocumentCard("printable-po-print-card")}
       </div>
 
       <CommonConfirmModal
@@ -1286,7 +1649,7 @@ const PurchaseOrderForm: React.FC = () => {
         onCancel={() => {
           setSaveConfirmOpen(false);
           if (proceedRef.current) { const p = proceedRef.current; proceedRef.current = null; resetRef.current = null; p(); return; }
-          navigate(-1);
+          discardAndLeave(() => navigate(-1));
         }}
         title="Discard Changes?"
         message="Are you sure you want to leave? Any unsaved purchase order details will be lost."

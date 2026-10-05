@@ -199,6 +199,83 @@ export class ProductCapacityHistoryService {
       orderBy: { createdAt: "desc" },
     });
   }
+
+  async update(id: number | bigint, data: {
+    productionDate?: string | Date;
+    shiftId?: string;
+    machineId?: string;
+    operators?: string | null;
+    newCapacity?: number;
+    updatedBy?: string | null;
+  }) {
+    const existing = await prisma.productCapacityHistory.findUnique({
+      where: { id: BigInt(id) },
+    });
+    if (!existing) throw new ApiError(404, "Capacity history record not found");
+
+    const newCap = data.newCapacity !== undefined ? Number(data.newCapacity) : Number(existing.newCapacity);
+    const prodDate = data.productionDate ? new Date(data.productionDate) : existing.productionDate;
+    const machineId = data.machineId !== undefined ? (data.machineId || "INITIAL").slice(0, 20) : existing.machineId;
+    const shiftId = data.shiftId !== undefined ? (data.shiftId || "INITIAL").slice(0, 20) : existing.shiftId;
+    const operators = data.operators !== undefined ? (data.operators || null) : existing.operators;
+
+    return prisma.$transaction(async (tx) => {
+      const updated = await tx.productCapacityHistory.update({
+        where: { id: BigInt(id) },
+        data: {
+          productionDate: prodDate,
+          shiftId,
+          machineId,
+          operators,
+          newCapacity: newCap,
+          targetQty: newCap,
+          actualQty: newCap,
+          achievementPct: 100,
+          updatedBy: data.updatedBy !== undefined ? data.updatedBy : existing.updatedBy,
+        },
+      });
+
+      // Recalculate product latest capacity
+      const latest = await tx.productCapacityHistory.findFirst({
+        where: { productId: existing.productId },
+        orderBy: { createdAt: "desc" },
+      });
+      if (latest) {
+        await tx.product.update({
+          where: { id: existing.productId },
+          data: { capacityLitres: latest.newCapacity },
+        });
+      }
+
+      return updated;
+    });
+  }
+
+  async delete(id: number | bigint) {
+    const existing = await prisma.productCapacityHistory.findUnique({
+      where: { id: BigInt(id) },
+    });
+    if (!existing) throw new ApiError(404, "Capacity history record not found");
+
+    return prisma.$transaction(async (tx) => {
+      await tx.productCapacityHistory.delete({
+        where: { id: BigInt(id) },
+      });
+
+      // Find the remaining latest record for this product
+      const latest = await tx.productCapacityHistory.findFirst({
+        where: { productId: existing.productId },
+        orderBy: { createdAt: "desc" },
+      });
+
+      await tx.product.update({
+        where: { id: existing.productId },
+        data: { capacityLitres: latest ? latest.newCapacity : null },
+      });
+
+      return { success: true, deletedId: String(id), newCapacity: latest ? Number(latest.newCapacity) : null };
+    });
+  }
 }
 
 export const productCapacityHistoryService = new ProductCapacityHistoryService();

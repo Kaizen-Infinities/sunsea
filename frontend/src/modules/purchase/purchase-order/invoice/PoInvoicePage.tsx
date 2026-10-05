@@ -1,5 +1,5 @@
 import { formatDate } from "../../../../utils/dateUtils";
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { FaPrint, FaDownload, FaArrowLeft, FaWhatsapp } from "react-icons/fa";
 import { useNavigate, useParams } from "react-router-dom";
 import { toast } from "react-toastify";
@@ -9,6 +9,7 @@ import CustomButton from "../../../../components/ui/Button/Button";
 import CommonLoader from "../../../../components/ui/Loader/CommonLoader";
 import { purchaseOrderService } from "../../../../services/purchaseOrderService";
 import { rawMaterialService } from "../../../../services/rawMaterialService";
+import { grnInvoiceService } from "../../../../services/grnInvoiceService";
 
 // ─── Formatting helpers ─────────────────────────────────────────────────
 const formatMoney = (val: string | number | null | undefined) => {
@@ -48,6 +49,45 @@ const PoInvoicePage: React.FC = () => {
                 setLoading(false);
             });
     }, [id]);
+
+    const handleCreateInvoiceNavigate = useCallback(() => {
+        if (!id) return;
+        if (po?.hasGrnInvoice || (po?.grnInvoicesCount && po.grnInvoicesCount > 0)) {
+            grnInvoiceService.fetchAll({ poId: id })
+                .then((res: any) => {
+                    const invoices = Array.isArray(res) ? res : (res?.data || res?.invoices || []);
+                    if (invoices && invoices.length > 0) {
+                        navigate(`/invoice/edit/${invoices[0].id}`);
+                    } else {
+                        navigate("/invoice/create", { state: { preselectedPoId: String(id) } });
+                    }
+                })
+                .catch(() => {
+                    navigate("/invoice/create", { state: { preselectedPoId: String(id) } });
+                });
+        } else {
+            navigate("/invoice/create", { state: { preselectedPoId: String(id) } });
+        }
+    }, [id, po, navigate]);
+
+    useEffect(() => {
+        const handleKeyDown = (e: KeyboardEvent) => {
+            const target = e.target as HTMLElement;
+            const inField = target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
+            if (inField) return;
+
+            if (e.key === "F6") {
+                e.preventDefault();
+                e.stopPropagation();
+                handleCreateInvoiceNavigate();
+            } else if (e.key === "Escape") {
+                e.preventDefault();
+                navigate(-1);
+            }
+        };
+        document.addEventListener("keydown", handleKeyDown, true);
+        return () => document.removeEventListener("keydown", handleKeyDown, true);
+    }, [handleCreateInvoiceNavigate, navigate]);
 
     const supplier = po?.supplier;
 
@@ -201,6 +241,12 @@ const PoInvoicePage: React.FC = () => {
                         </h2>
                     </div>
                     <div className="flex items-center gap-3">
+                        <CustomButton
+                            text={po?.hasGrnInvoice || (po?.grnInvoicesCount && po.grnInvoicesCount > 0) ? "Edit Invoice (F6)" : "Create Invoice (F6)"}
+                            variant="secondary"
+                            type="button"
+                            onClick={handleCreateInvoiceNavigate}
+                        />
                         <CustomButton text="Print" icon={FaPrint} variant="primary" onClick={() => window.print()} />
                         <CustomButton text="Download PDF" icon={FaDownload} variant="secondary" onClick={handleDownloadPdf} />
                     </div>
