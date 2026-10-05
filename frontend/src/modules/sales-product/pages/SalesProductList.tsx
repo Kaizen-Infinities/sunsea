@@ -224,20 +224,32 @@ const SalesProductList: React.FC = () => {
                 </button>
             ),
             render: (item) => (
-                <div className="font-semibold text-ink">{item.salesProductName}</div>
+                <div className="font-semibold text-ink truncate max-w-[280px]" title={item.salesProductName}>
+                    {item.salesProductName}
+                </div>
             ),
         },
         {
             header: "COMPONENTS",
-            render: (item) =>
-                (item.components || [])
+            render: (item) => {
+                const componentsStr = (item.components || [])
                     .map((c: any) => {
                         const name = c.componentProduct?.productName;
                         if (!name) return null;
                         return `${name} (${c.quantity ?? 1})`;
                     })
                     .filter(Boolean)
-                    .join(", ") || "-",
+                    .join(", ") || "-";
+
+                return (
+                    <span
+                        className="block max-w-[450px] truncate text-ink-subtle"
+                        title={componentsStr}
+                    >
+                        {componentsStr}
+                    </span>
+                );
+            },
         },
         // {
         //     header: "RATE (₹)",
