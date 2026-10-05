@@ -35,6 +35,33 @@ export class ProductCapacityHistoryController {
 
     res.json(new ApiResponse("Capacity updated successfully", record));
   });
+
+  update = asyncHandler(async (req: Request, res: Response) => {
+    const id = Number(req.params.id);
+    const { productionDate, shiftId, machineId, operators, newCapacity } = req.body;
+    const updatedBy = (req as any).user?.userId || null;
+    const record = await productCapacityHistoryService.update(id, {
+      productionDate,
+      shiftId,
+      machineId,
+      operators,
+      newCapacity: newCapacity !== undefined ? Number(newCapacity) : undefined,
+      updatedBy,
+    });
+
+    getIO().emit("productCapacityHistory:updated", record);
+
+    res.json(new ApiResponse("Capacity record updated successfully", record));
+  });
+
+  delete = asyncHandler(async (req: Request, res: Response) => {
+    const id = Number(req.params.id);
+    const result = await productCapacityHistoryService.delete(id);
+
+    getIO().emit("productCapacityHistory:deleted", { id: String(id), result });
+
+    res.json(new ApiResponse("Capacity record deleted successfully", result));
+  });
 }
 
 export const productCapacityHistoryController = new ProductCapacityHistoryController();

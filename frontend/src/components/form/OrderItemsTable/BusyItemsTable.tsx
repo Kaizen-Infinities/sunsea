@@ -441,16 +441,31 @@ function BusyItemsTable<T extends Record<string, any>>({
     } else if (e.key === "Enter") {
       e.preventDefault();
       e.stopPropagation();
+      const currRow = rows[r];
+      const hasData = currRow && Object.entries(currRow).some(([k, v]) => {
+        if (k === "id" || k === "unit" || k === "fromOrder" || k === "components") return false;
+        return v !== "" && v !== null && v !== undefined && v !== 0 && v !== "0";
+      });
+
+      if (c === 0 && !hasData) {
+        if (propOnNavigateRight && propOnNavigateRight(r, c) !== false) {
+          return;
+        }
+        const nextField = propGetFieldAfter ? propGetFieldAfter() : getFieldAfterTable(tableRef.current);
+        if (nextField) nextField.focus();
+        return;
+      }
+
       if (c < lastEditableCol) {
         focus(r, c + 1);
       } else if (r < rows.length - 1) {
         focus(r + 1, 0);
       } else {
-        if (onChange && emptyRow && editable) {
+        if (hasData && onChange && emptyRow && editable) {
           const newRows = [...rows, { ...emptyRow }];
           onChange(newRows);
           setTimeout(() => focus(r + 1, 0), 30);
-        } else if (onAdd && editable) {
+        } else if (hasData && onAdd && editable) {
           onAdd();
           setTimeout(() => focus(r + 1, 0), 30);
         } else if (propOnNavigateRight && propOnNavigateRight(r, c) !== false) {

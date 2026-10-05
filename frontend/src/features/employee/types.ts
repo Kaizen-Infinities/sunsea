@@ -29,6 +29,20 @@ export interface Employee {
     code: string;
     name: string;
   } | null;
+  roleId?: number | null;
+  role?: {
+    id: number;
+    code?: string;
+    name: string;
+  } | null;
+  user?: {
+    id?: string;
+    roleId?: number;
+    role?: {
+      id: number;
+      name: string;
+    };
+  } | null;
 }
 
 export interface CreateEmployeeDto {

@@ -576,25 +576,64 @@ class ProductService {
         }
       }
 
-      if (capacityHistoryList !== null && capacityHistoryList.length > 0) {
+      if (capacityHistoryList !== null) {
+        const existingRecords = await tx.productCapacityHistory.findMany({
+          where: { productId: id },
+        });
+        const existingIds = new Set(existingRecords.map((r) => String(r.id)));
+        const sentIds = new Set(
+          capacityHistoryList
+            .filter((e: any) => e.id)
+            .map((e: any) => String(e.id))
+        );
+
+        // Delete records removed by user
+        const idsToDelete = Array.from(existingIds).filter((recId) => !sentIds.has(recId));
+        if (idsToDelete.length > 0) {
+          await tx.productCapacityHistory.deleteMany({
+            where: { id: { in: idsToDelete.map((i) => BigInt(i)) } },
+          });
+        }
+
+        // Upsert sent entries
         for (const entry of capacityHistoryList) {
           const machineId = cleanRequiredString(entry.machineId || "INITIAL", 20);
+          const shiftId = cleanRequiredString(entry.shiftId || "INITIAL", 20);
+          const newCap = Number(entry.newCapacity || 0);
+          const prodDate = new Date(entry.recordedAt ?? new Date());
+          const operators = cleanString(entry.operatorName, 255);
 
-          await tx.productCapacityHistory.create({
-            data: {
-              productId: id,
-              newCapacity: Number(entry.newCapacity),
-              previousCapacity: Number(entry.previousCapacity ?? 0),
-              productionDate: new Date(entry.recordedAt ?? new Date()),
-              machineId: machineId,
-              shiftId: cleanRequiredString(entry.shiftId || "INITIAL", 20),
-              productionOrderId: cleanRequiredString("UPDATE", 20),
-              targetQty: Number(entry.newCapacity),
-              actualQty: Number(entry.newCapacity),
-              achievementPct: 100,
-              operators: cleanString(entry.operatorName, 255),
-            }
-          });
+          if (entry.id && existingIds.has(String(entry.id))) {
+            await tx.productCapacityHistory.update({
+              where: { id: BigInt(entry.id) },
+              data: {
+                productionDate: prodDate,
+                machineId,
+                shiftId,
+                newCapacity: newCap,
+                targetQty: newCap,
+                actualQty: newCap,
+                achievementPct: 100,
+                operators,
+              },
+            });
+          } else {
+            await tx.productCapacityHistory.create({
+              data: {
+                productId: id,
+                newCapacity: newCap,
+                previousCapacity: Number(entry.previousCapacity ?? 0),
+                productionDate: prodDate,
+                machineId,
+                shiftId,
+                productionOrderId: cleanRequiredString("UPDATE", 20),
+                targetQty: newCap,
+                actualQty: newCap,
+                achievementPct: 100,
+                operators,
+              },
+            });
+          }
         }
       }
     });

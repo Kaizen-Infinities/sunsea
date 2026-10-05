@@ -22,8 +22,27 @@ export const productIdSchema = z.object({
   }),
 });
 
+export const idSchema = z.object({
+  params: z.object({
+    id: z.coerce.number().min(1),
+  }),
+});
+
 export const machineIdSchema = z.object({
   params: z.object({
     machineId: z.string().min(1),
+  }),
+});
+
+export const updateCapacityHistorySchema = z.object({
+  params: z.object({
+    id: z.coerce.number().min(1),
+  }),
+  body: z.object({
+    productionDate: z.string().optional(),
+    shiftId: z.string().optional(),
+    machineId: z.string().optional(),
+    operators: z.string().nullable().optional(),
+    newCapacity: z.coerce.number().min(0).optional(),
   }),
 });

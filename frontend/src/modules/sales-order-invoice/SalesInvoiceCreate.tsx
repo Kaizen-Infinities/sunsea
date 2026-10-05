@@ -3,9 +3,9 @@ import { formatAmountOnBlur } from "../../utils/pricingUtils";
 import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useFormShortcuts } from "../../hooks/useFormShortcuts";
 import { useFormKeyboardNav } from "../../hooks/useFormKeyboardNav";
-import { useDirtyNavGuard } from "../../hooks/useDirtyNavGuard";
+import { useDirtyNavGuard, discardAndLeave } from "../../hooks/useDirtyNavGuard";
 import { useNavigate, useParams, useLocation } from "react-router-dom";
-import { FaSave, FaExclamationTriangle, FaCheck, FaArrowLeft, FaUndo } from "react-icons/fa";
+import { FaSave, FaExclamationTriangle, FaCheck, FaArrowLeft, FaUndo, FaPrint, FaDownload, FaTimes } from "react-icons/fa";
 import { toast } from "react-toastify";
 import { useSelector, useDispatch } from "react-redux";
 
@@ -120,6 +120,41 @@ const computeSalesProductLiveStock = (sp: any, stockMap: Map<string, number>): n
     return perUnit > 0 ? Math.floor(compStock / perUnit) : 0;
   });
   return Math.max(0, Math.min(...possible));
+};
+
+// ─── Print Formatting helpers ───────────────────────────────────────────
+const formatMoney = (val: string | number | null | undefined) => {
+  const n = Number(val ?? 0);
+  return n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+};
+
+const getMobileFromCustomer = (cust: any) => {
+  if (!cust) return "";
+  const m = cust.mobile;
+  if (Array.isArray(m) && m.length > 0) {
+    return m[0].number || m[0].value || "";
+  }
+  if (typeof m === "string") return m;
+  return "";
+};
+
+const numberToWords = (num: number): string => {
+  const a = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten",
+    "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen"];
+  const b = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"];
+
+  const inWords = (n: number): string => {
+    if (n < 20) return a[n];
+    if (n < 100) return b[Math.floor(n / 10)] + (n % 10 ? " " + a[n % 10] : "");
+    if (n < 1000) return a[Math.floor(n / 100)] + " Hundred" + (n % 100 ? " " + inWords(n % 100) : "");
+    if (n < 100000) return inWords(Math.floor(n / 1000)) + " Thousand" + (n % 1000 ? " " + inWords(n % 1000) : "");
+    if (n < 10000000) return inWords(Math.floor(n / 100000)) + " Lakh" + (n % 100000 ? " " + inWords(n % 100000) : "");
+    return inWords(Math.floor(n / 10000000)) + " Crore" + (n % 10000000 ? " " + inWords(n % 10000000) : "");
+  };
+
+  const rounded = Math.round(num);
+  if (rounded === 0) return "Zero Only";
+  return inWords(rounded) + " Only";
 };
 
 // ---- Financial Year and Invoice Number calculations ----
@@ -240,6 +275,8 @@ const SalesInvoiceForm: React.FC = () => {
 
   const [numberOfBundle, setNumberOfBundle] = useState<string>("");
   const [dcNo, setDcNo] = useState<string>("");
+  const [showPrintModal, setShowPrintModal] = useState(false);
+  const [generatingPdf, setGeneratingPdf] = useState(false);
 
   const formRef = useRef<HTMLFormElement>(null);
   const handleFormKeyDown = useFormKeyboardNav(formRef);
@@ -307,7 +344,7 @@ const SalesInvoiceForm: React.FC = () => {
   const handleDiscard = useCallback(() => {
     setSaveConfirmOpen(false);
     if (proceedRef.current) { const p = proceedRef.current; proceedRef.current = null; resetRef.current = null; p(); return; }
-    navigate(-1);
+    discardAndLeave(() => navigate(-1));
   }, [navigate]);
 
   // Ref to remember blocker's proceed()/reset() from the current block-attempt
@@ -471,7 +508,7 @@ const SalesInvoiceForm: React.FC = () => {
       productService.fetchAll().catch(() => []),
       invoiceSettingsService.getConfig().catch(() => null),
       salesInvoiceService.fetchAll({ pageSize: 100 }).catch(() => ({ data: [] } as any)),
-      salesOrderService.fetchAll({ pageSize: 100 }).catch(() => ({ data: [] } as any)),
+      salesOrderService.fetchAll({ pageSize: 500 }).catch(() => ({ data: [] } as any)),
       finishedGoodsStockService.fetchAll().catch(() => []),
       salesProductService.fetchAll().catch(() => []),
     ])
@@ -550,11 +587,19 @@ const SalesInvoiceForm: React.FC = () => {
     }
   }, [id, invoiceDate, invoiceSettings, allOrders]);
 
-  const loadCustomerOrders = useCallback((custId: string) => {
-    if (!custId) return;
+  const loadCustomerOrders = useCallback((custId?: string) => {
+    if (!custId) {
+      salesOrderService.fetchAll({ pageSize: 500 })
+        .then((res: any) => {
+          const list = (res?.data || (res as any)?.orders || res || []).filter((so: any) => so && ['CONFIRMED', 'QUOTED'].includes(so.status));
+          setSalesOrders(list);
+        })
+        .catch(() => { });
+      return;
+    }
     salesOrderService.fetchAll({ customerId: custId, pageSize: 500 })
       .then((res: any) => {
-        const list = (res?.data || res || []).filter((so: any) => ['CONFIRMED', 'QUOTED'].includes(so.status));
+        const list = (res?.data || (res as any)?.orders || res || []).filter((so: any) => so && ['CONFIRMED', 'QUOTED'].includes(so.status));
         setSalesOrders((prev: any[]) => {
           const map = new Map<string, any>();
           prev.forEach((o: any) => map.set(String(o.id), o));
@@ -570,7 +615,7 @@ const SalesInvoiceForm: React.FC = () => {
   }, [customerId, loadCustomerOrders]);
 
   useSocketSync("salesOrder", undefined, () => {
-    if (customerId) loadCustomerOrders(customerId);
+    loadCustomerOrders(customerId);
   });
 
   // ── Helper: map a full sales-order/quotation into invoice line items.
@@ -699,8 +744,20 @@ const SalesInvoiceForm: React.FC = () => {
 
       const fullOrder = await salesOrderService.fetchById(soId);
       if (!fullOrder) return;
-      if (fullOrder.customerId) setCustomerId(fullOrder.customerId.toString());
-      else if (fullOrder.customer?.id) setCustomerId(fullOrder.customer.id.toString());
+      const orderCustId = fullOrder.customerId?.toString() || fullOrder.customer?.id?.toString() || "";
+      if (orderCustId) {
+        setCustomerId(orderCustId);
+        setErrors((prev) => {
+          const next = { ...prev };
+          delete next.customerId;
+          return next;
+        });
+      }
+
+      setSalesOrders((prev: any[]) => {
+        const exists = prev.some((o: any) => String(o.id) === String(fullOrder.id));
+        return exists ? prev : [...prev, fullOrder];
+      });
 
       const mapped = mapOrderToLines(fullOrder);
       if (mapped.length > 0) setLines(mapped);
@@ -735,12 +792,20 @@ const SalesInvoiceForm: React.FC = () => {
       if ((fullOrder as any).orderDiscountValue != null) setDiscountValue(String((fullOrder as any).orderDiscountValue));
       else setDiscountValue("");
 
-      // Populate address from order/customer
+      // Populate address and transports from order/customer
       const o = fullOrder as any;
-      const cust = o.customer;
+      const cust = o.customer || (orderCustId ? customersRaw.find((c: any) => String(c.id) === orderCustId) : null);
       const addresses = cust?.addresses || [];
+      const transports = cust?.transports || [];
       setCustomerAddresses(addresses);
-      setCustomerTransports(cust?.transports || []);
+      setCustomerTransports(transports);
+
+      if (o.transport) {
+        setSelectedTransport(o.transport);
+      } else if (transports.length === 1) {
+        setSelectedTransport(transports[0]);
+      }
+
       const defaultAddr = addresses[0]?.address || {};
       setBillingAddress({
         line1: o.billingAddressLine1 || defaultAddr.addressLine1 || "",
@@ -1051,6 +1116,71 @@ const SalesInvoiceForm: React.FC = () => {
     }
   };
 
+  const handleOpenPrintPreview = useCallback(() => {
+    if (!customerId) {
+      toast.warning("Please select a Customer first.");
+      return;
+    }
+
+    const validItems = (lines || []).filter(
+      (item) => (item.itemId || item.itemName) && Number(item.qty) > 0
+    );
+    if (validItems.length === 0) {
+      toast.warning("Please add at least one item with a quantity greater than 0.");
+      return;
+    }
+
+    setShowPrintModal(true);
+  }, [customerId, lines]);
+
+  const handleDownloadPdf = async () => {
+    setGeneratingPdf(true);
+    try {
+      const html2canvas = (await import("html2canvas-pro")).default;
+      const { jsPDF } = await import("jspdf");
+
+      const element = document.getElementById("printable-invoice-card-create");
+      if (!element) {
+        toast.error("Invoice print element not found");
+        return;
+      }
+
+      const canvas = await html2canvas(element, { scale: 2, useCORS: true });
+      const imgData = canvas.toDataURL("image/png");
+
+      const pdf = new jsPDF("p", "mm", "a4");
+      const margin = 10;
+      const pageWidth = pdf.internal.pageSize.getWidth();
+      const pageHeight = pdf.internal.pageSize.getHeight();
+
+      const imgWidth = pageWidth - 2 * margin;
+      const availableHeight = pageHeight - 2 * margin;
+      const imgHeight = (canvas.height * imgWidth) / canvas.width;
+
+      if (imgHeight <= availableHeight) {
+        pdf.addImage(imgData, "PNG", margin, margin, imgWidth, imgHeight);
+      } else {
+        let heightLeft = imgHeight;
+        let position = margin;
+        pdf.addImage(imgData, "PNG", margin, position, imgWidth, imgHeight);
+        heightLeft -= availableHeight;
+        while (heightLeft > 0) {
+          position = heightLeft - imgHeight + margin;
+          pdf.addPage();
+          pdf.addImage(imgData, "PNG", margin, position, imgWidth, imgHeight);
+          heightLeft -= pageHeight;
+        }
+      }
+      pdf.save(`${previewInvoiceNo || "Sales-Invoice"}.pdf`);
+      toast.success("PDF downloaded successfully!");
+    } catch (err) {
+      console.error(err);
+      toast.error("Failed to generate PDF");
+    } finally {
+      setGeneratingPdf(false);
+    }
+  };
+
   const handleSaveFromModal = useCallback(() => {
     setSaveConfirmOpen(false);
     setTimeout(() => {
@@ -1198,14 +1328,19 @@ const SalesInvoiceForm: React.FC = () => {
   );
 
   const salesOrderAutocompleteOptions = useMemo(() => {
-    const filtered = salesOrders.filter(
-      (so) => String(so.customerId || so.customer?.id || "") === String(customerId)
-    );
+    let filtered = salesOrders;
+    if (customerId) {
+      filtered = salesOrders.filter(
+        (so) => String(so.customerId || so.customer?.id || "") === String(customerId)
+      );
+    }
     if (isEditMode && editInvoiceSalesOrder) {
       const exists = filtered.some((so) => String(so.id) === String(editInvoiceSalesOrder.id));
-      if (!exists) filtered.push(editInvoiceSalesOrder);
+      if (!exists) filtered = [editInvoiceSalesOrder, ...filtered];
     }
     return filtered.map((so) => {
+      const custObj = so.customer || (so.customerId ? customersRaw.find((c: any) => String(c.id) === String(so.customerId)) : null);
+      const custName = custObj?.displayName || custObj?.firmName || custObj?.name || "";
       const dateStr = so.orderDate || so.createdAt;
       const formattedDate = dateStr
         ? formatDate(dateStr)
@@ -1213,12 +1348,16 @@ const SalesInvoiceForm: React.FC = () => {
       const formattedAmt = so.netAmount !== undefined
         ? `₹${Number(so.netAmount).toLocaleString("en-IN", { minimumFractionDigits: 2 })}`
         : "";
-      const label = formattedAmt
-        ? `${so.orderNo}${formattedDate ? ` (${formattedDate})` : ""} — ${formattedAmt}`
-        : `${so.orderNo}${formattedDate ? ` (${formattedDate})` : ""}`;
-      return { value: so.id.toString(), label };
+      const label = (!customerId && custName)
+        ? `${so.orderNo} · ${custName}${formattedDate ? ` (${formattedDate})` : ""}${formattedAmt ? ` — ${formattedAmt}` : ""}`
+        : `${so.orderNo}${formattedDate ? ` (${formattedDate})` : ""}${formattedAmt ? ` — ${formattedAmt}` : ""}`;
+      return {
+        value: so.id.toString(),
+        label,
+        selectedLabel: so.orderNo,
+      };
     });
-  }, [salesOrders, customerId, isEditMode, editInvoiceSalesOrder]);
+  }, [salesOrders, customerId, isEditMode, editInvoiceSalesOrder, customersRaw]);
 
   // Product picker lists SALES products (like the Sales Order & Quotation forms), NOT the raw
   // production/component products. The backend expands the chosen sales product into its
@@ -1592,6 +1731,314 @@ const SalesInvoiceForm: React.FC = () => {
     return idx >= 0 ? idx : null;
   }, [expandedLineId, lines]);
 
+  const renderTaxInvoiceCard = (elementId: string) => {
+    const cust = customersRaw.find((c) => String(c.id) === customerId);
+    const custName = cust?.displayName || cust?.firmName || "N/A";
+    const mobile = getMobileFromCustomer(cust) || (cust as any)?.phone || "";
+
+    const billingAddr = {
+      line1: billingAddress.line1 || cust?.billingAddressLine1 || "",
+      city: billingAddress.city || cust?.billingCity || "",
+      state: billingAddress.state || cust?.billingState || "",
+      pincode: billingAddress.pincode || cust?.billingPincode || "",
+    };
+
+    let shippingAddr = { ...billingAddr };
+    if (addingNewAddress && newShippingAddress.line1) {
+      shippingAddr = { ...newShippingAddress };
+    } else if (customerAddresses.length > 0 && customerAddresses[selectedShippingIdx]) {
+      const addr = customerAddresses[selectedShippingIdx]?.address || customerAddresses[selectedShippingIdx];
+      shippingAddr = {
+        line1: addr?.addressLine1 || addr?.line1 || "",
+        city: addr?.city || "",
+        state: addr?.state || "",
+        pincode: addr?.pincode || "",
+      };
+    }
+
+    const formatAddr = (a: { line1: string; city: string; state: string; pincode: string }) =>
+      [a.line1, a.city, a.state ? `${a.state}${a.pincode ? ` - ${a.pincode}` : ""}` : a.pincode].filter(Boolean).join(", ");
+
+    // Customer balance calculation
+    const rawOpenBal = Number(cust?.balanceAmount ?? cust?.netBalance ?? cust?.openingBalance ?? 0);
+    const rawBType = (cust?.balanceType || cust?.openingBalanceType || "").toString().toUpperCase();
+    let currentSignedBal = (rawBType.startsWith("C") ? -1 : 1) * rawOpenBal;
+    if (isEditMode) {
+      currentSignedBal -= originalInvoiceAmount;
+    }
+    const isDr = currentSignedBal >= 0;
+    const openBal = Math.abs(currentSignedBal);
+    const openLabel = isDr ? "Dr" : currentSignedBal < 0 ? "Cr" : "";
+    const invoiceAmt = totals.grandTotal || 0;
+    const closingSignedBal = currentSignedBal + invoiceAmt;
+    const closingAbs = Math.abs(closingSignedBal);
+    const closingType = closingSignedBal > 0 ? "Dr" : closingSignedBal < 0 ? "Cr" : "";
+
+    const validLines = lines.filter((l) => (l.itemId || l.itemName) && Number(l.qty) > 0);
+
+    return (
+      <div
+        id={elementId}
+        className="font-[Arial,sans-serif] border-[2px] border-black bg-white text-black w-full min-h-[100mm] flex flex-col justify-between box-border text-[13px] shadow-lg font-medium p-6"
+      >
+        <div>
+          {/* Header */}
+          <div className="text-center border-b-[2px] border-black px-3 py-3">
+            <div className="text-base uppercase font-bold tracking-[3px]">Invoice</div>
+          </div>
+
+          {/* Invoice meta block */}
+          <div className="flex border-b-[2px] border-black">
+            <div className="flex-1 border-r-[2px] border-black p-3 space-y-1.5">
+              <MetaRow label="Invoice No." value={previewInvoiceNo || "—"} />
+              <MetaRow label="Dated" value={formatDate(invoiceDate)} />
+              <MetaRow label="Due Date" value={dueDate ? formatDate(dueDate) : "—"} />
+            </div>
+            <div className="flex-1 p-3 space-y-1.5">
+              <MetaRow
+                label="Transport"
+                value={
+                  selectedTransport?.name ||
+                  (customersRaw.find((c) => String(c.id) === customerId)?.transport as any)?.name ||
+                  "—"
+                }
+              />
+              {(selectedSalesOrderId || editInvoiceSalesOrder?.orderNo) && (
+                <MetaRow
+                  label="Ref. Order No."
+                  value={
+                    salesOrders.find((s) => String(s.id) === String(selectedSalesOrderId))?.orderNo ||
+                    editInvoiceSalesOrder?.orderNo ||
+                    "—"
+                  }
+                />
+              )}
+              {numberOfBundle && <MetaRow label="No. of Bundle" value={String(numberOfBundle)} />}
+              {dcNo && <MetaRow label="DC No" value={dcNo} />}
+            </div>
+          </div>
+
+          {/* Billed To / Shipped To */}
+          <div className="flex border-b-[2px] border-black">
+            <div className="flex-1 border-r-[2px] border-black p-3">
+              <div className="font-bold mb-1.5 text-[12px] uppercase tracking-wide">Billed to :</div>
+              <div className="font-semibold">{custName}</div>
+              <div className="font-semibold">{formatAddr(billingAddr)}</div>
+              {mobile && <div className="mt-1 font-semibold">Mobile: {mobile}</div>}
+            </div>
+            <div className="flex-1 p-3">
+              <div className="font-bold mb-1.5 text-[12px] uppercase tracking-wide">Shipped to :</div>
+              <div className="font-semibold">{custName}</div>
+              <div className="font-semibold">{formatAddr(shippingAddr)}</div>
+            </div>
+          </div>
+
+          {/* Items Table */}
+          <table className="w-full border-collapse text-[13px]">
+            <thead>
+              <tr>
+                <Th w="35px">S.N.</Th>
+                <Th>Description of Goods</Th>
+                <Th w="55px" align="right">Qty.</Th>
+                <th
+                  className="border border-black px-2 py-1 text-[11px] font-bold uppercase bg-gray-100 wt-hide"
+                  style={{ width: "65px", textAlign: "right" }}
+                >
+                  Weight(KG)
+                </th>
+                <Th w="60px" align="right">Price</Th>
+                <Th w="80px" align="right">Amount(Rs.)</Th>
+              </tr>
+            </thead>
+            <tbody>
+              {validLines.map((item, idx) => (
+                <tr key={item.id || idx} style={{ height: "30px" }}>
+                  <Td align="center">{idx + 1}.</Td>
+                  <Td>{item.itemName || "N/A"}</Td>
+                  <Td align="right">{item.qty}</Td>
+                  <td className="border border-black px-2 py-1 text-right wt-hide">
+                    {Number(item.weight || 0).toFixed(1)}
+                  </td>
+                  <Td align="right">{Number(item.rate || 0).toFixed(2)}</Td>
+                  <Td align="right">{Number(item.amount || item.qty * item.rate).toFixed(2)}</Td>
+                </tr>
+              ))}
+              {Array.from({
+                length: Math.max(0, 8 - validLines.length),
+              }).map((_, idx) => (
+                <tr key={`empty-${idx}`} style={{ height: "24px" }}>
+                  <Td align="center"></Td>
+                  <Td></Td>
+                  <Td align="right"></Td>
+                  <td className="border border-black px-2 py-1 wt-hide"></td>
+                  <Td align="right"></Td>
+                  <Td align="right"></Td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr>
+                <td colSpan={3} className="border border-black px-2 py-1 text-right font-bold">
+                  Total
+                </td>
+                <td className="border border-black px-2 py-1 text-right font-bold wt-hide">
+                  {lines.reduce((s, l) => s + (Number(l.weight) || 0), 0).toFixed(1)}
+                </td>
+                <td className="border border-black px-2 py-1"></td>
+                <td className="border border-black px-2 py-1 text-right font-bold">
+                  {formatMoney(totals.subTotal)}
+                </td>
+              </tr>
+              {totals.totalDiscount > 0 && (
+                <>
+                  <tr>
+                    <td colSpan={4} className="border border-black px-2 py-1 text-right text-[13px] text-red-600">
+                      Discount {totals.discountLabel ? `(${totals.discountLabel})` : ""} (-)
+                    </td>
+                    <td className="border border-black px-2 py-1 wt-hide"></td>
+                    <td className="border border-black px-2 py-1 text-right text-[13px] text-red-600">
+                      - {formatMoney(totals.totalDiscount)}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td colSpan={4} className="border border-black px-2 py-1 text-right text-[13px]">
+                      Taxable Amount
+                    </td>
+                    <td className="border border-black px-2 py-1 wt-hide"></td>
+                    <td className="border border-black px-2 py-1 text-right text-[13px]">
+                      {formatMoney(totals.subTotal - totals.totalDiscount)}
+                    </td>
+                  </tr>
+                </>
+              )}
+              {totals.taxTotal > 0 &&
+                (isInterState ? (
+                  <tr>
+                    <td colSpan={4} className="border border-black px-2 py-1 text-right text-[13px]">
+                      IGST
+                    </td>
+                    <td className="border border-black px-2 py-1 wt-hide"></td>
+                    <td className="border border-black px-2 py-1 text-right text-[13px]">
+                      + {formatMoney(totals.igst)}
+                    </td>
+                  </tr>
+                ) : (
+                  <>
+                    <tr>
+                      <td colSpan={4} className="border border-black px-2 py-1 text-right text-[13px]">
+                        CGST
+                      </td>
+                      <td className="border border-black px-2 py-1 wt-hide"></td>
+                      <td className="border border-black px-2 py-1 text-right text-[13px]">
+                        + {formatMoney(totals.cgst)}
+                      </td>
+                    </tr>
+                    <tr>
+                      <td colSpan={4} className="border border-black px-2 py-1 text-right text-[13px]">
+                        SGST
+                      </td>
+                      <td className="border border-black px-2 py-1 wt-hide"></td>
+                      <td className="border border-black px-2 py-1 text-right text-[13px]">
+                        + {formatMoney(totals.sgst)}
+                      </td>
+                    </tr>
+                  </>
+                ))}
+              {sundryRows
+                .filter((r) => Number(r.amount) > 0)
+                .map((r, idx) => {
+                  const opt = DEFAULT_SUNDRY_OPTIONS.find((o) => o.value === r.type);
+                  const sign = opt?.sign ?? 1;
+                  const cleanLabel = (r.type || "Sundry")
+                    .replace(/_/g, " ")
+                    .replace(/\b(MINUS|PLUS|minus|plus)\b/gi, "")
+                    .replace(/\s+/g, " ")
+                    .trim()
+                    .replace(/\b\w/g, (c: string) => c.toUpperCase());
+                  return (
+                    <tr key={idx}>
+                      <td colSpan={4} className="border border-black px-2 py-1 text-right text-[11px]">
+                        {cleanLabel}
+                      </td>
+                      <td className="border border-black px-2 py-1 wt-hide"></td>
+                      <td className="border border-black px-2 py-1 text-right text-[11px]">
+                        {sign === 1 ? "+" : "-"} {formatMoney(Number(r.amount))}
+                      </td>
+                    </tr>
+                  );
+                })}
+              <tr>
+                <td colSpan={4} className="border border-black px-2 py-1 text-right font-bold">
+                  Grand Total
+                </td>
+                <td className="border border-black px-2 py-1 wt-hide"></td>
+                <td className="border border-black px-2 py-1 text-right font-bold">
+                  {formatMoney(totals.grandTotal)}
+                </td>
+              </tr>
+            </tfoot>
+          </table>
+
+          {/* Amount in words */}
+          <div className="px-3 py-2.5 border-t-[2px] border-black text-[13px]">
+            <span className="font-bold">Amount in Words:</span> Rupees {numberToWords(totals.grandTotal)}
+          </div>
+
+          {/* Customer Balance */}
+          {customerId && (
+            <div className="border-t border-black">
+              <table className="w-full text-[13px]">
+                <tbody>
+                  <tr>
+                    <td className="px-2 py-1 text-right">Opening Balance</td>
+                    <td className="px-2 py-1 text-right w-[120px]">
+                      ₹{openBal.toLocaleString("en-IN", { minimumFractionDigits: 2 })} {openLabel}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="px-2 py-1 text-right">Invoice Amount</td>
+                    <td className="px-2 py-1 text-right">
+                      ₹{invoiceAmt.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="px-2 py-1 text-right font-bold text-[14px]">Closing Balance</td>
+                    <td className="px-2 py-1 text-right font-bold text-[15px]">
+                      ₹{closingAbs.toLocaleString("en-IN", { minimumFractionDigits: 2 })} {closingType}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+
+        <div>
+          {/* Notes */}
+          {notes && (
+            <div className="px-2 py-2 border-t border-black text-[13px]">
+              <span className="font-bold">Notes :</span> {notes}
+            </div>
+          )}
+
+          {/* Footer: Terms + Signature */}
+          <div className="flex border-t-[2px] border-black text-[13px]">
+            <div className="flex-1 border-r border-black p-3">
+              <div className="font-bold text-[12px] uppercase tracking-wide">Receiver's Signature :</div>
+              <div className="mt-10"></div>
+            </div>
+            <div className="flex-1 p-3 flex flex-col justify-between">
+              <div></div>
+              <div className="text-right font-bold mt-10">
+                For {company?.legalName || company?.companyName || "Company"}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
   if (loading) return <CommonLoader text="Loading Invoice Form..." fullScreen={false} />;
 
   const isStockNotEnough = lines.some((l) => l.itemId && l.qty > (stockMap.get(l.itemId) || 0));
@@ -1636,8 +2083,18 @@ const SalesInvoiceForm: React.FC = () => {
                 </div>
               )}
 
-              {/* ── Row 1: Customer & Sales Order ── */}
+              {/* ── Row 1: Sales Order & Customer ── */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1">
+                <AutocompleteInput
+                  horizontal
+                  label="Sales Order"
+                  name="selectedSalesOrderId"
+                  value={selectedSalesOrderId}
+                  disabled={isLocked || isEditMode}
+                  options={salesOrderAutocompleteOptions}
+                  placeholder="Type to search sales order..."
+                  onChange={(val) => handleSalesOrderChange(val)}
+                />
                 <AutocompleteInput
                   horizontal
                   label="Customer"
@@ -1651,25 +2108,29 @@ const SalesInvoiceForm: React.FC = () => {
                   preventOpenOnFocus
                   onChange={(val) => {
                     setCustomerId(val);
-                    if (val) loadCustomerOrders(val);
+                    if (val) {
+                      loadCustomerOrders(val);
+                      setErrors((prev) => {
+                        const next = { ...prev };
+                        delete next.customerId;
+                        return next;
+                      });
+                    } else {
+                      loadCustomerOrders("");
+                    }
                     if (selectedSalesOrderId) {
                       const selOrder = salesOrders.find((o) => String(o.id) === String(selectedSalesOrderId));
                       if (selOrder) {
                         const orderCustId = String(selOrder.customerId || selOrder.customer?.id || "");
-                        if (orderCustId !== val) { setSelectedSalesOrderId(""); setLines([emptyLine()]); }
+                        if (val && orderCustId !== val) {
+                          setSelectedSalesOrderId("");
+                          setLines([emptyLine()]);
+                          setSundryRows([]);
+                          setChargeRows([]);
+                        }
                       }
                     }
                   }}
-                />
-                <AutocompleteInput
-                  horizontal
-                  label="Sales Order"
-                  name="selectedSalesOrderId"
-                  value={selectedSalesOrderId}
-                  disabled={isEditMode || !customerId}
-                  options={salesOrderAutocompleteOptions}
-                  placeholder={customerId ? "Type to search order..." : "Select customer first"}
-                  onChange={(val) => handleSalesOrderChange(val)}
                 />
               </div>
 
@@ -1776,9 +2237,12 @@ const SalesInvoiceForm: React.FC = () => {
                   <BusyItemsTable
                     columns={invoiceColumns}
                     rows={lines}
+                    onChange={(newLines) => setLines(newLines)}
+                    emptyRow={emptyLine()}
                     onAdd={() => setLines((prev) => [...prev, emptyLine()])}
                     onRemove={(i) => setLines((prev) => prev.length > 1 ? prev.filter((_, j) => j !== i) : prev)}
-                    editable={!isEditMode && lines.length > 1}
+                    isRowDeletable={(_row, index) => lines.length > 1}
+                    editable={!isLocked}
                     expandable={true}
                     canExpand={(row) => {
                       const sp = salesProducts.find((s: any) => String(s.id) === row.itemId);
@@ -1967,6 +2431,13 @@ const SalesInvoiceForm: React.FC = () => {
 
         {/* ── Actions ── */}
         <div className="flex justify-end gap-3 px-5 py-3 border-t border-line">
+          <CustomButton
+            text="Print"
+            icon={FaPrint}
+            variant="secondary"
+            type="button"
+            onClick={handleOpenPrintPreview}
+          />
           {!isEditMode && (
             <CustomButton
               text="Clear Form"
@@ -1993,6 +2464,107 @@ const SalesInvoiceForm: React.FC = () => {
         </div>
       </div>
 
+      {/* Sales Invoice Print Preview Modal */}
+      {showPrintModal && (
+        <>
+          <style>{`
+            @media print {
+              @page { size: A4 portrait; margin: 8mm; }
+              html, body {
+                background: #fff !important;
+                height: auto !important;
+                overflow: visible !important;
+                margin: 0 !important;
+                padding: 0 !important;
+              }
+              body * { visibility: hidden !important; }
+              #print-only-invoice-section-create,
+              #print-only-invoice-section-create * {
+                visibility: visible !important;
+                -webkit-print-color-adjust: exact;
+                print-color-adjust: exact;
+                color: #000 !important;
+                border-color: #000 !important;
+              }
+              #print-only-invoice-section-create {
+                position: absolute !important;
+                left: 0 !important;
+                top: 0 !important;
+                width: 100% !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                box-shadow: none !important;
+                display: block !important;
+                background: #fff !important;
+                page-break-inside: avoid !important;
+                break-inside: avoid !important;
+              }
+              #print-only-invoice-section-create table {
+                font-size: 11px !important;
+              }
+              #print-only-invoice-section-create td,
+              #print-only-invoice-section-create th {
+                padding: 2px 4px !important;
+              }
+              .no-print { display: none !important; }
+              .wt-hide { display: none !important; }
+            }
+          `}</style>
+          <div className="fixed inset-0 z-50 overflow-y-auto no-print" data-escape-guarded={true}>
+            <div
+              className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm transition-opacity"
+              onClick={() => setShowPrintModal(false)}
+            />
+            <div className="flex min-h-full items-end justify-center p-4 text-center sm:items-center sm:p-0">
+              <div className="relative transform overflow-hidden rounded-2xl bg-card text-left shadow-xl transition-all sm:my-8 sm:w-full sm:max-w-4xl">
+                {/* Header */}
+                <div className="px-6 py-4 border-b border-line-soft flex items-center justify-between">
+                  <h3 className="text-lg font-bold text-ink">
+                    Sales Invoice Preview {previewInvoiceNo ? `#${previewInvoiceNo}` : ""}
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setShowPrintModal(false)}
+                    className="rounded-lg p-1 text-ink-subtle hover:bg-card-2 hover:text-ink-muted transition-colors"
+                  >
+                    <FaTimes size={18} />
+                  </button>
+                </div>
+
+                {/* Body */}
+                <div className="p-6 bg-card-2 min-h-[400px] max-h-[calc(100vh-200px)] overflow-y-auto">
+                  {renderTaxInvoiceCard("printable-invoice-card-create")}
+                </div>
+
+                {/* Footer */}
+                <div className="px-6 py-4 border-t border-line-soft bg-card-2 flex items-center justify-end gap-2">
+                  <CustomButton
+                    text="Print"
+                    icon={FaPrint}
+                    onClick={() => window.print()}
+                    variant="primary"
+                  />
+                  <CustomButton
+                    text={generatingPdf ? "Downloading..." : "Download PDF"}
+                    icon={FaDownload}
+                    onClick={handleDownloadPdf}
+                    variant="secondary"
+                    disabled={generatingPdf}
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* Print-Only Invoice Section */}
+      {customerId && (
+        <div id="print-only-invoice-section-create" className="hidden print:block">
+          {renderTaxInvoiceCard("printable-invoice-card-print")}
+        </div>
+      )}
+
       {/* Discard / Save Confirmation Modal on Esc or Back */}
       <CommonConfirmModal
         isOpen={saveConfirmOpen}
@@ -2013,5 +2585,26 @@ const SalesInvoiceForm: React.FC = () => {
     </div>
   );
 };
+
+// ─── Small table helpers for printable tax invoice ───────────────────────
+const MetaRow: React.FC<{ label: string; value: string }> = ({ label, value }) => (
+  <div className="flex text-[13px]">
+    <span className="w-[110px] font-bold">{label}</span>
+    <span>: {value}</span>
+  </div>
+);
+
+const Th: React.FC<{ children?: React.ReactNode; w?: string; align?: "left" | "center" | "right" }> = ({ children, w, align = "left" }) => (
+  <th
+    className={`border border-black px-2 py-1 font-bold bg-[#f7f7f7] text-${align}`}
+    style={w ? { width: w } : undefined}
+  >
+    {children}
+  </th>
+);
+
+const Td: React.FC<{ children?: React.ReactNode; align?: "left" | "center" | "right" }> = ({ children, align = "left" }) => (
+  <td className={`border border-black px-2 py-1 align-middle text-${align}`}>{children}</td>
+);
 
 export default SalesInvoiceForm;

@@ -1,12 +1,14 @@
 import { formatDate } from "../../../utils/dateUtils";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState, useCallback } from "react";
 import { useNavigate, useParams, useLocation } from "react-router-dom";
 import { toast } from "react-toastify";
 
 import BackButton from "../../../components/ui/BackButton/BackButton";
+import CustomButton from "../../../components/ui/Button/Button";
 import DetailBox from "../../../components/ui/DetailBox/DetailBox";
 import CommonLoader from "../../../components/ui/Loader/CommonLoader";
 import { salesOrderService, type SalesOrder } from "../../../services/salesOrderService";
+import { salesInvoiceService } from "../../../services/salesInvoiceService";
 import { salesProductService } from "../../../services/salesProductService";
 import { parseChargeRowsFromNarration, DEFAULT_CHARGE_OPTIONS as CHARGE_OPTIONS } from "../../../components/sales/AdditionalChargesTable";
 import { DEFAULT_SUNDRY_OPTIONS } from "../../../components/form/OrderItemsTable/BusyItemsTable";
@@ -137,6 +139,50 @@ const SalesOrderDetail: React.FC = () => {
 
         load();
     }, [idParam, location.state, navigate]);
+
+    const handleCreateInvoiceNavigate = useCallback(() => {
+        if (!order?.id) return;
+        const linkedInvoice = (order as any)?.salesInvoices?.[0];
+        if (linkedInvoice?.id) {
+            navigate(`/sales-invoices/edit/${linkedInvoice.id}`);
+            return;
+        }
+        if (order.status === "INVOICED") {
+            salesInvoiceService.fetchAll({ salesOrderId: order.id })
+                .then((res: any) => {
+                    const invoices = res.data || res;
+                    if (invoices && invoices.length > 0) {
+                        navigate(`/sales-invoices/edit/${invoices[0].id}`);
+                    } else {
+                        navigate("/sales-invoices/create", { state: { preselectedOrderId: String(order.id) } });
+                    }
+                })
+                .catch(() => {
+                    navigate("/sales-invoices/create", { state: { preselectedOrderId: String(order.id) } });
+                });
+        } else {
+            navigate("/sales-invoices/create", { state: { preselectedOrderId: String(order.id) } });
+        }
+    }, [order, navigate]);
+
+    useEffect(() => {
+        const handleKeyDown = (e: KeyboardEvent) => {
+            const target = e.target as HTMLElement;
+            const inField = target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
+            if (inField) return;
+
+            if (e.key === "F6") {
+                e.preventDefault();
+                e.stopPropagation();
+                handleCreateInvoiceNavigate();
+            } else if (e.key === "Escape") {
+                e.preventDefault();
+                navigate("/sales-order");
+            }
+        };
+        document.addEventListener("keydown", handleKeyDown, true);
+        return () => document.removeEventListener("keydown", handleKeyDown, true);
+    }, [handleCreateInvoiceNavigate, navigate]);
 
     const isInterState = Boolean((order as any)?.isInterState);
 
@@ -519,6 +565,18 @@ const SalesOrderDetail: React.FC = () => {
                             <StatusPill status={order.status} modifierMap={STATUS_MODIFIER} />
                         </div>
                         <div className="flex items-center gap-2">
+                            <CustomButton 
+                                variant="secondary" 
+                                text={order.status === "INVOICED" || (order as any)?.salesInvoices?.length > 0 ? "Edit Invoice (F6)" : "Create Invoice (F6)"} 
+                                type="button" 
+                                onClick={handleCreateInvoiceNavigate} 
+                            />
+                            <CustomButton
+                                variant="secondary"
+                                text="Edit Order"
+                                type="button"
+                                onClick={() => navigate(`/sales-order/edit/${order.id}`)}
+                            />
                             <BackButton text="Back to List" />
                         </div>
                     </div>

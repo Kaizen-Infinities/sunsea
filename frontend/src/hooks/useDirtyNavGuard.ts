@@ -25,6 +25,23 @@ import { useEffect, useRef } from "react";
  *     setSaveConfirmOpen(true);
  *   });
  */
+let globalSuppressPop = false;
+
+/**
+ * Programmatically discard unsaved changes and navigate back, bypassing the dirty nav guard
+ * and skipping the sentinel state if present.
+ */
+export function discardAndLeave(fallbackNavigate?: () => void) {
+  globalSuppressPop = true;
+  if (typeof window !== "undefined" && window.history.state?.__dirtyGuardSentinel) {
+    window.history.go(-2);
+  } else if (fallbackNavigate) {
+    fallbackNavigate();
+  } else if (typeof window !== "undefined") {
+    window.history.go(-1);
+  }
+}
+
 export function useDirtyNavGuard(
   isDirty: boolean,
   onBlocked: (proceed: () => void, reset: () => void) => void,
@@ -47,12 +64,15 @@ export function useDirtyNavGuard(
     // sentinel (so we don't drift) and hand control to onBlocked.
     const sentinelState = { __dirtyGuardSentinel: true, at: Date.now() };
     try {
-      window.history.pushState(sentinelState, "");
+      if (!window.history.state?.__dirtyGuardSentinel) {
+        window.history.pushState(sentinelState, "");
+      }
     } catch { /* history API may be unavailable in some sandboxes */ }
 
     const handlePopState = () => {
-      if (suppressPopRef.current) {
+      if (suppressPopRef.current || globalSuppressPop) {
         suppressPopRef.current = false;
+        globalSuppressPop = false;
         return;
       }
       // User pressed Back → re-push sentinel so we stay on this URL.

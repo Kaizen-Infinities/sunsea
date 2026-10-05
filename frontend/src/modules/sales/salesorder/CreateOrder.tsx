@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { useFormShortcuts } from "../../../hooks/useFormShortcuts";
 import { useFormKeyboardNav } from "../../../hooks/useFormKeyboardNav";
-import { useDirtyNavGuard } from "../../../hooks/useDirtyNavGuard";
+import { useDirtyNavGuard, discardAndLeave } from "../../../hooks/useDirtyNavGuard";
 import CommonConfirmModal from "../../../components/ui/CommonConfirmModal/CommonConfirmModal";
 import { FaCheck, FaPrint, FaDownload, FaTimes } from "react-icons/fa";
 import { useAppSelector } from "../../../hooks/reduxHooks";
@@ -23,6 +23,7 @@ import TextArea from "../../../components/form/TextArea/TextArea";
 import { useCustomers } from "../../../hooks/useCustomers";
 import { salesOrderService } from "../../../services/salesOrderService";
 import { useEmployees } from "../../../hooks/useEmployees";
+import { useRoles } from "../../../hooks/useRoles";
 import { salesProductService } from "../../../services/salesProductService";
 import { ORDER_SOURCE_OPTIONS, ORDER_SOURCE_NEEDS_EMPLOYEE, ORDER_SOURCE_NEEDS_REFERRAL, ORDER_SOURCE_NEEDS_DEALER } from "../../../constants/selectOption";
 import { companyService } from "../../../services/companyService";
@@ -168,6 +169,11 @@ function computeSalesProductLiveStock(sp: any): number {
 function getComponentProductStock(componentProduct: any): number {
     const prodStocks = componentProduct?.finishedGoodsStocks || [];
     return prodStocks.reduce((sum: number, s: any) => sum + Number(s.onHandQty || 0), 0);
+}
+
+function getEmployeeRoleId(emp: any): string {
+    if (!emp) return "";
+    return String(emp.roleId ?? emp.role?.id ?? emp.user?.roleId ?? emp.user?.role?.id ?? emp.designationId ?? "");
 }
 
 /** Reconstruct form items from saved SalesOrder items and SalesProducts */
@@ -357,6 +363,8 @@ const SalesOrderForm: React.FC = () => {
 
     const { customers, loadCustomers } = useCustomers();
     const { employees, loadEmployees } = useEmployees();
+    const { roles, loadRoles } = useRoles();
+    const [selectedRoleId, setSelectedRoleId] = useState<string>("");
 
     const company = useAppSelector((state) => state.company.data);
     const [showEstimateModal, setShowEstimateModal] = useState(false);
@@ -428,6 +436,29 @@ const SalesOrderForm: React.FC = () => {
       resetRef.current = reset;
       setSaveConfirmOpen(true);
     });
+
+    const handleResume = useCallback(() => {
+        setSaveConfirmOpen(false);
+        if (resetRef.current) {
+            const r = resetRef.current;
+            proceedRef.current = null;
+            resetRef.current = null;
+            r();
+        }
+        setTimeout(() => lastFocusedRef.current?.focus(), 50);
+    }, []);
+
+    const handleDiscard = useCallback(() => {
+        setSaveConfirmOpen(false);
+        if (proceedRef.current) {
+            const p = proceedRef.current;
+            proceedRef.current = null;
+            resetRef.current = null;
+            p();
+            return;
+        }
+        discardAndLeave(() => navigate(-1));
+    }, [navigate]);
 
     useFormShortcuts({ onSave: () => handleSaveRef.current() });
 
@@ -563,7 +594,8 @@ const SalesOrderForm: React.FC = () => {
     useEffect(() => {
         loadCustomers({ limit: 1000 });
         if (can("employees.view")) loadEmployees({ limit: 500, status: "active" });
-    }, [loadCustomers, loadEmployees, can]);
+        loadRoles(1, 500);
+    }, [loadCustomers, loadEmployees, loadRoles, can]);
 
     // ─── Auto-focus Order Items table in Edit Mode ───────────────────
     useEffect(() => {
@@ -642,16 +674,45 @@ const SalesOrderForm: React.FC = () => {
         [salesProducts]
     );
 
+    const roleOptions = useMemo(() => [
+        { value: "", label: "All Roles" },
+        ...roles.map((r: any) => ({
+            value: String(r.id),
+            label: r.name,
+        }))
+    ], [roles]);
+
     const selectedSourceEmployeeId = watch("sourceEmployeeId");
-    const employeeOptions = useMemo(() =>
-        employees
-            .filter((e: any) => e.status === "active" || (selectedSourceEmployeeId && String(e.id) === String(selectedSourceEmployeeId)))
-            .map((e: any) => ({
-                value: String(e.id),
-                label: e.fullName || e.name || e.empName || e.empCode || `Employee #${e.id}`,
-            })),
-        [employees, selectedSourceEmployeeId]
-    );
+    const employeeOptions = useMemo(() => {
+        let filtered = employees.filter((e: any) =>
+            e.status === "active" || (selectedSourceEmployeeId && String(e.id) === String(selectedSourceEmployeeId))
+        );
+
+        if (selectedRoleId) {
+            filtered = filtered.filter((e: any) => {
+                const empRoleId = getEmployeeRoleId(e);
+                return empRoleId === selectedRoleId || (selectedSourceEmployeeId && String(e.id) === String(selectedSourceEmployeeId));
+            });
+        }
+
+        return filtered.map((e: any) => ({
+            value: String(e.id),
+            label: e.fullName || e.name || e.empName || e.empCode || `Employee #${e.id}`,
+        }));
+    }, [employees, selectedRoleId, selectedSourceEmployeeId]);
+
+    // Auto-detect & sync role from selected employee if role is not manually picked
+    useEffect(() => {
+        if (selectedSourceEmployeeId && employees.length > 0) {
+            const emp = employees.find(e => String(e.id) === String(selectedSourceEmployeeId));
+            if (emp) {
+                const empRoleId = getEmployeeRoleId(emp);
+                if (empRoleId && !selectedRoleId) {
+                    setSelectedRoleId(empRoleId);
+                }
+            }
+        }
+    }, [selectedSourceEmployeeId, employees, selectedRoleId]);
 
     // ─── Watched fields ──────────────────────────────────────────────
     const selectedCustomerId = watch("customerId");
@@ -690,6 +751,7 @@ const SalesOrderForm: React.FC = () => {
         if (justResetRef.current) { justResetRef.current = false; return; }
         if (!ORDER_SOURCE_NEEDS_EMPLOYEE.includes(orderSource ?? "")) {
             setValue("sourceEmployeeId", null, { shouldValidate: false });
+            setSelectedRoleId("");
         }
         if (!ORDER_SOURCE_NEEDS_REFERRAL.includes(orderSource ?? "")) {
             setValue("referredByCustomerId", null, { shouldValidate: false });
@@ -1079,23 +1141,56 @@ const SalesOrderForm: React.FC = () => {
                             )} />
                         </div>
 
-                        {/* Employee dropdown — shown for SALES_PERSON, TELE_CALLING, WALK_IN, WHATSAPP */}
+                        {/* Employee Role & Employee dropdowns — shown for SALES_PERSON, TELE_CALLING, WALK_IN, WHATSAPP */}
                         {ORDER_SOURCE_NEEDS_EMPLOYEE.includes(orderSource ?? "") && (
-                            <div>
-                                <Controller name="sourceEmployeeId" control={control} render={({ field }) => (
+                            <>
+                                <div>
                                     <AutocompleteInput
                                         horizontal
-                                        label="Employee"
-                                        name={field.name}
-                                        value={field.value ?? ""}
-                                        options={employeeOptions}
-                                        required
-                                        onChange={(val) => field.onChange({ target: { name: field.name, value: val } })}
-                                        placeholder="Type to search..."
+                                        label="Employee Role"
+                                        name="employeeRoleFilter"
+                                        value={selectedRoleId}
+                                        options={roleOptions}
+                                        onChange={(val) => {
+                                            setSelectedRoleId(val);
+                                            if (val && selectedSourceEmployeeId) {
+                                                const emp = employees.find(e => String(e.id) === String(selectedSourceEmployeeId));
+                                                const empRoleId = getEmployeeRoleId(emp);
+                                                if (empRoleId && empRoleId !== val) {
+                                                    setValue("sourceEmployeeId", null, { shouldValidate: true });
+                                                }
+                                            }
+                                        }}
+                                        placeholder="All Roles"
                                     />
-                                )} />
-                                <Err message={errors.sourceEmployeeId?.message} />
-                            </div>
+                                </div>
+                                <div>
+                                    <Controller name="sourceEmployeeId" control={control} render={({ field }) => (
+                                        <AutocompleteInput
+                                            horizontal
+                                            label="Employee"
+                                            name={field.name}
+                                            value={field.value ?? ""}
+                                            options={employeeOptions}
+                                            required
+                                            onChange={(val) => {
+                                                field.onChange({ target: { name: field.name, value: val } });
+                                                if (val) {
+                                                    const emp = employees.find(e => String(e.id) === String(val));
+                                                    if (emp) {
+                                                        const empRoleId = getEmployeeRoleId(emp);
+                                                        if (empRoleId && !selectedRoleId) {
+                                                            setSelectedRoleId(empRoleId);
+                                                        }
+                                                    }
+                                                }
+                                            }}
+                                            placeholder="Type to search..."
+                                        />
+                                    )} />
+                                    <Err message={errors.sourceEmployeeId?.message} />
+                                </div>
+                            </>
                         )}
 
                         {/* Customer + free-text referral — shown for REFERRAL */}
@@ -1145,10 +1240,12 @@ const SalesOrderForm: React.FC = () => {
 
                         <BusyItemsTable
                             columns={orderItemColumns}
-                            rows={fields}
+                            rows={watchedItems?.length ? watchedItems : fields}
                             onAdd={() => append({ salesProductId: "", orderQuantity: "", unit: "Pcs.", unitPrice: "", components: [] })}
                             onRemove={(i) => remove(i)}
-                            editable={false}
+                            emptyRow={{ salesProductId: "", orderQuantity: "", unit: "Pcs.", unitPrice: "", components: [] }}
+                            editable={preloadedOrder?.status !== "INVOICED"}
+                            isRowDeletable={(_row, _index) => (watchedItems || fields).length > 1}
                             expandable
                             canExpand={(_row, i) => Boolean(watchedItems?.[i]?.salesProductId)}
                             expandedIndex={expandedItemIndex}
@@ -1160,6 +1257,22 @@ const SalesOrderForm: React.FC = () => {
                                 { colKey: "orderQuantity", value: (watchedItems || []).reduce((s: number, it: any) => s + (Number(it?.orderQuantity) || 0), 0) },
                             ]}
                             visibleRows={10}
+                            getFieldBeforeTable={() => {
+                                const emp = document.querySelector('input[name="sourceEmployeeId"]') as HTMLElement | null;
+                                if (emp && !emp.hasAttribute("disabled") && !(emp as any).disabled) return emp;
+                                const role = document.querySelector('input[name="employeeRoleFilter"]') as HTMLElement | null;
+                                if (role && !role.hasAttribute("disabled") && !(role as any).disabled) return role;
+                                const src = document.querySelector('input[name="orderSource"]') as HTMLElement | null;
+                                if (src && !src.hasAttribute("disabled") && !(src as any).disabled) return src;
+                                const mob = document.querySelector('input[name="mobile"]') as HTMLElement | null;
+                                if (mob && !mob.hasAttribute("disabled") && !(mob as any).disabled) return mob;
+                                return document.querySelector('input[name="customerId"]') as HTMLElement | null;
+                            }}
+                            getFieldAfterTable={() => {
+                                const narration = document.querySelector('textarea[name="narration"]') as HTMLElement | null;
+                                if (narration && !narration.hasAttribute("disabled") && !(narration as any).disabled) return narration;
+                                return document.querySelector('button[type="submit"]') as HTMLElement | null;
+                            }}
                         />
                     </div>
 
@@ -1194,7 +1307,7 @@ const SalesOrderForm: React.FC = () => {
                         />
                         {preloadedOrder?.status !== "INVOICED" && (
                             <>
-                                <CustomButton text="Clear" variant="danger" onClick={() => reset(isEditMode && editValuesRef.current ? editValuesRef.current : defaultValues)} disabled={isSubmitting} />
+                                <CustomButton text="Clear" variant="danger" onClick={() => { setSelectedRoleId(""); reset(isEditMode && editValuesRef.current ? editValuesRef.current : defaultValues); }} disabled={isSubmitting} />
                                 {(!targetId || preloadedOrder?.status === "DRAFT") && (
                                     <CustomButton variant="secondary" text={isSubmitting ? "Saving..." : "Save as Draft"} type="button" onClick={() => { cleanEmptyRows(); handleSubmit((data) => onSubmit(data as unknown as SalesOrderFormValues, "draft"), onFormError)(); }} disabled={isSubmitting} />
                                 )}
@@ -1336,9 +1449,9 @@ const SalesOrderForm: React.FC = () => {
 
         <CommonConfirmModal
             show={saveConfirmOpen}
-            onHide={() => { setSaveConfirmOpen(false); if (resetRef.current) { const r = resetRef.current; proceedRef.current = null; resetRef.current = null; r(); } setTimeout(() => lastFocusedRef.current?.focus(), 50); }}
+            onHide={handleResume}
             onConfirm={() => { setSaveConfirmOpen(false); handleSaveRef.current(); }}
-            onCancel={() => { setSaveConfirmOpen(false); if (proceedRef.current) { const p = proceedRef.current; proceedRef.current = null; resetRef.current = null; p(); return; } navigate(-1); }}
+            onCancel={handleDiscard}
             title="Discard Changes?"
             message="Are you sure you want to leave? Any unsaved order details will be lost."
             warningText="Save to keep your changes, or Discard to leave."
