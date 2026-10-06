@@ -148,8 +148,10 @@ const config = {
     inventory: {
         eodStock: "/inventory/eod-stock",
     },
-    routes: {
-        base: "/routes",
+    salesRep: {
+        base: "/sales-reps",
+        nextCode: "/sales-reps/next-code",
+        myCustomers: "/sales-reps/my-customers",
     },
 }
 export default config;

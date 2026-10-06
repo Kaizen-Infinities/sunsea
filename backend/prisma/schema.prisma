@@ -109,7 +109,7 @@ model Employee {
   salesOrdersAsSource        SalesOrder[]                 @relation("SalesOrderSourceEmployee")
   dailyPlanOperators         DailyPlanOperator[]
   shiftRecordOperators       ProductShiftRecordOperator[]
-  routeAssignments           RouteAssignment[]
+  salesRep                   SalesRep?
 
   @@index([departmentId])
   @@index([roleId])
@@ -373,7 +373,8 @@ model Customer {
   salesOrdersAsReferral SalesOrder[]             @relation("SalesOrderReferredBy")
   accountLedger         AccountLedger?
   salesReturns          SalesReturn[]
-  deliveryRouteStops    DeliveryRouteStop[]
+  salesRepAllocations   SalesRepCustomer[]
+  salesRepDailyEntries  SalesRepDailyEntry[]
 
   @@unique([companyId, customerCode])
   @@index([companyId, status], map: "idx_cust_company_status")
@@ -420,8 +421,11 @@ model Company {
   createdAt      DateTime        @default(now()) @db.Timestamptz(6)
   updatedAt      DateTime        @updatedAt @db.Timestamptz(6)
   businessPlaces BusinessPlace[]
-  customers      Customer[]
-  expenses       Expense[]
+  customers          Customer[]
+  salesReps          SalesRep[]
+  salesRepCustomers  SalesRepCustomer[]
+  salesRepDailyEntries SalesRepDailyEntry[]
+  expenses           Expense[]
   invoiceSetting InvoiceSetting?
   whatsappConfig WhatsappConfig?
 
@@ -2440,57 +2444,78 @@ model EmployeePermanentDeduction {
   @@map("employee_permanent_deductions")
 }
 
-model DeliveryRoute {
-  id              String              @id @default(uuid()) @db.Uuid
-  code            String              @unique @db.VarChar(30)
-  name            String              @db.VarChar(160)
-  originCity      String              @default("MADURAI") @db.VarChar(80)
-  destinationCity String?             @db.VarChar(80)
-  description     String?             @db.VarChar(500)
-  isActive        Boolean             @default(true)
-  createdAt       DateTime            @default(now()) @db.Timestamptz(6)
-  updatedAt       DateTime            @updatedAt @db.Timestamptz(6)
+// ─── Sales Rep & Customer Allocation Module ───────────────────────────────────
+
+model SalesRep {
+  id              String             @id @default(uuid()) @db.Uuid
+  companyId       String             @db.Uuid
+  repCode         String             @unique @db.VarChar(30)
+  employeeId      BigInt             @unique
+  assignedAreas   Json?              @map("assigned_areas")
+  region          String?            @db.VarChar(100)
+  status          String             @default("Active") @db.VarChar(20)
+  remarks         String?            @db.Text
   
-  stops           DeliveryRouteStop[]
-  assignments     RouteAssignment[]
+  createdAt       DateTime           @default(now()) @db.Timestamptz(6)
+  updatedAt       DateTime           @updatedAt @db.Timestamptz(6)
 
-  @@map("delivery_routes")
-}
+  company         Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee        Employee           @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  allocatedCustomers SalesRepCustomer[]
+  dailyEntries    SalesRepDailyEntry[]
 
-model DeliveryRouteStop {
-  id           String        @id @default(uuid()) @db.Uuid
-  routeId      String        @db.Uuid
-  route        DeliveryRoute @relation(fields: [routeId], references: [id], onDelete: Cascade)
-  customerId   String?       @db.Uuid
-  customer     Customer?     @relation(fields: [customerId], references: [id], onDelete: SetNull)
-  customerName String        @db.VarChar(160)
-  city         String        @db.VarChar(80)
-  sequence     Int           @default(1)
-  week         String        @db.VarChar(20)
-  day          String        @db.VarChar(20)
-  plannedTime  String?       @db.VarChar(30)
-  remarks      String?       @db.VarChar(100)
-  createdAt    DateTime      @default(now()) @db.Timestamptz(6)
-  updatedAt    DateTime      @updatedAt @db.Timestamptz(6)
-
-  @@index([routeId])
-  @@index([customerId])
-  @@map("delivery_route_stops")
-}
-
-model RouteAssignment {
-  id         String        @id @default(uuid()) @db.Uuid
-  routeId    String        @db.Uuid
-  route      DeliveryRoute @relation(fields: [routeId], references: [id], onDelete: Cascade)
-  employeeId BigInt
-  employee   Employee      @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-  status     String        @default("ACTIVE") @db.VarChar(30)
-  notes      String?       @db.VarChar(500)
-  createdAt  DateTime      @default(now()) @db.Timestamptz(6)
-  updatedAt  DateTime      @updatedAt @db.Timestamptz(6)
-
-  @@unique([routeId, employeeId])
+  @@index([companyId, status])
   @@index([employeeId])
-  @@index([routeId])
-  @@map("route_assignments")
+  @@map("sales_reps")
 }
+
+model SalesRepCustomer {
+  id              String      @id @default(uuid()) @db.Uuid
+  salesRepId      String      @db.Uuid
+  customerId      String      @db.Uuid
+  companyId       String      @db.Uuid
+  allocatedDate   DateTime    @default(now()) @db.Timestamptz(6)
+  status          String      @default("Active") @db.VarChar(20)
+  
+  createdAt       DateTime    @default(now()) @db.Timestamptz(6)
+  updatedAt       DateTime    @updatedAt @db.Timestamptz(6)
+
+  salesRep        SalesRep    @relation(fields: [salesRepId], references: [id], onDelete: Cascade)
+  customer        Customer    @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  company         Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([salesRepId, customerId])
+  @@index([salesRepId])
+  @@index([customerId])
+  @@index([companyId])
+  @@map("sales_rep_customers")
+}
+
+model SalesRepDailyEntry {
+  id              String      @id @default(uuid()) @db.Uuid
+  companyId       String      @db.Uuid
+  salesRepId      String?     @db.Uuid
+  customerId      String      @db.Uuid
+  entryDate       DateTime    @db.Date
+  
+  collectedAmount Decimal     @default(0) @db.Decimal(12, 2)
+  paymentMode     String      @default("CASH") @db.VarChar(30)
+  referenceNo     String?     @db.VarChar(100)
+  
+  promisedDate    DateTime?   @db.Date
+  remarks         String?     @db.Text
+  status          String      @default("COMPLETED") @db.VarChar(30)
+
+  createdAt       DateTime    @default(now()) @db.Timestamptz(6)
+  updatedAt       DateTime    @updatedAt @db.Timestamptz(6)
+
+  company         Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  salesRep        SalesRep?   @relation(fields: [salesRepId], references: [id], onDelete: SetNull)
+  customer        Customer    @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, salesRepId, entryDate])
+  @@index([promisedDate])
+  @@map("sales_rep_daily_entries")
+}
+
+

@@ -27,15 +27,11 @@ const startServer = async (): Promise<void> => {
     // Returns true only on a fresh install (DB was empty).
     const isFirstRun = await bootstrapAdmin(prisma);
 
-    // Seed system ledgers only on fresh install — on subsequent restarts the
-    // accounts service memoises existence itself so this avoids an extra query.
-    if (isFirstRun) {
-      try {
-        await accountsService.ensureSystemLedgersExist();
-        console.log("✅ System ledgers verified");
-      } catch (err) {
-        console.error("⚠️  System ledger seed failed:", err);
-      }
+    try {
+      await accountsService.ensureSystemLedgersExist();
+      console.log("✅ System & Sales Rep ledgers verified");
+    } catch (err) {
+      console.error("⚠️  System ledger verification failed:", err);
     }
 
     const server = http.createServer(app);

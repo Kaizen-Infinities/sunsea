@@ -214,34 +214,41 @@ function BusyItemsTable<T extends Record<string, any>>({
   }, [columns]);
 
   // ── Keyboard nav ──────────────────────────────────────────────
-  const focus = useCallback((r: number, c: number) => {
+  const focus = useCallback((r: number, c: number, direction: "right" | "left" | "none" = "none") => {
     const doFocus = () => {
       const t = tableRef.current;
       if (!t) return false;
-      const cell = t.querySelector(`[data-r="${r}"][data-c="${c}"]`) as HTMLElement | null;
-      if (!cell) return false;
-      // Try to focus an input/select inside the cell first, otherwise focus the cell itself
-      const el = cell.querySelector("[data-nav]:not([disabled]), input:not([disabled]), select:not([disabled]), [role='combobox']:not([disabled]), [tabindex]:not([tabindex='-1'])") as HTMLElement | null;
-      if (el) {
-        el.focus();
-        if (el instanceof HTMLInputElement && el.type !== "button" && el.type !== "checkbox") {
-          try { el.select(); } catch {}
+      let targetCol = c;
+      while (targetCol >= 0 && targetCol < columns.length) {
+        const cell = t.querySelector(`[data-r="${r}"][data-c="${targetCol}"]`) as HTMLElement | null;
+        if (cell) {
+          const el = cell.querySelector("[data-nav]:not([disabled]), input:not([disabled]), select:not([disabled]), [role='combobox']:not([disabled]), [tabindex]:not([tabindex='-1'])") as HTMLElement | null;
+          if (el) {
+            el.focus();
+            if (el instanceof HTMLInputElement && el.type !== "button" && el.type !== "checkbox") {
+              try { el.select(); } catch {}
+            }
+            return true;
+          }
         }
-        return true;
-      } else {
-        cell.focus();
-        return true;
+        if (direction === "right") {
+          targetCol++;
+        } else if (direction === "left") {
+          targetCol--;
+        } else {
+          break;
+        }
       }
+      return false;
     };
     if (!doFocus()) {
       setTimeout(doFocus, 30);
       setTimeout(doFocus, 80);
     }
-  }, []);
+  }, [columns.length]);
 
   const onKey = useCallback((e: React.KeyboardEvent) => {
     const tgt = e.target as HTMLElement;
-
     // ── F9: Delete Row / Delete Bill Sundry (Busy ERP style) ──
     if (e.key === "F9") {
       e.preventDefault();
@@ -268,8 +275,20 @@ function BusyItemsTable<T extends Record<string, any>>({
       return;
     }
 
-    // If inside an open autocomplete dropdown, let AutocompleteInput handle the keys
-    if (tgt.closest("[data-dropdown-open='true']")) return;
+    // If inside an autocomplete dropdown (open or closed), let AutocompleteInput handle dropdown keys
+    if (tgt.closest("[data-autocomplete]") || tgt.closest("[data-dropdown-open='true']")) {
+      if (
+        e.key === "ArrowDown" ||
+        e.key === "ArrowUp" ||
+        e.key === "Enter" ||
+        e.key === " " ||
+        e.key === "F2" ||
+        e.key === "Escape" ||
+        (e.altKey && e.key === "ArrowDown")
+      ) {
+        return;
+      }
+    }
 
     // If inside a cell explicitly marked to let Enter/ArrowDown open the autocomplete dropdown, skip handling
     if (tgt.closest("[data-enter-opens-autocomplete]") && (e.key === "Enter" || e.key === "ArrowDown" || (e.altKey && e.key === "ArrowDown"))) return;
@@ -421,18 +440,18 @@ function BusyItemsTable<T extends Record<string, any>>({
       }
 
       if (c < colCount - 1) {
-        focus(r, c + 1);
+        focus(r, c + 1, "right");
       } else if (r < rows.length - 1) {
-        focus(r + 1, 0);
+        focus(r + 1, 0, "right");
       } else {
         // At bottom right: add new row, jump to sibling table, or move to next section
         if (onChange && emptyRow && editable) {
           const newRows = [...rows, { ...emptyRow }];
           onChange(newRows);
-          setTimeout(() => focus(r + 1, 0), 30);
+          setTimeout(() => focus(r + 1, 0, "right"), 30);
         } else if (onAdd && editable) {
           onAdd();
-          setTimeout(() => focus(r + 1, 0), 30);
+          setTimeout(() => focus(r + 1, 0, "right"), 30);
         } else if (propOnNavigateRight && propOnNavigateRight(r, c) !== false) {
           return;
         } else {
@@ -454,9 +473,9 @@ function BusyItemsTable<T extends Record<string, any>>({
       }
 
       if (c > 0) {
-        focus(r, c - 1);
+        focus(r, c - 1, "left");
       } else if (r > 0) {
-        focus(r - 1, lastEditableCol);
+        focus(r - 1, lastEditableCol, "left");
       } else {
         // At top left: navigate to previous form field before table
         const prevField = propGetFieldBefore ? propGetFieldBefore() : getFieldBeforeTable(tableRef.current);
@@ -484,9 +503,9 @@ function BusyItemsTable<T extends Record<string, any>>({
       }
 
       if (c < lastEditableCol) {
-        focus(r, c + 1);
+        focus(r, c + 1, "right");
       } else if (r < rows.length - 1) {
-        focus(r + 1, 0);
+        focus(r + 1, 0, "right");
       } else {
         if (hasData && onChange && emptyRow && editable) {
           const newRows = [...rows, { ...emptyRow }];

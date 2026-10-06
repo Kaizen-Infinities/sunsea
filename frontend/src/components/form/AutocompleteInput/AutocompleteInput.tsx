@@ -138,19 +138,66 @@ const AutocompleteInput: React.FC<AutocompleteInputProps> = ({
     }
   }, [inline]);
 
-  // Close on outside click
+  const openDropdown = useCallback(() => {
+    window.dispatchEvent(
+      new CustomEvent("sunsea:close-autocompletes", {
+        detail: { source: inputRef.current },
+      })
+    );
+    updatePosition();
+    setOpen(true);
+  }, [updatePosition]);
+
+  // Close on outside click, focus movement, or when another autocomplete opens
   useEffect(() => {
-    const handler = (e: MouseEvent) => {
+    if (!open) return;
+
+    const handleClickOutside = (e: MouseEvent) => {
       const target = e.target as Node;
-      if (wrapperRef.current && !wrapperRef.current.contains(target) && listRef.current && !listRef.current.contains(target)) {
+      if (
+        wrapperRef.current &&
+        !wrapperRef.current.contains(target) &&
+        listRef.current &&
+        !listRef.current.contains(target)
+      ) {
         setOpen(false);
         setIsFocused(false);
         setSearch("");
       }
     };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, []);
+
+    const handleFocusOutside = (e: FocusEvent) => {
+      const target = e.target as Node;
+      if (
+        wrapperRef.current &&
+        !wrapperRef.current.contains(target) &&
+        listRef.current &&
+        !listRef.current.contains(target)
+      ) {
+        setOpen(false);
+        setIsFocused(false);
+        setSearch("");
+      }
+    };
+
+    const handleGlobalClose = (e: any) => {
+      if (e.detail?.source !== inputRef.current) {
+        setOpen(false);
+        setIsFocused(false);
+        setSearch("");
+      }
+    };
+
+    document.addEventListener("mousedown", handleClickOutside);
+    document.addEventListener("focusin", handleFocusOutside);
+    window.addEventListener("sunsea:close-autocompletes" as any, handleGlobalClose);
+
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("focusin", handleFocusOutside);
+      window.removeEventListener("sunsea:close-autocompletes" as any, handleGlobalClose);
+    };
+  }, [open]);
 
   // Reposition on scroll/resize
   useEffect(() => {
@@ -169,31 +216,122 @@ const AutocompleteInput: React.FC<AutocompleteInputProps> = ({
     setOpen(false);
     setIsFocused(false);
     setSearch("");
+    if (inline) {
+      moveToNextCell();
+    }
+  };
+
+  const moveToNextCell = () => {
+    const cell = inputRef.current?.closest("[data-r][data-c]");
+    const r = cell ? Number(cell.getAttribute("data-r")) : null;
+    const c = cell ? Number(cell.getAttribute("data-c")) : null;
+    setTimeout(() => {
+      if (r !== null && c !== null) {
+        for (let nextCol = c + 1; nextCol <= 10; nextCol++) {
+          const nextInput = document.querySelector<HTMLElement>(
+            `[data-r="${r}"][data-c="${nextCol}"] input:not([disabled]), [data-r="${r}"][data-c="${nextCol}"] [data-nav]:not([disabled]), [data-r="${r}"][data-c="${nextCol}"] button:not([disabled])`
+          );
+          if (nextInput) {
+            nextInput.focus();
+            try {
+              (nextInput as HTMLInputElement).select?.();
+            } catch {}
+            return;
+          }
+        }
+      }
+    }, 40);
+  };
+
+  const moveToPrevCell = () => {
+    const cell = inputRef.current?.closest("[data-r][data-c]");
+    const r = cell ? Number(cell.getAttribute("data-r")) : null;
+    const c = cell ? Number(cell.getAttribute("data-c")) : null;
+    setTimeout(() => {
+      if (r !== null && c !== null) {
+        for (let prevCol = c - 1; prevCol >= 0; prevCol--) {
+          const prevInput = document.querySelector<HTMLElement>(
+            `[data-r="${r}"][data-c="${prevCol}"] input:not([disabled]), [data-r="${r}"][data-c="${prevCol}"] [data-nav]:not([disabled]), [data-r="${r}"][data-c="${prevCol}"] button:not([disabled])`
+          );
+          if (prevInput) {
+            prevInput.focus();
+            try {
+              (prevInput as HTMLInputElement).select?.();
+            } catch {}
+            return;
+          }
+        }
+      }
+    }, 40);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (!open) {
       if (inline) {
-        if (e.key === "Enter" || e.key === " " || e.key === "F2" || (e.altKey && e.key === "ArrowDown") || e.key === "ArrowDown") {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          e.stopPropagation();
+          moveToNextCell();
+          return;
+        }
+        if (e.key === "ArrowRight") {
+          const input = inputRef.current;
+          if (!input || input.selectionStart === input.value.length || (input.selectionStart === 0 && input.selectionEnd === input.value.length)) {
+            e.preventDefault();
+            e.stopPropagation();
+            moveToNextCell();
+            return;
+          }
+        }
+        if (e.key === "ArrowLeft") {
+          const input = inputRef.current;
+          if (!input || input.selectionStart === 0) {
+            e.preventDefault();
+            e.stopPropagation();
+            moveToPrevCell();
+            return;
+          }
+        }
+        if (e.key === " " || e.key === "F2" || (e.altKey && e.key === "ArrowDown") || e.key === "ArrowDown" || e.key === "ArrowUp") {
           e.preventDefault();
           e.stopPropagation();
           setIsFocused(true);
           setSearch("");
-          updatePosition();
-          setOpen(true);
+          openDropdown();
+          return;
         }
         return;
       }
       if (e.key === "F2" || (e.altKey && e.key === "ArrowDown") || e.key === "ArrowDown") {
         e.preventDefault();
         e.stopPropagation();
-        updatePosition();
-        setOpen(true);
+        openDropdown();
         return;
       }
       // Dropdown closed: let arrows and enter bubble to useFormKeyboardNav
       return;
     }
+
+    // Dropdown is open:
+    if (inline && e.key === "ArrowRight") {
+      e.preventDefault();
+      e.stopPropagation();
+      if (filtered[highlightIdx] && !filtered[highlightIdx].disabled) {
+        select(filtered[highlightIdx].value);
+      } else {
+        setOpen(false);
+        moveToNextCell();
+      }
+      return;
+    }
+    if (inline && e.key === "ArrowLeft") {
+      e.preventDefault();
+      e.stopPropagation();
+      setOpen(false);
+      moveToPrevCell();
+      return;
+    }
+
     // Dropdown is open — handle dropdown navigation
     if (e.key === "ArrowDown") {
       e.preventDefault();
@@ -242,23 +380,16 @@ const AutocompleteInput: React.FC<AutocompleteInputProps> = ({
         last--;
       }
       setHighlightIdx(last >= 0 ? last : 0);
-    } else if (e.key === "Enter") {
+    } else if (e.key === "Enter" || e.key === "Tab") {
       e.preventDefault();
       e.stopPropagation();
       if (filtered[highlightIdx] && !filtered[highlightIdx].disabled) {
         select(filtered[highlightIdx].value);
       } else {
         setOpen(false);
-      }
-    } else if (e.key === "Tab") {
-      if (filtered[highlightIdx] && !filtered[highlightIdx].disabled) {
-        select(filtered[highlightIdx].value);
-      } else {
-        setOpen(false);
-      }
-      if (inline) {
-        e.preventDefault();
-        e.stopPropagation();
+        if (inline) {
+          moveToNextCell();
+        }
       }
     } else if (e.key === "Escape") {
       e.preventDefault();
@@ -309,8 +440,7 @@ const AutocompleteInput: React.FC<AutocompleteInputProps> = ({
                 if (disabled) return;
                 setIsFocused(true);
                 setSearch("");
-                updatePosition();
-                setOpen(true);
+                openDropdown();
                 setTimeout(() => inputRef.current?.focus(), 0);
               }}
               onFocus={() => {
@@ -324,8 +454,7 @@ const AutocompleteInput: React.FC<AutocompleteInputProps> = ({
                   e.stopPropagation();
                   setIsFocused(true);
                   setSearch("");
-                  updatePosition();
-                  setOpen(true);
+                  openDropdown();
                   setTimeout(() => inputRef.current?.focus(), 0);
                 }
               }}
@@ -367,24 +496,33 @@ const AutocompleteInput: React.FC<AutocompleteInputProps> = ({
               setIsFocused(true);
               setSearch("");
               if ((!inline || openOnFocus) && !preventOpenOnFocus) {
-                updatePosition();
-                setOpen(true);
+                openDropdown();
               }
+            }}
+            onBlur={(e) => {
+              const related = e.relatedTarget as Node | null;
+              if (
+                wrapperRef.current?.contains(related) ||
+                listRef.current?.contains(related)
+              ) {
+                return;
+              }
+              setOpen(false);
+              setIsFocused(false);
+              setSearch("");
             }}
             onClick={() => {
               if (disabled) return;
               setIsFocused(true);
-              if (!preventOpenOnFocus) {
-                updatePosition();
-                setOpen(true);
+              if ((!inline || openOnFocus) && !preventOpenOnFocus) {
+                openDropdown();
               }
             }}
             onChange={(e) => {
               if (disabled) return;
               setSearch(e.target.value);
               if (!open) {
-                updatePosition();
-                setOpen(true);
+                openDropdown();
               }
             }}
             title={inline && error ? error : undefined}

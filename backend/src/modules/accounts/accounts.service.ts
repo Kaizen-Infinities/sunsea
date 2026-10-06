@@ -104,6 +104,12 @@ class AccountsService {
         });
       }
     }
+
+    try {
+      await this.syncAllSalesRepLedgers(db);
+    } catch (e) {
+      console.warn("[System Ledgers] Failed to sync sales rep ledgers:", e);
+    }
   }
 
   async getLedgers(params: {
@@ -1571,6 +1577,106 @@ class AccountsService {
 
   async ensureSupplierLedger(supplier: { id: number; supplierCode: string; legalName: string }, txClient?: Prisma.TransactionClient) {
     return this.ensurePartyLedger({ type: "SUPPLIER", id: supplier.id, code: supplier.supplierCode, name: supplier.legalName }, txClient);
+  }
+
+  async ensureSalesRepLedger(
+    rep: {
+      id?: string;
+      repCode: string;
+      employee?: { fullName?: string | null } | null;
+      name?: string;
+    },
+    txClient?: Prisma.TransactionClient
+  ) {
+    const db = txClient || prisma;
+    const ledgerCode = `REP-${rep.repCode.toUpperCase()}`;
+
+    const existing = await db.accountLedger.findFirst({
+      where: {
+        OR: [
+          { code: ledgerCode },
+          { name: { contains: `(${rep.repCode})`, mode: "insensitive" } },
+        ],
+      },
+    });
+
+    const displayName = rep.employee?.fullName
+      ? `${rep.employee.fullName} (${rep.repCode})`
+      : rep.name || `Sales Rep (${rep.repCode})`;
+
+    if (existing) {
+      if (existing.name !== displayName || existing.group !== "Sales Representatives") {
+        return db.accountLedger.update({
+          where: { id: existing.id },
+          data: {
+            name: displayName,
+            group: "Sales Representatives",
+          },
+        });
+      }
+      return existing;
+    }
+
+    return db.accountLedger.create({
+      data: {
+        code: ledgerCode,
+        name: displayName,
+        type: LedgerType.ASSET,
+        group: "Sales Representatives",
+        isActive: true,
+      },
+    });
+  }
+
+  async ensureSalesRepSettlementLedger(txClient?: Prisma.TransactionClient) {
+    const db = txClient || prisma;
+    const ledgerCode = "REP-SETTLE-001";
+    const existing = await db.accountLedger.findFirst({
+      where: { code: ledgerCode },
+    });
+    if (existing) return existing;
+    return db.accountLedger.create({
+      data: {
+        code: ledgerCode,
+        name: "Sales Rep Cash Settlements & Handovers",
+        type: LedgerType.ASSET,
+        group: "Sales Rep Settlements",
+        isActive: true,
+      },
+    });
+  }
+
+  async ensureSalesRepExpenseLedger(txClient?: Prisma.TransactionClient) {
+    const db = txClient || prisma;
+    const ledgerCode = "REP-EXP-001";
+    const existing = await db.accountLedger.findFirst({
+      where: { code: ledgerCode },
+    });
+    if (existing) return existing;
+    return db.accountLedger.create({
+      data: {
+        code: ledgerCode,
+        name: "Sales Rep Route & Field Expenses",
+        type: LedgerType.EXPENSE,
+        group: "Indirect Expenses",
+        isActive: true,
+      },
+    });
+  }
+
+  async syncAllSalesRepLedgers(txClient?: Prisma.TransactionClient) {
+    const db = txClient || prisma;
+    const reps = await db.salesRep.findMany({
+      include: {
+        employee: {
+          select: { fullName: true },
+        },
+      },
+    });
+
+    for (const rep of reps) {
+      await this.ensureSalesRepLedger(rep, db);
+    }
   }
 
   /**

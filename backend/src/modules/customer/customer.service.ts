@@ -176,31 +176,39 @@ class CustomerService {
         orderBy,
         skip: (page - 1) * limit,
         take: limit,
-        include: { addresses: true, customerType: true, customerGrade: true }
+        include: {
+          addresses: true,
+          customerType: true,
+          customerGrade: true,
+          salesRepAllocations: {
+            where: { status: "Active" },
+            select: { salesRepId: true },
+          },
+        },
       }),
       prisma.customer.count({ where: whereClause }),
     ]);
 
     // Fetch creator names from User and Admin tables
-    const creatorIds = [...new Set(customers.map(c => c.createdBy).filter(Boolean))];
+    const creatorIds = [...new Set(customers.map((c) => c.createdBy).filter(Boolean))];
 
     // Split IDs into admin IDs and normal user IDs
-    const adminIds = creatorIds.filter(id => id.startsWith('admin_')).map(id => BigInt(id.replace('admin_', '')));
-    const userIds = creatorIds.filter(id => !id.startsWith('admin_'));
+    const adminIds = creatorIds.filter((id) => id.startsWith("admin_")).map((id) => BigInt(id.replace("admin_", "")));
+    const userIds = creatorIds.filter((id) => !id.startsWith("admin_"));
 
     const [admins, users] = await Promise.all([
       adminIds.length > 0 ? prisma.admin.findMany({ where: { id: { in: adminIds } }, select: { id: true, username: true, role: { select: { name: true } } } }) : [],
       userIds.length > 0 ? prisma.user.findMany({ where: { userId: { in: userIds } }, select: { userId: true, username: true, role: { select: { name: true } } } }) : []
     ]);
 
-    const adminMap = new Map(admins.map(a => [`admin_${a.id}`, { name: a.username, role: a.role?.name || 'Super Admin' }]));
-    const userMap = new Map(users.map(u => [u.userId, { name: u.username, role: u.role?.name || 'User' }]));
+    const adminMap = new Map(admins.map((a) => [`admin_${a.id}`, { name: a.username, role: a.role?.name || "Super Admin" }]));
+    const userMap = new Map(users.map((u) => [u.userId, { name: u.username, role: u.role?.name || "User" }]));
 
     const { receivableService } = require("../accounts/receivable.service");
 
     const customersWithCreatorsAndBalance = await Promise.all(
       customers.map(async (customer) => {
-        const creatorInfo = adminMap.get(customer.createdBy) || userMap.get(customer.createdBy) || { name: 'Unknown User', role: 'Unknown Role' };
+        const creatorInfo = adminMap.get(customer.createdBy) || userMap.get(customer.createdBy) || { name: "Unknown User", role: "Unknown Role" };
 
         let netBalance = 0;
         try {
@@ -220,9 +228,11 @@ class CustomerService {
 
         const balanceAmount = Math.abs(netBalance);
         const balanceType = netBalance > 0 ? "Dr" : netBalance < 0 ? "Cr" : "";
+        const assignedSalesRepId = (customer as any).salesRepAllocations?.[0]?.salesRepId || null;
 
         return {
           ...customer,
+          assignedSalesRepId,
           createdUserName: creatorInfo.name,
           createdUserRole: creatorInfo.role,
           netBalance,

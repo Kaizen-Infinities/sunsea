@@ -31,6 +31,7 @@ const DecimalCell: React.FC<DecimalCellProps> = ({
     <input
       type="text"
       inputMode="decimal"
+      data-nav
       value={raw}
       disabled={disabled}
       onFocus={() => {
@@ -47,6 +48,72 @@ const DecimalCell: React.FC<DecimalCellProps> = ({
         focused.current = false;
         const num = parseFloat(raw);
         setRaw(isNaN(num) || (num === 0 && showEmpty) ? "" : num.toFixed(2));
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === "Tab") {
+          e.preventDefault();
+          const cell = (e.target as HTMLElement).closest("[data-r][data-c]");
+          if (cell) {
+            const r = Number(cell.getAttribute("data-r"));
+            const c = Number(cell.getAttribute("data-c"));
+            for (let nextCol = c + 1; nextCol <= 10; nextCol++) {
+              const next = document.querySelector<HTMLElement>(
+                `[data-r="${r}"][data-c="${nextCol}"] input:not([disabled]), [data-r="${r}"][data-c="${nextCol}"] [data-nav]:not([disabled]), [data-r="${r}"][data-c="${nextCol}"] button:not([disabled])`
+              );
+              if (next) {
+                next.focus();
+                try {
+                  (next as HTMLInputElement).select?.();
+                } catch {}
+                break;
+              }
+            }
+          }
+        } else if (e.key === "ArrowRight") {
+          const input = e.currentTarget;
+          if (input.selectionStart === input.value.length) {
+            e.preventDefault();
+            const cell = input.closest("[data-r][data-c]");
+            if (cell) {
+              const r = Number(cell.getAttribute("data-r"));
+              const c = Number(cell.getAttribute("data-c"));
+              for (let nextCol = c + 1; nextCol <= 10; nextCol++) {
+                const next = document.querySelector<HTMLElement>(
+                  `[data-r="${r}"][data-c="${nextCol}"] input:not([disabled]), [data-r="${r}"][data-c="${nextCol}"] [data-nav]:not([disabled]), [data-r="${r}"][data-c="${nextCol}"] button:not([disabled])`
+                );
+                if (next) {
+                  next.focus();
+                  try {
+                    (next as HTMLInputElement).select?.();
+                  } catch {}
+                  break;
+                }
+              }
+            }
+          }
+        } else if (e.key === "ArrowLeft") {
+          const input = e.currentTarget;
+          if (input.selectionStart === 0) {
+            e.preventDefault();
+            const cell = input.closest("[data-r][data-c]");
+            if (cell) {
+              const r = Number(cell.getAttribute("data-r"));
+              const c = Number(cell.getAttribute("data-c"));
+              for (let prevCol = c - 1; prevCol >= 0; prevCol--) {
+                const prev = document.querySelector<HTMLElement>(
+                  `[data-r="${r}"][data-c="${prevCol}"] input:not([disabled]), [data-r="${r}"][data-c="${prevCol}"] [data-nav]:not([disabled]), [data-r="${r}"][data-c="${prevCol}"] button:not([disabled])`
+                );
+                if (prev) {
+                  prev.focus();
+                  try {
+                    (prev as HTMLInputElement).select?.();
+                  } catch {}
+                  break;
+                }
+              }
+            }
+          }
+        }
       }}
       className={className}
       placeholder={placeholder}

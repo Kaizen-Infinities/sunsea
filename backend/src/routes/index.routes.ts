@@ -54,7 +54,7 @@ import payrollRoutes from "../modules/payroll/payroll.routes";
 import dashboardRoutes from "../modules/dashboard/dashboard.routes";
 import categoryRoutes from "../modules/category/category.routes";
 import auditRoutes from "../modules/audit/audit.routes";
-import deliveryRoutes from "../modules/routes/routes.routes";
+import salesRepRoutes from "../modules/sales-rep/sales-rep.routes";
 
 const router = Router();
 
@@ -119,7 +119,7 @@ router.use("/payroll", payrollRoutes);
 router.use("/dashboard", dashboardRoutes);
 router.use("/categories", categoryRoutes);
 router.use("/audit-logs", auditRoutes);
-router.use("/routes", deliveryRoutes);
+router.use("/sales-reps", salesRepRoutes);
 
 router.get("/", (req, res) => {
     res.status(200).json({
