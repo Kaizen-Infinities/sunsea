@@ -253,10 +253,15 @@ function reconstructQuotationItems(orderItems: any[], salesProds: any[], prods: 
                 const igst = Number(first.igstRate ?? 0);
                 const gstRate = igst > 0 ? igst : cgst + sgst;
 
+                const totalPrice = matching.reduce((sum: number, oi: any) => {
+                    return sum + (Number(oi.quotationUnitPrice ?? oi.unitPrice ?? oi.rate ?? 0) * Number(oi.quantity || 0));
+                }, 0);
+                const unitPricePerOrder = qty > 0 ? totalPrice / qty : 0;
+
                 result.push({
                     salesProductId: String(sp.id),
                     orderQuantity: String(qty),
-                    unitPrice: "",
+                    unitPrice: unitPricePerOrder > 0 ? unitPricePerOrder.toFixed(2) : "",
                     gstRate: gstRate > 0 ? String(gstRate) : "",
                     components: spComps.map((c: any) => {
                         const oi = matching.find(item => String(item.productId) === String(c.componentProductId));
