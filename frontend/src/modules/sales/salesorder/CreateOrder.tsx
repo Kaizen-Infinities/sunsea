@@ -19,7 +19,6 @@ import AutocompleteInput from "../../../components/form/AutocompleteInput/Autoco
 import type { AutocompleteOption } from "../../../components/form/AutocompleteInput/AutocompleteInput";
 import CustomButton from "../../../components/ui/Button/Button";
 import BackButton from "../../../components/ui/BackButton/BackButton";
-import TextArea from "../../../components/form/TextArea/TextArea";
 import { useCustomers } from "../../../hooks/useCustomers";
 import { salesOrderService } from "../../../services/salesOrderService";
 import { useEmployees } from "../../../hooks/useEmployees";
@@ -30,6 +29,7 @@ import { companyService } from "../../../services/companyService";
 import { salesInvoiceService } from "../../../services/salesInvoiceService";
 import { usePermission } from "../../../hooks/usePermission";
 import { formatDate } from "../../../utils/dateUtils";
+import { formatAmountOnBlur } from "../../../utils/pricingUtils";
 
 // ─── Zod Schemas ──────────────────────────────────────────────────────────────
 
@@ -176,6 +176,40 @@ function getEmployeeRoleId(emp: any): string {
     return String(emp.roleId ?? emp.role?.id ?? emp.user?.roleId ?? emp.user?.role?.id ?? emp.designationId ?? "");
 }
 
+/** Resolve grade-specific rate for a product or component product */
+function getGradeRateForProduct(prodOrComp: any, gradeName?: string, typeName?: string): number {
+    if (!prodOrComp) return 0;
+    let gr = prodOrComp.gradeRates;
+    if (typeof gr === "string") {
+        try { gr = JSON.parse(gr); } catch {}
+    }
+    if (gr && typeof gr === "object") {
+        if (gradeName) {
+            const gClean = gradeName.toUpperCase().replace(/[^A-Z0-9]/g, "");
+            for (const [k, val] of Object.entries(gr)) {
+                const kClean = k.toUpperCase().replace(/[^A-Z0-9]/g, "");
+                if (kClean === gClean || kClean.endsWith(gClean) || gClean.endsWith(kClean)) {
+                    if (val != null && !isNaN(Number(val)) && Number(val) > 0) {
+                        return Number(val);
+                    }
+                }
+            }
+        }
+        if (typeName) {
+            const tClean = typeName.toUpperCase().replace(/[^A-Z0-9]/g, "");
+            for (const [k, val] of Object.entries(gr)) {
+                const kClean = k.toUpperCase().replace(/[^A-Z0-9]/g, "");
+                if (kClean === tClean || kClean.endsWith(tClean) || tClean.endsWith(kClean)) {
+                    if (val != null && !isNaN(Number(val)) && Number(val) > 0) {
+                        return Number(val);
+                    }
+                }
+            }
+        }
+    }
+    return Number(prodOrComp.rate || prodOrComp.b2b || prodOrComp.mrp || 0);
+}
+
 /** Reconstruct form items from saved SalesOrder items and SalesProducts */
 type FormItem = { salesProductId: string; orderQuantity: string; unit?: string; unitPrice?: string; components: ComponentItem[] };
 
@@ -219,6 +253,12 @@ function reconstructFormItems(orderItems: any[], salesProducts: any[]): FormItem
         const perUnit = Number(matchingSpComp?.quantity || 1);
         const calcOrderQty = Math.max(1, Math.round(Number(firstMatch.quantity || 1) / perUnit));
 
+        // Calculate total price from all component items
+        const totalPrice = items.reduce((sum: number, oi: any) => {
+            return sum + (Number(oi.quotationUnitPrice ?? oi.unitPrice ?? oi.rate ?? 0) * Number(oi.quantity || 0));
+        }, 0);
+        const reconstructedUnitPrice = calcOrderQty > 0 ? (totalPrice / calcOrderQty) : 0;
+
         const components: ComponentItem[] = spComps.map((c: any) => {
             const compPerUnit = Number(c.quantity || 1);
             const oi = items.find(
@@ -237,7 +277,7 @@ function reconstructFormItems(orderItems: any[], salesProducts: any[]): FormItem
             salesProductId: spIdStr,
             orderQuantity: String(calcOrderQty),
             unit: "Pcs.",
-            unitPrice: (items[0]?.unitPrice ?? items[0]?.rate) != null ? Number(items[0]?.unitPrice ?? items[0]?.rate).toFixed(2) : "0.00",
+            unitPrice: reconstructedUnitPrice > 0 ? reconstructedUnitPrice.toFixed(2) : ((items[0]?.unitPrice ?? items[0]?.rate) != null ? Number(items[0]?.unitPrice ?? items[0]?.rate).toFixed(2) : "0.00"),
             components,
         });
     });
@@ -265,6 +305,11 @@ function reconstructFormItems(orderItems: any[], salesProducts: any[]): FormItem
             const perUnit = Number(matchingSpComp?.quantity || 1);
             const calcOrderQty = Math.max(1, Math.round(Number(firstMatch.quantity || 1) / perUnit));
 
+            const totalPrice = matchingOrderItems.reduce((sum: number, oi: any) => {
+                return sum + (Number(oi.quotationUnitPrice ?? oi.unitPrice ?? oi.rate ?? 0) * Number(oi.quantity || 0));
+            }, 0);
+            const reconstructedUnitPrice = calcOrderQty > 0 ? (totalPrice / calcOrderQty) : 0;
+
             const components: ComponentItem[] = spComps.map((c: any) => {
                 const compPerUnit = Number(c.quantity || 1);
                 const oi = matchingOrderItems.find(
@@ -282,6 +327,8 @@ function reconstructFormItems(orderItems: any[], salesProducts: any[]): FormItem
             result.push({
                 salesProductId: String(sp.id),
                 orderQuantity: String(calcOrderQty),
+                unit: "Pcs.",
+                unitPrice: reconstructedUnitPrice > 0 ? reconstructedUnitPrice.toFixed(2) : "0.00",
                 components,
             });
         }
@@ -368,6 +415,8 @@ const SalesOrderForm: React.FC = () => {
 
     const company = useAppSelector((state) => state.company.data);
     const [showEstimateModal, setShowEstimateModal] = useState(false);
+    const [showPrintOptionsModal, setShowPrintOptionsModal] = useState(false);
+    const [printShowAmount, setPrintShowAmount] = useState(true);
     const [estimateOrderForPdf, setEstimateOrderForPdf] = useState<any | null>(null);
     const [draftRemarks, setDraftRemarks] = useState<Record<string | number, string>>({});
     const [generatingPdf, setGeneratingPdf] = useState(false);
@@ -490,6 +539,12 @@ const SalesOrderForm: React.FC = () => {
     useEffect(() => {
         const handleKeyDown = (e: KeyboardEvent) => {
             if (e.key === "Escape") {
+                if (showPrintOptionsModal) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setShowPrintOptionsModal(false);
+                    return;
+                }
                 if (showEstimateModal) {
                     e.preventDefault();
                     e.stopPropagation();
@@ -513,7 +568,7 @@ const SalesOrderForm: React.FC = () => {
         };
         document.addEventListener("keydown", handleKeyDown, true);
         return () => document.removeEventListener("keydown", handleKeyDown, true);
-    }, [navigate, handleCreateInvoiceNavigate, showEstimateModal]);
+    }, [navigate, handleCreateInvoiceNavigate, showEstimateModal, showPrintOptionsModal]);
 
     // ─── Load company info for inter-state ───────────────────────────
     useEffect(() => {
@@ -723,6 +778,9 @@ const SalesOrderForm: React.FC = () => {
         [selectedCustomerId, customers]
     );
 
+    const customerGradeName = selectedCustomer?.customerGrade?.name || (selectedCustomer as any)?.gradeName || "";
+    const customerTypeName = selectedCustomer?.customerType?.name || (selectedCustomer as any)?.typeName || "";
+
     const mobileOptions = useMemo(() => {
         if (!selectedCustomer) return [];
         const mobile = selectedCustomer.mobile;
@@ -790,13 +848,48 @@ const SalesOrderForm: React.FC = () => {
         [salesProducts]
     );
 
-    // ─── Helper: get product rate ──────────────────────────────────
-    const getProductRate = useCallback((sp: any): string => {
-        if (!sp) return "0.00";
-        if (sp.rate) return Number(sp.rate).toFixed(2);
-        const comp = (sp.components || []).find((c: any) => c.componentProduct?.rate);
-        return comp ? Number(comp.componentProduct.rate).toFixed(2) : "0.00";
+    // ─── Helper: compute sales product unit price from component rates (with customer grade/type) or product rate ───
+    const computeSalesProductUnitPrice = useCallback((sp: any, gradeName?: string, typeName?: string): number => {
+        if (!sp) return 0;
+        const spGradeRate = getGradeRateForProduct(sp, gradeName, typeName);
+        if (spGradeRate > 0 && sp.gradeRates) return spGradeRate;
+
+        const comps = sp.components || [];
+        if (comps.length === 0) {
+            return spGradeRate > 0 ? spGradeRate : Number(sp.rate || sp.price || sp.unitPrice || 0);
+        }
+        const sum = comps.reduce((acc: number, c: any) => {
+            const cp = c.componentProduct;
+            const rate = getGradeRateForProduct(cp, gradeName, typeName);
+            return acc + rate * Number(c.quantity || 1);
+        }, 0);
+        return sum > 0 ? sum : (spGradeRate > 0 ? spGradeRate : Number(sp.rate || sp.price || sp.unitPrice || 0));
     }, []);
+
+    // Re-evaluate item unit prices when customer changes (grade rates may differ)
+    const prevCustomerIdRef = useRef<string | null>(null);
+    useEffect(() => {
+        if (prevCustomerIdRef.current === null) {
+            prevCustomerIdRef.current = selectedCustomerId;
+            return;
+        }
+        if (prevCustomerIdRef.current === selectedCustomerId) return;
+        prevCustomerIdRef.current = selectedCustomerId;
+
+        const currentItems = getValues("items") || [];
+        if (currentItems.length === 0) return;
+
+        currentItems.forEach((item, idx) => {
+            if (!item?.salesProductId) return;
+            const sp = salesProducts.find(s => String(s.id) === String(item.salesProductId));
+            if (sp) {
+                const autoPrice = computeSalesProductUnitPrice(sp, customerGradeName, customerTypeName);
+                if (autoPrice > 0) {
+                    setValue(`items.${idx}.unitPrice`, autoPrice.toFixed(2));
+                }
+            }
+        });
+    }, [selectedCustomerId, customerGradeName, customerTypeName, salesProducts, computeSalesProductUnitPrice, setValue, getValues]);
 
     // ─── Order item columns for BusyItemsTable ────────────────────
     const orderItemColumns: BusyColumn<any>[] = useMemo(() => [
@@ -820,7 +913,7 @@ const SalesOrderForm: React.FC = () => {
                     <div style={{ display: "contents" }} data-enter-opens-autocomplete="true">
                         <AutocompleteInput
                             inline
-                            openOnFocus
+                            showOnlyOnSearch
                             dataNavDefault={isEditMode && index === 0}
                             name={`items.${index}.salesProductId`}
                             value={itemValue?.salesProductId || ""}
@@ -830,7 +923,9 @@ const SalesOrderForm: React.FC = () => {
                             onChange={(spId) => {
                                 const sp = salesProducts.find(s => String(s.id) === spId);
                                 setValue(`items.${index}.salesProductId`, spId);
-                                setValue(`items.${index}.orderQuantity`, "");
+                                setValue(`items.${index}.orderQuantity`, "1");
+                                const autoPrice = sp ? computeSalesProductUnitPrice(sp, customerGradeName, customerTypeName) : 0;
+                                setValue(`items.${index}.unitPrice`, autoPrice > 0 ? autoPrice.toFixed(2) : (sp?.rate ? Number(sp.rate).toFixed(2) : ""));
                                 setValue(`items.${index}.components`, sp ? buildComponents(sp, 1) : []);
                                 // Auto-focus Qty cell so user can type quantity immediately
                                 setTimeout(() => {
@@ -847,7 +942,7 @@ const SalesOrderForm: React.FC = () => {
         {
             key: "orderQuantity",
             header: "Qty",
-            width: "100px",
+            width: "80px",
             align: "center" as const,
             render: (_row: any, index: number) => {
                 const itemValue = watchedItems?.[index];
@@ -867,12 +962,68 @@ const SalesOrderForm: React.FC = () => {
                             setValue(`items.${index}.components`, updated);
                         }}
                         placeholder="0"
-                        className="w-full bg-transparent text-[13px] text-ink text-center outline-none border-none p-0"
+                        className="w-full bg-transparent text-[13px] text-ink text-center outline-none border-none p-0 h-full"
                     />
                 );
             },
         },
-    ], [watchedItems, autocompleteOptions, salesProducts, errors.items, setValue, getProductRate]);
+        {
+            key: "unitPrice",
+            header: "Price (₹)",
+            width: "100px",
+            align: "right" as const,
+            render: (_row: any, index: number) => {
+                const itemValue = watchedItems?.[index];
+                return (
+                    <input
+                        type="text"
+                        inputMode="decimal"
+                        value={itemValue?.unitPrice ?? ""}
+                        onChange={(e) => setValue(`items.${index}.unitPrice`, e.target.value.replace(/[^0-9.]/g, ""))}
+                        onBlur={formatAmountOnBlur((v) => setValue(`items.${index}.unitPrice`, v))}
+                        className="w-full bg-transparent text-[13px] text-ink text-right outline-none border-none p-0 h-full"
+                        placeholder="0.00"
+                    />
+                );
+            },
+        },
+        {
+            key: "amount",
+            header: "Amount (₹)",
+            width: "110px",
+            align: "right" as const,
+            render: (_row: any, index: number) => {
+                const itemValue = watchedItems?.[index];
+                if (!itemValue) return null;
+                const orderQty = Number(itemValue.orderQuantity) || 0;
+                const unitPrice = Number(itemValue.unitPrice) || 0;
+                const subtotal = orderQty * unitPrice;
+                const displayTotal = subtotal > 0 ? subtotal.toFixed(2) : "";
+                return (
+                    <input
+                        type="text"
+                        inputMode="decimal"
+                        value={displayTotal}
+                        onChange={(e) => {
+                            const val = e.target.value.replace(/[^0-9.]/g, "");
+                            const newAmount = Number(val) || 0;
+                            const qty = Number(itemValue.orderQuantity) || 1;
+                            const newPrice = qty > 0 ? newAmount / qty : 0;
+                            setValue(`items.${index}.unitPrice`, newPrice > 0 ? (val.endsWith(".") ? newPrice.toString() : String(newPrice)) : "");
+                        }}
+                        onBlur={formatAmountOnBlur((formattedAmount) => {
+                            const newAmount = Number(formattedAmount) || 0;
+                            const qty = Number(itemValue.orderQuantity) || 1;
+                            const newPrice = qty > 0 ? (newAmount / qty).toFixed(2) : "0.00";
+                            setValue(`items.${index}.unitPrice`, newPrice);
+                        })}
+                        className="w-full bg-transparent text-[13px] text-emerald-500 font-bold text-right outline-none border-none p-0 h-full"
+                        placeholder="0.00"
+                    />
+                );
+            },
+        },
+    ], [watchedItems, autocompleteOptions, salesProducts, errors.items, setValue, computeSalesProductUnitPrice, customerGradeName, customerTypeName, isEditMode]);
 
     // ─── Remove empty rows before submit ───────────────────────────
     const cleanEmptyRows = useCallback(() => {
@@ -891,19 +1042,43 @@ const SalesOrderForm: React.FC = () => {
     const onSubmit = async (data: SalesOrderFormValues, action: "draft" | "quotation" | "order") => {
         setIsSubmitting(true);
         try {
-            const expandedItems: { productId: number; quantity: number; salesProductId: number | null }[] = [];
+            const expandedItems: { productId: number; quantity: number; salesProductId: number | null; unitPrice?: number }[] = [];
 
             data.items.forEach(item => {
                 const spId = item.salesProductId ? Number(item.salesProductId) : null;
-                (item.components || [])
-                    .filter(c => c.included && Number(c.quantity) > 0)
-                    .forEach(c => {
+                const unitPricePerOrder = Number(item.unitPrice) || 0;
+                const includedComps = (item.components || []).filter(c => c.included && Number(c.quantity) > 0);
+                const sp = salesProducts.find(s => String(s.id) === item.salesProductId);
+                const spComps = (sp?.components || []).filter((comp: any) => comp.componentProduct?.productType === "SALES_PRODUCTION");
+
+                const includedCompDefs = includedComps.map(c => {
+                    const def = spComps.find((comp: any) => String(comp.componentProductId) === c.componentProductId);
+                    const rate = Number(def?.componentProduct?.rate ?? 0);
+                    const perUnit = Number(def?.quantity || 1);
+                    return { c, def, rate, perUnit, rateWeight: rate * perUnit };
+                });
+                const totalWeight = includedCompDefs.reduce((sum, d) => sum + d.rateWeight, 0);
+
+                if (includedCompDefs.length > 0) {
+                    includedCompDefs.forEach(({ c, perUnit, rateWeight }) => {
+                        const share = totalWeight > 0 ? rateWeight / totalWeight : 1 / includedCompDefs.length;
+                        const compUnitPrice = unitPricePerOrder > 0 ? (unitPricePerOrder * share) / perUnit : undefined;
+
                         expandedItems.push({
                             productId: Number(c.componentProductId),
                             quantity: Number(c.quantity),
                             salesProductId: spId,
+                            unitPrice: compUnitPrice != null && !isNaN(compUnitPrice) ? Math.max(0, Math.round(compUnitPrice * 10000) / 10000) : undefined,
                         });
                     });
+                } else if (item.salesProductId) {
+                    expandedItems.push({
+                        productId: Number(item.salesProductId),
+                        quantity: Math.max(1, Number(item.orderQuantity) || 1),
+                        salesProductId: spId,
+                        unitPrice: unitPricePerOrder > 0 ? unitPricePerOrder : undefined,
+                    });
+                }
             });
 
             const mergedItems = expandedItems;
@@ -970,7 +1145,7 @@ const SalesOrderForm: React.FC = () => {
     };
 
     // ─── Print / Estimate Modal Handlers ──────────────────────────
-    const handleOpenPrintPreview = useCallback(() => {
+    const openEstimatePreview = useCallback((withAmount: boolean) => {
         const formValues = getValues();
         if (!formValues.customerId) {
             toast.warning("Please select a Customer first.");
@@ -989,6 +1164,8 @@ const SalesOrderForm: React.FC = () => {
         const previewItems = validItems.map((item, idx) => {
             const sp = salesProducts.find((s) => String(s.id) === String(item.salesProductId));
             const itemId = item.salesProductId || `temp-${idx}`;
+            const unitPrice = Number(item.unitPrice) || 0;
+            const quantity = Number(item.orderQuantity) || 0;
             return {
                 id: itemId,
                 productId: item.salesProductId,
@@ -996,8 +1173,11 @@ const SalesOrderForm: React.FC = () => {
                     productName: sp?.salesProductName || sp?.salesProductCode || "Product",
                     productCode: sp?.salesProductCode || "",
                 },
-                quantity: Number(item.orderQuantity) || 0,
+                quantity,
                 unit: item.unit || "Pcs.",
+                rate: unitPrice,
+                unitPrice: unitPrice,
+                amount: quantity * unitPrice,
                 remarks: draftRemarks[itemId] || "",
             };
         });
@@ -1022,9 +1202,28 @@ const SalesOrderForm: React.FC = () => {
             notes: formValues.narration || "",
         };
 
+        setPrintShowAmount(withAmount);
         setEstimateOrderForPdf(previewOrder);
         setShowEstimateModal(true);
     }, [getValues, customers, salesProducts, draftRemarks]);
+
+    const handleOpenPrintPreview = useCallback(() => {
+        const formValues = getValues();
+        if (!formValues.customerId) {
+            toast.warning("Please select a Customer first.");
+            return;
+        }
+
+        const validItems = (formValues.items || []).filter(
+            (item) => item.salesProductId && Number(item.orderQuantity) > 0
+        );
+        if (validItems.length === 0) {
+            toast.warning("Please add at least one item with a quantity greater than 0.");
+            return;
+        }
+
+        setShowPrintOptionsModal(true);
+    }, [getValues]);
 
     const estimateOrderWithDraftRemarks = useMemo(() => {
         if (!estimateOrderForPdf) return null;
@@ -1255,6 +1454,10 @@ const SalesOrderForm: React.FC = () => {
                             )}
                             showTotals={[
                                 { colKey: "orderQuantity", value: (watchedItems || []).reduce((s: number, it: any) => s + (Number(it?.orderQuantity) || 0), 0) },
+                                {
+                                    colKey: "amount",
+                                    value: `₹${(watchedItems || []).reduce((s: number, it: any) => s + ((Number(it?.orderQuantity) || 0) * (Number(it?.unitPrice) || 0)), 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                                },
                             ]}
                             visibleRows={10}
                             getFieldBeforeTable={() => {
@@ -1269,18 +1472,9 @@ const SalesOrderForm: React.FC = () => {
                                 return document.querySelector('input[name="customerId"]') as HTMLElement | null;
                             }}
                             getFieldAfterTable={() => {
-                                const narration = document.querySelector('textarea[name="narration"]') as HTMLElement | null;
-                                if (narration && !narration.hasAttribute("disabled") && !(narration as any).disabled) return narration;
                                 return document.querySelector('button[type="submit"]') as HTMLElement | null;
                             }}
                         />
-                    </div>
-
-                    {/* ── Narration ── */}
-                    <div className="w-full sm:w-1/2">
-                        <Controller name="narration" control={control} render={({ field }) => (
-                            <TextArea label="Narration" name="narration" value={field.value ?? ""} placeholder="Enter narration..." rows={2} onChange={field.onChange} />
-                        )} />
                     </div>
 
                 </form>
@@ -1368,9 +1562,27 @@ const SalesOrderForm: React.FC = () => {
                         <div className="relative transform overflow-hidden rounded-2xl bg-card text-left shadow-xl transition-all sm:my-8 sm:w-full sm:max-w-4xl">
                             {/* Header */}
                             <div className="px-6 py-4 border-b border-line-soft flex items-center justify-between">
-                                <h3 className="text-lg font-bold text-ink">
-                                    Sales Order Confirmation
-                                </h3>
+                                <div className="flex items-center gap-3">
+                                    <h3 className="text-lg font-bold text-ink">
+                                        Sales Order Confirmation
+                                    </h3>
+                                    <div className="inline-flex rounded-lg bg-card-2 p-1 border border-line-soft text-xs">
+                                        <button
+                                            type="button"
+                                            onClick={() => setPrintShowAmount(true)}
+                                            className={`px-3 py-1 rounded-md font-medium transition-all ${printShowAmount ? "bg-emerald-500 text-white shadow" : "text-ink-subtle hover:text-ink"}`}
+                                        >
+                                            With Amount
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => setPrintShowAmount(false)}
+                                            className={`px-3 py-1 rounded-md font-medium transition-all ${!printShowAmount ? "bg-blue-600 text-white shadow" : "text-ink-subtle hover:text-ink"}`}
+                                        >
+                                            Without Amount
+                                        </button>
+                                    </div>
+                                </div>
                                 <button
                                     type="button"
                                     onClick={() => setShowEstimateModal(false)}
@@ -1387,6 +1599,7 @@ const SalesOrderForm: React.FC = () => {
                                         order={estimateOrderWithDraftRemarks}
                                         company={company}
                                         formatDate={formatDate}
+                                        showAmount={printShowAmount}
                                         isEditable={true}
                                         itemRemarks={draftRemarks}
                                         onItemRemarksChange={(id, val) =>
@@ -1425,6 +1638,63 @@ const SalesOrderForm: React.FC = () => {
             </>
         )}
 
+        {/* Print Options Selection Modal */}
+        {showPrintOptionsModal && (
+            <div className="fixed inset-0 z-50 overflow-y-auto no-print" data-escape-guarded={true}>
+                <div
+                    className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm transition-opacity"
+                    onClick={() => setShowPrintOptionsModal(false)}
+                />
+                <div className="flex min-h-full items-center justify-center p-4 text-center">
+                    <div className="relative transform overflow-hidden rounded-2xl bg-card text-left shadow-xl transition-all sm:my-8 sm:w-full sm:max-w-md border border-line">
+                        <div className="px-6 py-4 border-b border-line-soft flex items-center justify-between">
+                            <h3 className="text-base font-bold text-ink flex items-center gap-2">
+                                <FaPrint className="text-blue-500" /> Print / PDF Options
+                            </h3>
+                            <button
+                                type="button"
+                                onClick={() => setShowPrintOptionsModal(false)}
+                                className="rounded-lg p-1 text-ink-subtle hover:bg-card-2 hover:text-ink-muted transition-colors"
+                            >
+                                <FaTimes size={16} />
+                            </button>
+                        </div>
+                        <div className="p-6 space-y-4">
+                            <p className="text-sm text-ink-subtle">
+                                Choose whether you want to generate the estimate with or without price and amounts:
+                            </p>
+                            <div className="grid grid-cols-2 gap-3">
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setShowPrintOptionsModal(false);
+                                        openEstimatePreview(true);
+                                    }}
+                                    className="flex flex-col items-center justify-center p-4 rounded-xl border-2 border-emerald-500/30 hover:border-emerald-500 bg-emerald-500/5 hover:bg-emerald-500/10 text-ink transition-all group cursor-pointer"
+                                >
+                                    <span className="text-2xl mb-1.5 font-bold text-emerald-500">₹</span>
+                                    <span className="font-bold text-sm text-ink">With Amount</span>
+                                    <span className="text-[11px] text-ink-subtle text-center mt-1">Show Price & Total</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setShowPrintOptionsModal(false);
+                                        openEstimatePreview(false);
+                                    }}
+                                    className="flex flex-col items-center justify-center p-4 rounded-xl border-2 border-blue-500/30 hover:border-blue-500 bg-blue-500/5 hover:bg-blue-500/10 text-ink transition-all group cursor-pointer"
+                                >
+                                    <span className="text-2xl mb-1.5 font-bold text-blue-500">📄</span>
+                                    <span className="font-bold text-sm text-ink">Without Amount</span>
+                                    <span className="text-[11px] text-ink-subtle text-center mt-1">Items & Qty only</span>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        )}
+
         {/* Print-Only Estimate Section */}
         {estimateOrderWithDraftRemarks && (
             <div id="print-only-estimate-section-create" className="hidden print:block">
@@ -1432,6 +1702,7 @@ const SalesOrderForm: React.FC = () => {
                     order={estimateOrderWithDraftRemarks}
                     company={company}
                     formatDate={formatDate}
+                    showAmount={printShowAmount}
                 />
             </div>
         )}
@@ -1443,6 +1714,7 @@ const SalesOrderForm: React.FC = () => {
                     order={estimateOrderWithDraftRemarks}
                     company={company}
                     formatDate={formatDate}
+                    showAmount={printShowAmount}
                 />
             </div>
         )}

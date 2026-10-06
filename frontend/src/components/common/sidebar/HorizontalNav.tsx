@@ -574,10 +574,32 @@ const HorizontalNav = () => {
   // State tracking expanded items within dropdown tree
   const [expandedKeys, setExpandedKeys] = useState<Record<string, boolean>>({});
 
-  // Keep all dropdown tree items collapsed by default when menu opens
+  // Auto-expand the active route branch when menu opens so current page (e.g. Sales Order -> Add) is immediately expanded and active
   useEffect(() => {
-    setExpandedKeys({});
-  }, [activeMenuId]);
+    if (!activeMenuId) {
+      setExpandedKeys({});
+      return;
+    }
+    const currentMenu = filteredSidebarItems.find((m) => m.title === activeMenuId);
+    if (!currentMenu?.children) {
+      setExpandedKeys({});
+      return;
+    }
+
+    const autoExpanded: Record<string, boolean> = {};
+    const checkAndExpand = (items: any[]) => {
+      for (const item of items) {
+        if (item.children?.length) {
+          if (isItemOrDescendantActive(item)) {
+            autoExpanded[item.title] = true;
+          }
+          checkAndExpand(item.children);
+        }
+      }
+    };
+    checkAndExpand(currentMenu.children);
+    setExpandedKeys(autoExpanded);
+  }, [activeMenuId, filteredSidebarItems, isItemOrDescendantActive]);
 
   // Helper to find ancestor path in tree for a given title
   const findAncestors = useCallback(

@@ -31,6 +31,10 @@ interface AutocompleteInputProps {
   openOnFocus?: boolean;
   allowClear?: boolean;
   preventOpenOnFocus?: boolean;
+  /** Only show dropdown when the user has entered a search query to filter */
+  showOnlyOnSearch?: boolean;
+  /** Minimum character length before opening dropdown */
+  minSearchLength?: number;
   onChange: (value: string) => void;
 }
 
@@ -50,6 +54,8 @@ const AutocompleteInput: React.FC<AutocompleteInputProps> = ({
   autoFocus = false,
   openOnFocus = false,
   preventOpenOnFocus = false,
+  showOnlyOnSearch = false,
+  minSearchLength,
   allowClear,
   onChange,
 }) => {
@@ -76,6 +82,12 @@ const AutocompleteInput: React.FC<AutocompleteInputProps> = ({
   const [isFocused, setIsFocused] = useState(false);
 
   const filtered = useMemo(() => {
+    if ((showOnlyOnSearch || minSearchLength !== undefined) && !search.trim()) {
+      return [];
+    }
+    if (minSearchLength !== undefined && search.trim().length < minSearchLength) {
+      return [];
+    }
     if (!search) return options;
     const term = search.toLowerCase();
     return options.filter((o) => {
@@ -84,7 +96,7 @@ const AutocompleteInput: React.FC<AutocompleteInputProps> = ({
       const valStr = (o.value || "").toLowerCase();
       return labelStr.includes(term) || selectedStr.includes(term) || valStr.includes(term);
     });
-  }, [options, search]);
+  }, [options, search, showOnlyOnSearch, minSearchLength]);
 
   useEffect(() => {
     if (open) {
@@ -495,8 +507,9 @@ const AutocompleteInput: React.FC<AutocompleteInputProps> = ({
               if (disabled) return;
               setIsFocused(true);
               setSearch("");
-              if ((!inline || openOnFocus) && !preventOpenOnFocus) {
-                openDropdown();
+              if ((!inline || openOnFocus) && !preventOpenOnFocus && !showOnlyOnSearch && minSearchLength === undefined) {
+                updatePosition();
+                setOpen(true);
               }
             }}
             onBlur={(e) => {
@@ -514,15 +527,21 @@ const AutocompleteInput: React.FC<AutocompleteInputProps> = ({
             onClick={() => {
               if (disabled) return;
               setIsFocused(true);
-              if ((!inline || openOnFocus) && !preventOpenOnFocus) {
-                openDropdown();
+              if (!preventOpenOnFocus && (!inline || openOnFocus) && !showOnlyOnSearch && minSearchLength === undefined) {
+                updatePosition();
+                setOpen(true);
               }
             }}
             onChange={(e) => {
               if (disabled) return;
-              setSearch(e.target.value);
-              if (!open) {
-                openDropdown();
+              const val = e.target.value;
+              setSearch(val);
+              const minLen = minSearchLength ?? (showOnlyOnSearch ? 1 : 0);
+              if (val.trim().length >= minLen) {
+                updatePosition();
+                setOpen(true);
+              } else {
+                setOpen(false);
               }
             }}
             title={inline && error ? error : undefined}
@@ -553,7 +572,7 @@ const AutocompleteInput: React.FC<AutocompleteInputProps> = ({
       </div>
 
       {/* Dropdown */}
-      {open &&
+      {open && (!showOnlyOnSearch || search.trim().length > 0) && (minSearchLength === undefined || search.trim().length >= minSearchLength) &&
         createPortal(
           <div
             ref={listRef}

@@ -9,6 +9,9 @@ interface DeliveryItem {
     product?: { productName?: string; productCode?: string };
     quantity: number | string;
     unit?: string;
+    rate?: number | string;
+    unitPrice?: number | string;
+    amount?: number | string;
     remarks?: string;
 }
 
@@ -48,6 +51,7 @@ interface SalesOrderDeliveryEstimateProps {
     };
     company?: Company | null;
     formatDate: (d: any) => string;
+    showAmount?: boolean;
     /** When true, the Remarks column renders editable inputs */
     isEditable?: boolean;
     /** Controlled remarks values keyed by item id */
@@ -61,6 +65,7 @@ interface SalesOrderDeliveryEstimateProps {
 export const SalesOrderDeliveryEstimate: React.FC<SalesOrderDeliveryEstimateProps> = ({
     order,
     formatDate,
+    showAmount = false,
     isEditable = false,
     itemRemarks = {},
     onItemRemarksChange,
@@ -89,6 +94,12 @@ export const SalesOrderDeliveryEstimate: React.FC<SalesOrderDeliveryEstimateProp
 
     const items: DeliveryItem[] = order.items || [];
     const totalPcs = items.reduce((sum, i) => sum + Number(i.quantity ?? 0), 0);
+    const totalAmount = items.reduce((sum, i) => {
+        const itemAmt = i.amount !== undefined && i.amount !== null && i.amount !== ""
+            ? Number(i.amount)
+            : (Number(i.quantity ?? 0) * Number(i.rate ?? i.unitPrice ?? 0));
+        return sum + (isNaN(itemAmt) ? 0 : itemAmt);
+    }, 0);
 
     // Notes text
     const notesText = order.notes || order.remarks || order.internalNotes || "";
@@ -216,11 +227,25 @@ export const SalesOrderDeliveryEstimate: React.FC<SalesOrderDeliveryEstimateProp
                     }}
                 >
                     <colgroup>
-                        <col style={{ width: "42px"  }} />
-                        <col />
-                        <col style={{ width: "65px"  }} />
-                        <col style={{ width: "55px"  }} />
-                        <col style={{ width: "150px" }} />
+                        {showAmount ? (
+                            <>
+                                <col style={{ width: "38px" }} />
+                                <col />
+                                <col style={{ width: "55px" }} />
+                                <col style={{ width: "48px" }} />
+                                <col style={{ width: "80px" }} />
+                                <col style={{ width: "95px" }} />
+                                <col style={{ width: "130px" }} />
+                            </>
+                        ) : (
+                            <>
+                                <col style={{ width: "42px" }} />
+                                <col />
+                                <col style={{ width: "65px" }} />
+                                <col style={{ width: "55px" }} />
+                                <col style={{ width: "150px" }} />
+                            </>
+                        )}
                     </colgroup>
 
                     <thead>
@@ -229,6 +254,8 @@ export const SalesOrderDeliveryEstimate: React.FC<SalesOrderDeliveryEstimateProp
                             <th style={{ ...head, textAlign: "left" }}>Description of Goods</th>
                             <th style={{ ...head }}>Qty.</th>
                             <th style={{ ...head }}>Unit</th>
+                            {showAmount && <th style={{ ...head, textAlign: "right" }}>Price (₹)</th>}
+                            {showAmount && <th style={{ ...head, textAlign: "right" }}>Amount (₹)</th>}
                             <th style={{ ...head, textAlign: "left" }}>Remarks</th>
                         </tr>
                     </thead>
@@ -240,6 +267,11 @@ export const SalesOrderDeliveryEstimate: React.FC<SalesOrderDeliveryEstimateProp
                                 itemRemarks[item.id] !== undefined
                                     ? itemRemarks[item.id]
                                     : item.remarks || "";
+                            const unitPrice = Number(item.rate ?? item.unitPrice ?? 0);
+                            const itemAmt = item.amount !== undefined && item.amount !== null && item.amount !== ""
+                                ? Number(item.amount)
+                                : (Number(item.quantity ?? 0) * unitPrice);
+
                             return (
                                 <tr key={item.id} style={{ height: "24px" }}>
                                     <td style={{ ...cell, textAlign: "center" }}>{idx + 1}.</td>
@@ -252,6 +284,16 @@ export const SalesOrderDeliveryEstimate: React.FC<SalesOrderDeliveryEstimateProp
                                     <td style={{ ...cell, textAlign: "center" }}>
                                         {item.unit || "Pcs."}
                                     </td>
+                                    {showAmount && (
+                                        <td style={{ ...cell, textAlign: "right" }}>
+                                            {unitPrice > 0 ? unitPrice.toFixed(2) : "0.00"}
+                                        </td>
+                                    )}
+                                    {showAmount && (
+                                        <td style={{ ...cell, textAlign: "right", fontWeight: "bold" }}>
+                                            {itemAmt > 0 ? itemAmt.toFixed(2) : "0.00"}
+                                        </td>
+                                    )}
                                     <td style={{ ...cell, padding: isEditable ? "0 4px" : "3px 6px" }}>
                                         {isEditable ? (
                                             <input
@@ -287,6 +329,8 @@ export const SalesOrderDeliveryEstimate: React.FC<SalesOrderDeliveryEstimateProp
                                 <td style={{ ...cell }}>&nbsp;</td>
                                 <td style={{ ...cell }}>&nbsp;</td>
                                 <td style={{ ...cell }}>&nbsp;</td>
+                                {showAmount && <td style={{ ...cell }}>&nbsp;</td>}
+                                {showAmount && <td style={{ ...cell }}>&nbsp;</td>}
                                 <td style={{ ...cell }}>&nbsp;</td>
                             </tr>
                         ))}
@@ -294,7 +338,7 @@ export const SalesOrderDeliveryEstimate: React.FC<SalesOrderDeliveryEstimateProp
                         {/* Notes row — always visible */}
                         <tr style={{ height: "28px" }}>
                             <td
-                                colSpan={5}
+                                colSpan={showAmount ? 7 : 5}
                                 style={{
                                     ...cell,
                                     padding:       "4px 6px",
@@ -328,6 +372,16 @@ export const SalesOrderDeliveryEstimate: React.FC<SalesOrderDeliveryEstimateProp
                             <td style={{ ...cell, textAlign: "center", fontWeight: "bold", fontSize: "11px" }}>
                                 Pcs.
                             </td>
+                            {showAmount && (
+                                <>
+                                    <td style={{ ...cell, textAlign: "right", fontWeight: "bold", fontSize: "11px" }}>
+                                        —
+                                    </td>
+                                    <td style={{ ...cell, textAlign: "right", fontWeight: "bold", fontSize: "11px" }}>
+                                        ₹{totalAmount.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                    </td>
+                                </>
+                            )}
                             <td style={{ ...cell }} />
                         </tr>
                     </tfoot>

@@ -195,6 +195,7 @@ const AllSalesOrderList: React.FC = () => {
     const REMARKS_STORAGE_KEY = "sunsea_salesorder_estimate_remarks";
 
     const [showEstimateModal, setShowEstimateModal] = useState(false);
+    const [printShowAmount, setPrintShowAmount] = useState(true);
     const [estimateOrder, setEstimateOrder] = useState<any | null>(null);
     const [loadingEstimate, setLoadingEstimate] = useState(false);
     const [generatingPdf, setGeneratingPdf] = useState(false);
@@ -828,9 +829,27 @@ const AllSalesOrderList: React.FC = () => {
                             <div className="relative transform overflow-hidden rounded-2xl bg-card text-left shadow-xl transition-all sm:my-8 sm:w-full sm:max-w-4xl">
                                 {/* Header */}
                                 <div className="px-6 py-4 border-b border-line-soft flex items-center justify-between">
-                                    <h3 className="text-lg font-bold text-ink">
-                                        Sales Order Confirmation
-                                    </h3>
+                                    <div className="flex items-center gap-3">
+                                        <h3 className="text-lg font-bold text-ink">
+                                            Sales Order Confirmation
+                                        </h3>
+                                        <div className="inline-flex rounded-lg bg-card-2 p-1 border border-line-soft text-xs">
+                                            <button
+                                                type="button"
+                                                onClick={() => setPrintShowAmount(true)}
+                                                className={`px-3 py-1 rounded-md font-medium transition-all ${printShowAmount ? "bg-emerald-500 text-white shadow" : "text-ink-subtle hover:text-ink"}`}
+                                            >
+                                                With Amount
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => setPrintShowAmount(false)}
+                                                className={`px-3 py-1 rounded-md font-medium transition-all ${!printShowAmount ? "bg-blue-600 text-white shadow" : "text-ink-subtle hover:text-ink"}`}
+                                            >
+                                                Without Amount
+                                            </button>
+                                        </div>
+                                    </div>
                                     <button
                                         onClick={handleRequestCloseEstimate}
                                         className="rounded-lg p-1 text-ink-subtle hover:bg-card-2 hover:text-ink-muted transition-colors"
@@ -851,6 +870,7 @@ const AllSalesOrderList: React.FC = () => {
                                             order={estimateOrder}
                                             company={company}
                                             formatDate={formatDate}
+                                            showAmount={printShowAmount}
                                             isEditable={true}
                                             itemRemarks={draftRemarks}
                                             onItemRemarksChange={(id, val) =>
@@ -914,6 +934,7 @@ const AllSalesOrderList: React.FC = () => {
                         order={estimateOrderForPdf}
                         company={company}
                         formatDate={formatDate}
+                        showAmount={printShowAmount}
                     />
                 </div>
             )}
@@ -925,6 +946,7 @@ const AllSalesOrderList: React.FC = () => {
                         order={estimateOrderForPdf}
                         company={company}
                         formatDate={formatDate}
+                        showAmount={printShowAmount}
                     />
                 </div>
             )}

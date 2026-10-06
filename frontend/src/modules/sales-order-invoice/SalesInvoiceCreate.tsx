@@ -620,31 +620,28 @@ const SalesInvoiceForm: React.FC = () => {
   });
 
   // ── Helper: map a full sales-order/quotation into invoice line items.
-  //    Distributes the order-level discount (orderDiscountValue) proportionally
-  //    across items when per-item discountAmount is not already stored.
   const mapOrderToLines = (fullOrder: any, activeSalesProducts: any[] = salesProducts): InvoiceLineItem[] => {
     const orderItems: any[] = fullOrder.items || [];
     if (orderItems.length === 0) return [];
 
+    const result: InvoiceLineItem[] = [];
+    const processedIds = new Set<any>();
+
     // Group items by salesProductId to show sales products instead of production products
     const grouped = new Map<string, any[]>();
-    const ungrouped: any[] = [];
-
     orderItems.forEach((item: any) => {
       const spId = item.salesProductId ? String(item.salesProductId) : null;
       if (spId) {
         if (!grouped.has(spId)) grouped.set(spId, []);
         grouped.get(spId)!.push(item);
-      } else {
-        ungrouped.push(item);
       }
     });
-
-    const result: InvoiceLineItem[] = [];
 
     // Process grouped items (sales products)
     grouped.forEach((items, spIdStr) => {
       const sp = activeSalesProducts.find((s: any) => String(s.id) === spIdStr);
+      items.forEach((oi: any) => processedIds.add(oi.id || oi.productId));
+
       const spComps = (sp?.components || []).filter((c: any) => c.componentProduct?.productType === "SALES_PRODUCTION");
       const firstItem = items[0];
 
@@ -662,13 +659,12 @@ const SalesInvoiceForm: React.FC = () => {
       }, 0);
       const unitPrice = orderQty > 0 ? Math.round((totalPrice / orderQty) * 100) / 100 : 0;
 
-      // Get GST from order item; fall back to product's gstRate if order has 0%
+      // Get GST from order item; fall back to sales product's gstRate if order has 0%
       let taxPercent = Number(firstItem.igstRate) > 0
         ? Number(firstItem.igstRate)
         : (Number(firstItem.cgstRate || 0) + Number(firstItem.sgstRate || 0));
-      if (taxPercent === 0) {
-        const productMatch = items.find((i) => i.id === spIdStr);
-        if (productMatch) taxPercent = productMatch.gstRate ?? 0;
+      if (taxPercent === 0 && sp) {
+        taxPercent = Number(sp.gstRate || 0);
       }
 
       const amount = orderQty * unitPrice;
@@ -699,8 +695,71 @@ const SalesInvoiceForm: React.FC = () => {
       });
     });
 
-    // Process ungrouped items (fallback - show as production products)
-    ungrouped.forEach((item: any) => {
+    // Fallback for items without salesProductId (legacy data or unlinked items matching sales products)
+    const remaining = orderItems.filter((oi: any) => !processedIds.has(oi.id || oi.productId));
+    if (remaining.length > 0) {
+      activeSalesProducts.forEach((sp: any) => {
+        const spComps = (sp?.components || []).filter(
+          (c: any) => c.componentProduct?.productType === "SALES_PRODUCTION"
+        );
+        const matching = remaining.filter((oi: any) =>
+          !processedIds.has(oi.id || oi.productId) &&
+          spComps.some((c: any) => String(c.componentProductId) === String(oi.productId))
+        );
+        if (matching.length > 0) {
+          matching.forEach((oi: any) => processedIds.add(oi.id || oi.productId));
+          const first = matching[0];
+          const comp = spComps.find((c: any) => String(c.componentProductId) === String(first.productId));
+          const perUnit = Number(comp?.quantity || 1);
+          const orderQty = Math.max(1, Math.round(Number(first.quantity || 1) / perUnit));
+
+          const totalPrice = matching.reduce((sum: number, oi: any) => {
+            const rate = Number(oi.quotationUnitPrice) > 0 ? Number(oi.quotationUnitPrice)
+              : Number(oi.unitPrice) > 0 ? Number(oi.unitPrice)
+                : Number(oi.rate) || 0;
+            return sum + rate * Number(oi.quantity || 0);
+          }, 0);
+          const unitPrice = orderQty > 0 ? Math.round((totalPrice / orderQty) * 100) / 100 : 0;
+
+          let taxPercent = Number(first.igstRate) > 0
+            ? Number(first.igstRate)
+            : (Number(first.cgstRate || 0) + Number(first.sgstRate || 0));
+          if (taxPercent === 0) {
+            taxPercent = Number(sp.gstRate || 0);
+          }
+
+          const amount = orderQty * unitPrice;
+          const taxAmount = (amount * taxPercent) / 100;
+
+          let weightPerUnit = 0;
+          spComps.forEach((c: any) => {
+            const rawWeight = Number(c.componentProduct?.weightPerPiece || 0);
+            const wUom = (c.componentProduct?.weightUom || "kg").toLowerCase().trim();
+            const weightInKg = wUom === "g" ? rawWeight / 1000 : rawWeight;
+            weightPerUnit += weightInKg * Number(c.quantity || 1);
+          });
+
+          result.push({
+            id: crypto.randomUUID(),
+            itemId: String(sp.id),
+            itemName: sp.salesProductName || sp.salesProductCode || `Sales Product #${sp.id}`,
+            qty: orderQty,
+            rate: unitPrice,
+            weight: weightPerUnit * orderQty,
+            discountAmount: 0,
+            taxPercent,
+            amount,
+            taxAmount,
+            total: amount + taxAmount,
+            fromOrder: true,
+          });
+        }
+      });
+    }
+
+    // Process any remaining ungrouped items (standalone production products)
+    const trulyUngrouped = orderItems.filter((oi: any) => !processedIds.has(oi.id || oi.productId));
+    trulyUngrouped.forEach((item: any) => {
       const qty = Number(item.quantity || item.qty || 1);
       let rate = 0;
       if (Number(item.quotationUnitPrice) > 0) rate = Number(item.quotationUnitPrice);
@@ -899,7 +958,7 @@ const SalesInvoiceForm: React.FC = () => {
     if (!customerId) return;
     setLines((prev) =>
       prev.map((line) => {
-        if (!line.itemId) return line;
+        if (!line.itemId || line.fromOrder) return line;
         const product = items.find((i) => i.id === line.itemId);
         if (!product) return line;
         const newRate = getGradeRate(product);
@@ -1515,12 +1574,10 @@ const SalesInvoiceForm: React.FC = () => {
           disabled: selectedInOtherRows.has(o.value),
         }));
         return (
-          // Wrapper opts this cell into "Enter opens the options dropdown"; openOnFocus reveals
-          // the list as soon as the cell is focused, so a single keystroke shows the products.
           <div style={{ display: "contents" }} data-enter-opens-autocomplete="true">
             <AutocompleteInput
               inline
-              openOnFocus
+              showOnlyOnSearch
               name={`item-${row.id}`}
               value={row.itemId}
               disabled={isLocked}
