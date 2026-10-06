@@ -4,6 +4,16 @@ import { VoucherType, Prisma } from "@prisma/client";
 import { accountsService } from "../accounts/accounts.service";
 import { STANDARD_LEDGER_CODES } from "../accounts/standardLedgers";
 
+function getStrVal(v: any): string {
+  if (!v) return "";
+  if (typeof v === "string") return v.trim();
+  if (typeof v === "number") return String(v);
+  if (typeof v === "object") {
+    return (v.label || v.value || v.name || v.city || v.title || "").toString().trim();
+  }
+  return String(v).trim();
+}
+
 function extractAddressDetails(customer: any) {
   let city = "";
   let state = "";
@@ -24,24 +34,24 @@ function extractAddressDetails(customer: any) {
         // Handle both rawAddr.city and nested rawAddr.address.city
         const inner = (rawAddr.address && typeof rawAddr.address === "object") ? rawAddr.address : rawAddr;
         
-        const c = inner.city || inner.billingCity || inner.town || rawAddr.city || rawAddr.billingCity || "";
-        const s = inner.state || inner.billingState || rawAddr.state || rawAddr.billingState || "";
-        const p = inner.pincode || inner.zip || rawAddr.pincode || rawAddr.zip || "";
-        const a = inner.addressLine1 || inner.address1 || inner.line1 || rawAddr.addressLine1 || "";
+        const c = getStrVal(inner.city || inner.billingCity || inner.town || inner.district || rawAddr.city || rawAddr.billingCity || addrEntry.label);
+        const s = getStrVal(inner.state || inner.billingState || rawAddr.state || rawAddr.billingState || addrEntry.state_code);
+        const p = getStrVal(inner.pincode || inner.zip || rawAddr.pincode || rawAddr.zip);
+        const a = getStrVal(inner.addressLine1 || inner.addressLine || inner.address1 || inner.line1 || rawAddr.addressLine1 || rawAddr.addressLine);
 
-        if (!city && c) city = String(c);
-        if (!state && s) state = String(s);
-        if (!pincode && p) pincode = String(p);
-        if (!addressLine && a) addressLine = String(a);
+        if (!city && c && !c.toLowerCase().startsWith("address")) city = c;
+        if (!state && s) state = s;
+        if (!pincode && p) pincode = p;
+        if (!addressLine && a) addressLine = a;
       }
     }
   }
 
   // Fallbacks on customer object directly
-  if (!city) city = customer.billingCity || customer.city || "";
-  if (!state) state = customer.billingState || customer.state || "";
-  if (!pincode) pincode = customer.billingPincode || customer.pincode || "";
-  if (!addressLine) addressLine = customer.billingAddressLine1 || "";
+  if (!city) city = getStrVal(customer.billingCity || customer.city || customer.town || customer.district);
+  if (!state) state = getStrVal(customer.billingState || customer.state);
+  if (!pincode) pincode = getStrVal(customer.billingPincode || customer.pincode);
+  if (!addressLine) addressLine = getStrVal(customer.billingAddressLine1 || customer.addressLine1 || customer.address);
 
   return {
     city: city.trim(),
@@ -752,7 +762,7 @@ export class SalesRepService {
       ];
     }
 
-    const customers = await prisma.customer.findMany({
+    let customers = await prisma.customer.findMany({
       where,
       orderBy: { firmName: "asc" },
       include: {
@@ -763,18 +773,56 @@ export class SalesRepService {
       },
     });
 
+    // If companyId was constrained but returned 0 results, search all non-deleted customers
+    if (customers.length === 0 && companyId) {
+      const fallbackWhere: any = { deletedAt: null };
+      if (query.search && query.search.trim()) {
+        const term = query.search.trim();
+        fallbackWhere.OR = [
+          { firmName: { contains: term, mode: "insensitive" } },
+          { displayName: { contains: term, mode: "insensitive" } },
+          { customerCode: { contains: term, mode: "insensitive" } },
+        ];
+      }
+      customers = await prisma.customer.findMany({
+        where: fallbackWhere,
+        orderBy: { firmName: "asc" },
+        include: {
+          addresses: true,
+          customerType: true,
+          customerGrade: true,
+          accountLedger: { select: { id: true, code: true } },
+        },
+      });
+    }
+
     let formatted = customers.map(formatCustomer).filter(Boolean) as any[];
 
     if (query.city && query.city.trim()) {
       const cityFilter = query.city.trim().toLowerCase();
-      formatted = formatted.filter((c) => c?.city && c.city.toLowerCase().includes(cityFilter));
+      formatted = formatted.filter((c) => {
+        const cCity = (c?.city || "").toLowerCase().trim();
+        const cAddr = (c?.addressLine || "").toLowerCase().trim();
+        const cFirm = (c?.firmName || "").toLowerCase().trim();
+        const cDisplay = (c?.displayName || "").toLowerCase().trim();
+        return cCity.includes(cityFilter) || cAddr.includes(cityFilter) || cFirm.includes(cityFilter) || cDisplay.includes(cityFilter);
+      });
     } else if (Array.isArray(query.areas) && query.areas.length > 0) {
       const areaList = query.areas.map((a) => a.trim().toLowerCase()).filter(Boolean);
       if (areaList.length > 0) {
         formatted = formatted.filter((c) => {
-          if (!c?.city) return false;
-          const cCity = c.city.toLowerCase().trim();
-          return areaList.some((area) => cCity.includes(area) || area.includes(cCity));
+          const cCity = (c?.city || "").toLowerCase().trim();
+          const cState = (c?.state || "").toLowerCase().trim();
+          const cAddr = (c?.addressLine || "").toLowerCase().trim();
+          const cFirm = (c?.firmName || "").toLowerCase().trim();
+          const cDisplay = (c?.displayName || "").toLowerCase().trim();
+
+          return areaList.some((area) => {
+            if (!area) return false;
+            if (cCity && (cCity.includes(area) || area.includes(cCity))) return true;
+            if (cAddr.includes(area) || cFirm.includes(area) || cDisplay.includes(area) || cState.includes(area)) return true;
+            return false;
+          });
         });
       }
     }
@@ -877,7 +925,7 @@ export class SalesRepService {
       ];
     }
 
-    const customers = await prisma.customer.findMany({
+    let customers = await prisma.customer.findMany({
       where,
       orderBy: { firmName: "asc" },
       take: 250,
@@ -889,17 +937,54 @@ export class SalesRepService {
       },
     });
 
+    if (customers.length === 0 && companyId) {
+      const fallbackWhere: any = {
+        id: { notIn: allocatedIds },
+        deletedAt: null,
+      };
+      if (query.search && query.search.trim()) {
+        const term = query.search.trim();
+        fallbackWhere.OR = [
+          { firmName: { contains: term, mode: "insensitive" } },
+          { displayName: { contains: term, mode: "insensitive" } },
+          { customerCode: { contains: term, mode: "insensitive" } },
+          { gstin: { contains: term, mode: "insensitive" } },
+        ];
+      }
+      customers = await prisma.customer.findMany({
+        where: fallbackWhere,
+        orderBy: { firmName: "asc" },
+        take: 250,
+        include: {
+          addresses: true,
+          customerType: true,
+          customerGrade: true,
+          accountLedger: { select: { id: true, code: true } },
+        },
+      });
+    }
+
     let formatted = customers.map(formatCustomer).filter(Boolean);
 
     if (query.city && query.city.trim()) {
       const cityTerm = query.city.trim().toLowerCase();
-      formatted = formatted.filter((c) => c?.city && c.city.toLowerCase().includes(cityTerm));
+      formatted = formatted.filter((c) => {
+        const cCity = (c?.city || "").toLowerCase().trim();
+        const cAddr = (c?.addressLine || "").toLowerCase().trim();
+        const cFirm = (c?.firmName || "").toLowerCase().trim();
+        const cDisplay = (c?.displayName || "").toLowerCase().trim();
+        return cCity.includes(cityTerm) || cAddr.includes(cityTerm) || cFirm.includes(cityTerm) || cDisplay.includes(cityTerm);
+      });
     }
 
     if (areaCities.length > 0) {
-      formatted = formatted.filter((c) =>
-        c?.city && areaCities.includes(c.city.trim().toLowerCase())
-      );
+      formatted = formatted.filter((c) => {
+        const cCity = (c?.city || "").toLowerCase().trim();
+        const cAddr = (c?.addressLine || "").toLowerCase().trim();
+        const cFirm = (c?.firmName || "").toLowerCase().trim();
+        const cDisplay = (c?.displayName || "").toLowerCase().trim();
+        return areaCities.some((a) => cCity.includes(a) || a.includes(cCity) || cAddr.includes(a) || cFirm.includes(a) || cDisplay.includes(a));
+      });
     }
 
     return formatted;
