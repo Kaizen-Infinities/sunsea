@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { FKEY_EVENTS } from "./useGlobalShortcuts";
 
 interface FormShortcutOptions {
-  /** F2 / F9 — called when user presses Save or Submit.
+  /** F2 — called when user presses Save.
    *  If omitted, the hook auto-clicks the first [type="submit"] button in the DOM. */
   onSave?: () => void;
   /** F8 — called when user presses Delete/Remove. */
@@ -66,7 +66,7 @@ export function useFormShortcuts({ onSave, onDelete, autoFocusField }: FormShort
   }, [autoFocusField]);
 
   useEffect(() => {
-    // F2 / F9 → Save / Submit
+    // F2 → Save
     const handleSave = () => {
       if (onSaveRef.current) {
         onSaveRef.current();
@@ -85,12 +85,10 @@ export function useFormShortcuts({ onSave, onDelete, autoFocusField }: FormShort
     };
 
     window.addEventListener(FKEY_EVENTS.SAVE,   handleSave);
-    window.addEventListener(FKEY_EVENTS.SUBMIT, handleSave);   // F9 = same as F2 on forms
     window.addEventListener(FKEY_EVENTS.DELETE, handleDelete);
 
     return () => {
       window.removeEventListener(FKEY_EVENTS.SAVE,   handleSave);
-      window.removeEventListener(FKEY_EVENTS.SUBMIT, handleSave);
       window.removeEventListener(FKEY_EVENTS.DELETE, handleDelete);
     };
   }, []); // empty — refs are always current

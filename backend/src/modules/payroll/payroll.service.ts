@@ -852,7 +852,7 @@ class PayrollService {
     const [runs, total] = await Promise.all([
       prisma.payrollRun.findMany({
         where,
-        include: { results: { orderBy: { employeeCode: 'asc' }, include: { employee: true } } },
+        include: { results: { orderBy: { employeeCode: 'asc' }, include: { employee: { include: { payrollConfig: true, department: true } } } } },
         orderBy: { createdAt: 'desc' },
         skip: (opts.page - 1) * opts.limit,
         take: opts.limit,
@@ -865,17 +865,19 @@ class PayrollService {
   async getRun(id: number) {
     const run = await prisma.payrollRun.findUnique({
       where: { id },
-      include: { results: { orderBy: { employeeCode: 'asc' }, include: { employee: { include: { payrollConfig: true } } } } },
+      include: { results: { orderBy: { employeeCode: 'asc' }, include: { employee: { include: { payrollConfig: true, department: true } } } } },
     });
     if (!run) throw new ApiError(404, 'Payroll run not found');
 
-    // Enrich results with monthlySalary from employee payroll config
+    // Enrich results with monthlySalary and category from employee payroll config
     // (not stored in PayrollResult table, but needed by frontend for display)
     run.results = run.results.map(r => {
       const pc = getEffectivePayrollConfig(r.employee);
       return {
         ...r,
         monthlySalary: Number(pc?.monthlySalary || 0),
+        initialCashInHand: Number(r.initialCashInHand ?? pc?.cashInHand ?? 0),
+        employeeCategory: r.employee?.employeeCategory ?? (pc as any)?.employeeCategory ?? null,
       } as any;
     });
 

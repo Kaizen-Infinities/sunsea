@@ -4,6 +4,7 @@ import { FaSave, FaUndo, FaPrint, FaDownload, FaTimes } from "react-icons/fa";
 import BusyItemsTable, { DEFAULT_SUNDRY_OPTIONS } from "../../../../components/form/OrderItemsTable/BusyItemsTable";
 import type { BusyColumn, SundryRow } from "../../../../components/form/OrderItemsTable/BusyItemsTable";
 import AutocompleteInput from "../../../../components/form/AutocompleteInput/AutocompleteInput";
+import type { AutocompleteOption } from "../../../../components/form/AutocompleteInput/AutocompleteInput";
 import { useNavigate, useParams, useLocation } from "react-router-dom";
 import { toast } from "react-toastify";
 
@@ -1292,25 +1293,45 @@ const InvoiceDetailPage: React.FC = () => {
             key: "type",
             header: "Bill Sundry",
             width: "1fr",
-            render: (row: SundryRow, index: number, update: (patch: Partial<SundryRow>) => void) => (
-                <AutocompleteInput
-                    inline
-                    name={`sundry.${index}.type`}
-                    value={row.type || ""}
-                    options={DEFAULT_SUNDRY_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
-                    placeholder="Select bill sundry..."
-                    onChange={(val) => {
-                        update({ type: val });
-                        setTimeout(() => {
-                            const hasRate = val.startsWith("BILL_TAX") || val.startsWith("DISCOUNT");
-                            const targetCol = hasRate ? 1 : 2;
-                            const cell = sundryTableRef.current?.querySelector(`[data-r="${index}"][data-c="${targetCol}"]`) as HTMLElement | null;
-                            const input = cell?.querySelector("input") as HTMLInputElement | null;
-                            if (input) { input.focus(); input.select?.(); }
-                        }, 50);
-                    }}
-                />
-            ),
+            render: (row: SundryRow, index: number, update: (patch: Partial<SundryRow>) => void) => {
+                const selectedInOtherRows = new Set(
+                    sundryRows.filter((_, i) => i !== index).map((r) => r.type).filter(Boolean)
+                );
+                const opts: AutocompleteOption[] = [
+                    ...(row.type ? [{ value: "", label: "-- None / Remove --" }] : []),
+                    ...DEFAULT_SUNDRY_OPTIONS
+                        .filter((o) => !selectedInOtherRows.has(o.value))
+                        .map((o) => ({ value: o.value, label: o.label })),
+                ];
+
+                return (
+                    <div style={{ display: "contents" }} data-enter-opens-autocomplete="true">
+                        <AutocompleteInput
+                            inline
+                            openOnFocus
+                            allowClear
+                            name={`sundry.${index}.type`}
+                            value={row.type || ""}
+                            options={opts}
+                            placeholder="Select bill sundry..."
+                            onChange={(val) => {
+                                if (!val) {
+                                    update({ type: "", rate: "", amount: "" });
+                                    return;
+                                }
+                                update({ type: val });
+                                setTimeout(() => {
+                                    const hasRate = val.startsWith("BILL_TAX") || val.startsWith("DISCOUNT");
+                                    const targetCol = hasRate ? 1 : 2;
+                                    const cell = sundryTableRef.current?.querySelector(`[data-r="${index}"][data-c="${targetCol}"]`) as HTMLElement | null;
+                                    const input = cell?.querySelector("input") as HTMLInputElement | null;
+                                    if (input) { input.focus(); input.select?.(); }
+                                }, 50);
+                            }}
+                        />
+                    </div>
+                );
+            },
         },
         {
             key: "rate",
@@ -1365,7 +1386,7 @@ const InvoiceDetailPage: React.FC = () => {
     ], []);
 
     const sundryEmptyRow: SundryRow = useMemo(() => ({
-        id: `${Date.now()}-${Math.random()}`, type: "", rate: "0.00", amount: "0.00",
+        id: `${Date.now()}-${Math.random()}`, type: "", rate: "", amount: "",
     }), []);
 
     const sundryTotal = useMemo(() => sundryRows.reduce((s, r) => {

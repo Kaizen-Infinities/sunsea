@@ -1243,23 +1243,31 @@ const QuotationForm: React.FC = () => {
                     const selectedInOtherRows = new Set(
                         sundryRows.filter((_, i) => i !== index).map(r => r.type).filter(Boolean)
                     );
-                    const opts: AutocompleteOption[] = DEFAULT_SUNDRY_OPTIONS
-                        .filter(o => !selectedInOtherRows.has(o.value))
-                        .map(o => ({
-                            value: o.value,
-                            label: o.label,
-                        }));
+                    const opts: AutocompleteOption[] = [
+                        ...(row.type ? [{ value: "", label: "-- None / Remove --" }] : []),
+                        ...DEFAULT_SUNDRY_OPTIONS
+                            .filter(o => !selectedInOtherRows.has(o.value))
+                            .map(o => ({
+                                value: o.value,
+                                label: o.label,
+                            })),
+                    ];
 
                     return (
                         <div style={{ display: "contents" }} data-enter-opens-autocomplete="true">
                             <AutocompleteInput
                                 inline
                                 openOnFocus
+                                allowClear
                                 name={`sundry.${index}.type`}
                                 value={row.type || ""}
                                 options={opts}
                                 placeholder="Select bill sundry..."
                                 onChange={val => {
+                                    if (!val) {
+                                        update({ type: "", rate: "", amount: "" });
+                                        return;
+                                    }
                                     update({ type: val });
                                     setTimeout(() => {
                                         const hasRate = val.startsWith("BILL_TAX") || val.startsWith("DISCOUNT");
@@ -1590,7 +1598,7 @@ const QuotationForm: React.FC = () => {
                                         rows={sundryRows}
                                         onChange={setSundryRows}
                                         emptyRow={sundryEmptyRow}
-                                        editable={false}
+                                        editable={true}
                                         visibleRows={5}
                                         showTotals={[
                                             {
