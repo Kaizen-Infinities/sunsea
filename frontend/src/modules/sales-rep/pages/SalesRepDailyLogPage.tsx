@@ -1,0 +1,1118 @@
+import React, { useState, useEffect, useCallback, useMemo } from "react";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import {
+  FaCheck,
+  FaBell,
+  FaChevronLeft,
+  FaChevronRight,
+  FaCalendarAlt,
+  FaWallet,
+  FaUniversity,
+  FaMoneyCheckAlt,
+  FaBook,
+  FaMoneyBillWave,
+} from "react-icons/fa";
+import { toast } from "react-toastify";
+import CustomButton from "../../../components/ui/Button/Button";
+import BackButton from "../../../components/ui/BackButton/BackButton";
+import SelectInput from "../../../components/form/SelectInput/SelectInput";
+import AutocompleteInput, {
+  type AutocompleteOption,
+} from "../../../components/form/AutocompleteInput/AutocompleteInput";
+import DatePickerCalendar from "../../../components/ui/DatePickerCalendar/DatePickerCalendar";
+import DecimalCell from "../../../components/form/DecimalCell/DecimalCell";
+import CommonLoader from "../../../components/ui/Loader/CommonLoader";
+import CommonConfirmModal from "../../../components/ui/CommonConfirmModal/CommonConfirmModal";
+import BusyItemsTable, {
+  type BusyColumn,
+} from "../../../components/form/OrderItemsTable/BusyItemsTable";
+import { usePermission } from "../../../hooks/usePermission";
+import { salesRepService } from "../../../services/salesRepService";
+import SalesRepHandoverModal from "../components/SalesRepHandoverModal";
+import { useSocket } from "../../../providers/SocketProvider";
+import type {
+  SalesRep,
+  AllocatedCustomer,
+  DailyEntryDraft,
+  PaymentMode,
+  SalesRepReminder,
+} from "../../../types/salesRep.types";
+
+const PAYMENT_MODE_OPTIONS: AutocompleteOption[] = [
+  { value: "CASH", label: "Cash", selectedLabel: "Cash" },
+  // { value: "UPI", label: "UPI / QR", selectedLabel: "UPI / QR" },
+  // { value: "CHEQUE", label: "Cheque", selectedLabel: "Cheque" },
+  // { value: "BANK_TRANSFER", label: "Bank Transfer", selectedLabel: "Bank Transfer" },
+  // { value: "FOLLOWUP_ONLY", label: "Follow-up Only (₹0)", selectedLabel: "Follow-up Only (₹0)" },
+];
+
+const EMPTY_ROW: DailyEntryDraft = {
+  customerId: "",
+  collectedAmount: 0,
+  paymentMode: "CASH",
+  referenceNo: "",
+  promisedDate: "",
+  remarks: "",
+  status: "COMPLETED",
+};
+
+function getTodayString(): string {
+  const d = new Date();
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+export const SalesRepDailyLogPage: React.FC = () => {
+  const navigate = useNavigate();
+  const { id: routeRepId } = useParams<{ id?: string }>();
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  const { can } = usePermission();
+  const canEdit = can("sales-reps.edit");
+
+  // Active Date (defaults to search param or today)
+  const [currentDate, setCurrentDate] = useState<string>(
+    searchParams.get("date") || getTodayString()
+  );
+
+  // Active Sales Rep
+  const [salesReps, setSalesReps] = useState<SalesRep[]>([]);
+  const [selectedRepId, setSelectedRepId] = useState<string>(routeRepId || "");
+  const [loadingReps, setLoadingReps] = useState(false);
+
+  // Allocated Customers for the selected rep
+  const [allocatedCustomers, setAllocatedCustomers] = useState<AllocatedCustomer[]>([]);
+  const [loadingCustomers, setLoadingCustomers] = useState(false);
+
+  // Entries for the day
+  const [entries, setEntries] = useState<DailyEntryDraft[]>([EMPTY_ROW]);
+  const [loadingEntries, setLoadingEntries] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Delete modal state
+  const [deleteConfirmIndex, setDeleteConfirmIndex] = useState<number | null>(null);
+
+  // Cash Handover / Settlement Modal State
+  const [showHandoverModal, setShowHandoverModal] = useState(false);
+
+  const { socket } = useSocket();
+
+  // Load Sales Reps
+  const loadSalesReps = useCallback(async () => {
+    setLoadingReps(true);
+    try {
+      const res = await salesRepService.fetchAll({ pageSize: 100, status: "Active" });
+      const list = res.data || [];
+      setSalesReps(list);
+      if (!selectedRepId && list.length > 0) {
+        setSelectedRepId(routeRepId || list[0].id);
+      }
+    } catch {
+      // ignore
+    } finally {
+      setLoadingReps(false);
+    }
+  }, [routeRepId, selectedRepId]);
+
+  useEffect(() => {
+    loadSalesReps();
+  }, [loadSalesReps]);
+
+  // Load Allocated Customers for selected Sales Rep
+  const loadAllocatedCustomers = useCallback(async () => {
+    if (!selectedRepId) {
+      setAllocatedCustomers([]);
+      return;
+    }
+    setLoadingCustomers(true);
+    try {
+      const data = await salesRepService.fetchAllocatedCustomers(selectedRepId);
+      setAllocatedCustomers(data || []);
+    } catch {
+      setAllocatedCustomers([]);
+    } finally {
+      setLoadingCustomers(false);
+    }
+  }, [selectedRepId]);
+
+  useEffect(() => {
+    loadAllocatedCustomers();
+  }, [loadAllocatedCustomers]);
+
+  // Load Daily Entries for the selected Rep and Date
+  const loadDailyEntries = useCallback(async () => {
+    if (!selectedRepId || !currentDate) return;
+    setLoadingEntries(true);
+    try {
+      const res = await salesRepService.fetchDailyEntries(selectedRepId, currentDate);
+      const serverEntries: DailyEntryDraft[] = (res.entries || []).map((e: any) => {
+        const custBal = Number(e.customer?.outstandingAmount || 0);
+        const collectedAmt = Number(e.collectedAmount || 0);
+        return {
+          id: e.id,
+          customerId: e.customerId,
+          customerCode: e.customer?.customerCode || "",
+          customerName: e.customer?.firmName || e.customer?.displayName || "",
+          outstandingAmount: custBal,
+          initialOutstanding: custBal + collectedAmt,
+          ledgerId: e.customer?.ledgerId || null,
+          city: e.customer?.city || "",
+          collectedAmount: collectedAmt,
+          paymentMode: e.paymentMode || "CASH",
+          referenceNo: e.referenceNo || "",
+          promisedDate: e.promisedDate || "",
+          remarks: e.remarks || "",
+          status: e.status || "COMPLETED",
+        };
+      });
+
+      if (serverEntries.length > 0) {
+        setEntries([...serverEntries, { ...EMPTY_ROW }]);
+      } else {
+        setEntries([{ ...EMPTY_ROW }]);
+      }
+    } catch {
+      setEntries([EMPTY_ROW]);
+    } finally {
+      setLoadingEntries(false);
+    }
+  }, [selectedRepId, currentDate]);
+
+  // Active Reminders Count for selected Sales Rep
+  const [repRemindersCount, setRepRemindersCount] = useState<number>(0);
+
+  const loadRepRemindersCount = useCallback(async () => {
+    if (!selectedRepId) {
+      setRepRemindersCount(0);
+      return;
+    }
+    try {
+      const data = await salesRepService.fetchReminders(selectedRepId);
+      setRepRemindersCount(Array.isArray(data) ? data.length : 0);
+    } catch {
+      setRepRemindersCount(0);
+    }
+  }, [selectedRepId]);
+
+  useEffect(() => {
+    loadRepRemindersCount();
+  }, [loadRepRemindersCount]);
+
+  useEffect(() => {
+    loadDailyEntries();
+  }, [loadDailyEntries]);
+
+  // Real-time socket sync for Sales Rep Daily Sheet
+  useEffect(() => {
+    if (!socket) return;
+
+    const handleDailyUpdate = (payload?: any) => {
+      if (!payload?.salesRepId || payload.salesRepId === selectedRepId) {
+        loadDailyEntries();
+      }
+    };
+
+    const handleRepUpdate = (payload?: any) => {
+      loadSalesReps();
+      if (!payload?.id || payload.id === selectedRepId) {
+        loadAllocatedCustomers();
+      }
+    };
+
+    const handleReminderUpdate = () => {
+      loadRepRemindersCount();
+    };
+
+    socket.on("salesRep:dailyEntryUpdated", handleDailyUpdate);
+    socket.on("salesRep:handoverRecorded", handleDailyUpdate);
+    socket.on("salesRep:created", handleRepUpdate);
+    socket.on("salesRep:updated", handleRepUpdate);
+    socket.on("salesRep:reminderCreated", handleReminderUpdate);
+    socket.on("salesRep:reminderResolved", handleReminderUpdate);
+    socket.on("salesRep:reminderUpdated", handleReminderUpdate);
+
+    return () => {
+      socket.off("salesRep:dailyEntryUpdated", handleDailyUpdate);
+      socket.off("salesRep:handoverRecorded", handleDailyUpdate);
+      socket.off("salesRep:created", handleRepUpdate);
+      socket.off("salesRep:updated", handleRepUpdate);
+      socket.off("salesRep:reminderCreated", handleReminderUpdate);
+      socket.off("salesRep:reminderResolved", handleReminderUpdate);
+      socket.off("salesRep:reminderUpdated", handleReminderUpdate);
+    };
+  }, [socket, selectedRepId, loadDailyEntries, loadSalesReps, loadAllocatedCustomers, loadRepRemindersCount]);
+
+  // Auto-focus keyboard on the active/empty entry row upon loading the sheet
+  useEffect(() => {
+    if (loadingEntries || loadingCustomers || entries.length === 0) return;
+
+    const timer = setTimeout(() => {
+      // Find the first row ready for input (empty customer)
+      const emptyIdx = entries.findIndex((e) => !e.customerId || e.customerId.trim() === "");
+      const targetIdx = emptyIdx !== -1 ? emptyIdx : entries.length - 1;
+
+      const targetInput = document.querySelector<HTMLInputElement>(
+        `input[name="entry-${targetIdx}-customerId"], [data-r="${targetIdx}"][data-c="0"] input`
+      );
+      if (targetInput && document.activeElement !== targetInput) {
+        targetInput.focus();
+      }
+    }, 120);
+
+    return () => clearTimeout(timer);
+  }, [loadingEntries, loadingCustomers, selectedRepId, currentDate]);
+
+  // Customer map for rapid lookup
+  const customerMap = useMemo(() => {
+    const map = new Map<string, AllocatedCustomer>();
+    allocatedCustomers.forEach((c) => map.set(c.id, c));
+    return map;
+  }, [allocatedCustomers]);
+
+  // Customer options for AutocompleteInput (shows live remaining balance in the tag)
+  const customerAutocompleteOptions: AutocompleteOption[] = useMemo(() => {
+    return allocatedCustomers.map((cust) => {
+      const savedTotalForCustomer = entries.reduce(
+        (sum, e) => (e.id && e.customerId === cust.id ? sum + Number(e.collectedAmount || 0) : sum),
+        0
+      );
+      const totalCollectedOnSheet = entries.reduce(
+        (sum, e) => (e.customerId === cust.id ? sum + Number(e.collectedAmount || 0) : sum),
+        0
+      );
+      const baseBal = Number(cust.outstandingAmount || 0) + savedTotalForCustomer;
+      const latestBal = baseBal - totalCollectedOnSheet;
+
+      return {
+        value: cust.id,
+        label: `${cust.firmName || cust.displayName} (${cust.customerCode})`,
+        selectedLabel: `${cust.firmName || cust.displayName} (${cust.customerCode})`,
+        info: (
+          <div className="flex items-center gap-2 text-[11px]">
+            {cust.city && <span className="text-ink-subtle">{cust.city}</span>}
+            <span
+              className={`font-mono font-bold ${
+                latestBal > 0 ? "text-amber-700 dark:text-amber-400" : "text-emerald-700 dark:text-emerald-400"
+              }`}
+            >
+              Bal: ₹{latestBal.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+            </span>
+          </div>
+        ),
+      };
+    });
+  }, [allocatedCustomers, entries]);
+
+  // Rep Options for Rep Switcher
+  const repOptions = useMemo(() => {
+    return salesReps.map((r) => ({
+      value: r.id,
+      label: `${r.employee?.fullName || "—"} (${r.repCode})`,
+    }));
+  }, [salesReps]);
+
+  // Currently selected rep
+  const currentRep = useMemo(() => {
+    return salesReps.find((r) => r.id === selectedRepId);
+  }, [salesReps, selectedRepId]);
+
+  // Summary Calculations (Cash only)
+  const cashAmount = useMemo(() => {
+    return entries.reduce((acc, row) => {
+      const mode = (row.paymentMode || "CASH").toUpperCase();
+      return mode === "CASH" ? acc + (Number(row.collectedAmount) || 0) : acc;
+    }, 0);
+  }, [entries]);
+
+  // const chequeAmount = useMemo(() => {
+  //   return entries.reduce((acc, row) => {
+  //     const mode = (row.paymentMode || "CASH").toUpperCase();
+  //     return mode === "CHEQUE" ? acc + (Number(row.collectedAmount) || 0) : acc;
+  //   }, 0);
+  // }, [entries]);
+
+  // const bankTransferAmount = useMemo(() => {
+  //   return entries.reduce((acc, row) => {
+  //     const mode = (row.paymentMode || "CASH").toUpperCase();
+  //     return mode === "BANK_TRANSFER" ? acc + (Number(row.collectedAmount) || 0) : acc;
+  //   }, 0);
+  // }, [entries]);
+
+  const totalCollectedAmount = useMemo(() => {
+    return cashAmount;
+  }, [cashAmount]);
+
+  const activeVisitsCount = useMemo(() => {
+    return entries.filter((row) => row.customerId && row.customerId.trim()).length;
+  }, [entries]);
+
+  const promisedCount = useMemo(() => {
+    return entries.filter((row) => row.promisedDate && row.promisedDate.trim()).length;
+  }, [entries]);
+
+  // Date Navigation Handlers
+  const handleDateChange = (newDateStr: string) => {
+    setCurrentDate(newDateStr);
+    setSearchParams({ date: newDateStr });
+  };
+
+  const handlePrevDay = () => {
+    const d = new Date(currentDate);
+    d.setDate(d.getDate() - 1);
+    const yr = d.getFullYear();
+    const mo = String(d.getMonth() + 1).padStart(2, "0");
+    const dy = String(d.getDate()).padStart(2, "0");
+    handleDateChange(`${yr}-${mo}-${dy}`);
+  };
+
+  const handleNextDay = () => {
+    const d = new Date(currentDate);
+    d.setDate(d.getDate() + 1);
+    const yr = d.getFullYear();
+    const mo = String(d.getMonth() + 1).padStart(2, "0");
+    const dy = String(d.getDate()).padStart(2, "0");
+    handleDateChange(`${yr}-${mo}-${dy}`);
+  };
+
+  const handleToday = () => {
+    handleDateChange(getTodayString());
+  };
+
+  // Open dedicated Reminders Page
+  const handleOpenReminders = () => {
+    if (selectedRepId) {
+      navigate(`/sales-reps/${selectedRepId}/reminders`);
+    } else {
+      navigate("/sales-reps/reminders");
+    }
+  };
+
+  const isToday = currentDate === getTodayString();
+
+  // Add Row
+  const handleAddRow = () => {
+    setEntries((prev) => [...prev, { ...EMPTY_ROW }]);
+  };
+
+  const handleRemoveRow = (index: number) => {
+    const row = entries[index];
+    if (!row) return;
+    if (row.id) {
+      setDeleteConfirmIndex(index);
+    } else {
+      setEntries((prev) => {
+        const next = prev.filter((_, i) => i !== index);
+        return next.length > 0 ? next : [{ ...EMPTY_ROW }];
+      });
+    }
+  };
+
+  const confirmDeleteServerEntry = async () => {
+    if (deleteConfirmIndex === null || !selectedRepId) return;
+    const row = entries[deleteConfirmIndex];
+    if (!row.id) return;
+    try {
+      await salesRepService.deleteDailyEntry(selectedRepId, row.id);
+      toast.success("Entry deleted & customer balance restored successfully");
+      setEntries((prev) => {
+        const next = prev.filter((_, i) => i !== deleteConfirmIndex);
+        return next.length > 0 ? next : [{ ...EMPTY_ROW }];
+      });
+      setDeleteConfirmIndex(null);
+      // Refresh allocated customers to restore balance in dropdown
+      try {
+        const refreshedCust = await salesRepService.fetchAllocatedCustomers(selectedRepId);
+        setAllocatedCustomers(refreshedCust || []);
+      } catch {}
+      await loadRepRemindersCount();
+    } catch {
+      toast.error("Failed to delete entry");
+    }
+  };
+
+  // Save Day Sheet
+  const handleSaveSheet = async () => {
+    if (!selectedRepId) {
+      toast.error("Please select a Sales Representative");
+      return;
+    }
+
+    const validEntries = entries.filter((row) => row.customerId && row.customerId.trim());
+    if (validEntries.length === 0) {
+      toast.error("Please select at least one customer entry");
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const payload = {
+        date: currentDate,
+        entries: validEntries.map((row) => ({
+          id: row.id,
+          customerId: row.customerId,
+          collectedAmount: Number(row.collectedAmount) || 0,
+          paymentMode: row.paymentMode,
+          referenceNo: row.referenceNo || null,
+          promisedDate: row.promisedDate || null,
+          remarks: row.remarks || null,
+          status: row.status || "COMPLETED",
+        })),
+      };
+
+      const updated = await salesRepService.saveDailyEntries(selectedRepId, payload);
+      toast.success(
+        `Daily sheet saved! Total Collected: ₹${(
+          updated.summary?.totalCollected || 0
+        ).toLocaleString("en-IN", { minimumFractionDigits: 2 })}`
+      );
+
+      // Refresh allocated customers so customer dropdown balances immediately reflect updated outstanding
+      try {
+        const refreshedCust = await salesRepService.fetchAllocatedCustomers(selectedRepId);
+        setAllocatedCustomers(refreshedCust || []);
+      } catch {}
+
+      // Refresh daily entries with linked vouchers & updated ledger info
+      await loadDailyEntries();
+      await loadRepRemindersCount();
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || "Failed to save daily entries");
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  // Keyboard shortcuts: F2 and Ctrl+S to save Day Book sheet
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && (e.key === "s" || e.key === "S")) {
+        e.preventDefault();
+        handleSaveSheet();
+      } else if (e.key === "F2") {
+        e.preventDefault();
+        e.stopPropagation();
+        handleSaveSheet();
+      }
+    };
+    const handleSaveEvent = () => handleSaveSheet();
+
+    window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("fkey-save", handleSaveEvent);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("fkey-save", handleSaveEvent);
+    };
+  }, [handleSaveSheet]);
+
+  // ── BusyItemsTable Column Definitions ──────────────────────────────────
+  const routeColumns: BusyColumn<DailyEntryDraft>[] = useMemo(() => {
+    return [
+      {
+        key: "customerId",
+        header: "Customer *",
+        width: "2.2fr",
+        render: (row, index, update) => {
+          return (
+            <AutocompleteInput
+              inline
+              name={`entry-${index}-customerId`}
+              value={row.customerId || ""}
+              options={customerAutocompleteOptions}
+              placeholder="Type to search assigned customer..."
+              onChange={(cid) => {
+                const selectedCust = customerMap.get(cid);
+                const baseBal = Number(selectedCust?.outstandingAmount || 0);
+                update({
+                  customerId: cid,
+                  customerCode: selectedCust?.customerCode || "",
+                  customerName: selectedCust?.firmName || selectedCust?.displayName || "",
+                  outstandingAmount: baseBal,
+                  initialOutstanding: baseBal,
+                  ledgerId: selectedCust?.ledgerId || null,
+                  city: selectedCust?.city || "",
+                });
+                // If selecting customer in the last row, automatically append a blank row so the table grows continuously
+                if (index === entries.length - 1 && cid) {
+                  setEntries((prev) => [...prev, { ...EMPTY_ROW }]);
+                }
+              }}
+            />
+          );
+        },
+      },
+      {
+        key: "outstandingAmount",
+        header: "Outstanding",
+        width: "125px",
+        align: "right",
+        editable: false,
+        render: (row, index) => {
+          if (!row.customerId) {
+            return <span className="text-ink-subtle text-xs">—</span>;
+          }
+          const cust = customerMap.get(row.customerId);
+          const baseBal = Number(cust?.outstandingAmount ?? row.outstandingAmount ?? 0);
+
+          // Calculate total already saved in DB for this customer on this sheet (if any)
+          const savedTotalForCustomer = entries.reduce(
+            (sum, e) => (e.id && e.customerId === row.customerId ? sum + Number(e.collectedAmount || 0) : sum),
+            0
+          );
+          const customerStartingBal = baseBal + savedTotalForCustomer;
+
+          // Deduct collections from prior rows for this customer to get this row's opening balance
+          const priorCollectedForCust = entries
+            .slice(0, index)
+            .reduce(
+              (sum, prev) => (prev.customerId === row.customerId ? sum + Number(prev.collectedAmount || 0) : sum),
+              0
+            );
+
+          const rowOpeningOutstanding = customerStartingBal - priorCollectedForCust;
+
+          return (
+            <span
+              className={`font-mono text-xs font-bold ${
+                rowOpeningOutstanding > 0 ? "text-amber-700 dark:text-amber-400" : "text-emerald-700 dark:text-emerald-400"
+              }`}
+            >
+              ₹{rowOpeningOutstanding.toLocaleString("en-IN", {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2,
+              })}
+            </span>
+          );
+        },
+      },
+      {
+        key: "collectedAmount",
+        header: "Collected (₹)",
+        width: "135px",
+        align: "right",
+        render: (row, _index, update) => {
+          return (
+            <DecimalCell
+              value={Number(row.collectedAmount || 0)}
+              onChange={(num) => update({ collectedAmount: num })}
+              showEmpty={!row.customerId && !row.collectedAmount}
+              placeholder="0.00"
+              className="w-full bg-transparent text-[13px] text-ink font-mono text-right outline-none border-none p-0 focus:text-emerald-400 font-semibold"
+            />
+          );
+        },
+      },
+      {
+        key: "paymentMode",
+        header: "Payment Mode",
+        width: "160px",
+        render: (row, index, update) => {
+          return (
+            <AutocompleteInput
+              inline
+              name={`entry-${index}-paymentMode`}
+              value={row.paymentMode || "CASH"}
+              options={PAYMENT_MODE_OPTIONS}
+              placeholder="Select mode..."
+              onChange={(val) => {
+                const mode = (val || "CASH") as PaymentMode;
+                update({
+                  paymentMode: mode,
+                  collectedAmount: mode === "FOLLOWUP_ONLY" ? 0 : row.collectedAmount,
+                });
+              }}
+            />
+          );
+        },
+      },
+      {
+        key: "referenceNo",
+        header: "Ref / Chq No",
+        width: "140px",
+        render: (row, index, update) => {
+          const isCash = row.paymentMode === "CASH" || row.paymentMode === "FOLLOWUP_ONLY";
+          return (
+            <input
+              type="text"
+              data-nav
+              value={row.referenceNo || ""}
+              disabled={isCash}
+              placeholder={isCash ? "—" : "Chq / UPI ref..."}
+              onChange={(e) => update({ referenceNo: e.target.value })}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === "Tab") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  const next = document.querySelector<HTMLElement>(
+                    `[data-r="${index}"][data-c="5"] input:not([disabled]), [data-r="${index}"][data-c="5"] [data-nav]:not([disabled]), [data-r="${index}"][data-c="6"] input:not([disabled])`
+                  );
+                  if (next) {
+                    next.focus();
+                    try { (next as HTMLInputElement).select?.(); } catch {}
+                  }
+                } else if (e.key === "ArrowRight" && (e.currentTarget.selectionStart === e.currentTarget.value.length || isCash)) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  const next = document.querySelector<HTMLElement>(
+                    `[data-r="${index}"][data-c="5"] input:not([disabled]), [data-r="${index}"][data-c="5"] [data-nav]:not([disabled]), [data-r="${index}"][data-c="6"] input:not([disabled])`
+                  );
+                  if (next) next.focus();
+                } else if (e.key === "ArrowLeft" && (e.currentTarget.selectionStart === 0 || isCash)) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  const prev = document.querySelector<HTMLElement>(
+                    `[data-r="${index}"][data-c="3"] input:not([disabled]), [data-r="${index}"][data-c="3"] [data-nav]:not([disabled])`
+                  );
+                  if (prev) prev.focus();
+                }
+              }}
+              className="w-full bg-transparent text-[12px] text-ink outline-none border-none p-0 disabled:opacity-30 disabled:cursor-not-allowed font-mono"
+            />
+          );
+        },
+      },
+      {
+        key: "promisedDate",
+        header: "Promised Date",
+        width: "150px",
+        align: "center",
+        render: (row, index, update) => {
+          if (!row.customerId) {
+            return <span className="text-ink-subtle text-xs">—</span>;
+          }
+          return (
+            <div
+              className="w-full h-full flex items-center justify-center"
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === "Tab" || e.key === "ArrowRight") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  const next = document.querySelector<HTMLElement>(
+                    `[data-r="${index}"][data-c="6"] input:not([disabled]), [data-r="${index}"][data-c="6"] [data-nav]:not([disabled])`
+                  );
+                  if (next) {
+                    next.focus();
+                    try { (next as HTMLInputElement).select?.(); } catch {}
+                  }
+                } else if (e.key === "ArrowLeft") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  const isCash = row.paymentMode === "CASH" || row.paymentMode === "FOLLOWUP_ONLY";
+                  const prev = document.querySelector<HTMLElement>(
+                    isCash
+                      ? `[data-r="${index}"][data-c="3"] input:not([disabled]), [data-r="${index}"][data-c="2"] input:not([disabled])`
+                      : `[data-r="${index}"][data-c="4"] input:not([disabled]), [data-r="${index}"][data-c="3"] input:not([disabled])`
+                  );
+                  if (prev) prev.focus();
+                }
+              }}
+            >
+              <DatePickerCalendar
+                name={`entry-${index}-promisedDate`}
+                value={row.promisedDate ? row.promisedDate.split("T")[0] : ""}
+                placeholder="dd-mm-yyyy"
+                onChange={(e) => update({ promisedDate: e.target.value })}
+              />
+            </div>
+          );
+        },
+      },
+      {
+        key: "remarks",
+        header: "Remarks / Notes",
+        width: "2.4fr",
+        render: (row, index, update) => {
+          return (
+            <input
+              type="text"
+              data-nav
+              value={row.remarks || ""}
+              placeholder="e.g. Cheque on Friday, shop closed, follow-up..."
+              onChange={(e) => update({ remarks: e.target.value })}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === "Tab") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  const nextRowIndex = index + 1;
+                  if (nextRowIndex >= entries.length) {
+                    setEntries((prev) => [...prev, { ...EMPTY_ROW }]);
+                  }
+                  setTimeout(() => {
+                    const nextInput = document.querySelector<HTMLElement>(
+                      `[data-r="${nextRowIndex}"][data-c="0"] input, input[name="entry-${nextRowIndex}-customerId"]`
+                    );
+                    if (nextInput) {
+                      nextInput.focus();
+                      try {
+                        (nextInput as HTMLInputElement).select?.();
+                      } catch {}
+                    }
+                  }, 50);
+                } else if (e.key === "ArrowLeft" && e.currentTarget.selectionStart === 0) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  const prev = document.querySelector<HTMLElement>(
+                    `[data-r="${index}"][data-c="5"] input:not([disabled]), [data-r="${index}"][data-c="5"] [data-nav]:not([disabled]), [data-r="${index}"][data-c="4"] input:not([disabled]), [data-r="${index}"][data-c="3"] input:not([disabled])`
+                  );
+                  if (prev) prev.focus();
+                }
+              }}
+              className="w-full bg-transparent text-[12px] text-ink outline-none border-none p-0"
+            />
+          );
+        },
+      },
+    ];
+  }, [customerAutocompleteOptions, customerMap, entries.length]);
+
+  return (
+    <div className="w-full flex-1 flex flex-col min-h-0 sales-rep-daily-compact">
+      {/* Compact styling overrides matching standard ERP forms */}
+      <style>{`
+        .sales-rep-daily-compact label { margin-bottom: 3px !important; font-size: 11px !important; }
+        .sales-rep-daily-compact input, .sales-rep-daily-compact select,
+        .sales-rep-daily-compact button[role="combobox"] { height: 34px !important; min-height: 34px !important; font-size: 12px !important; }
+        .sales-rep-daily-compact [data-r] input { height: 100% !important; min-height: 0 !important; font-size: 13px !important; }
+        .sales-rep-daily-compact [data-r] select { height: 100% !important; min-height: 0 !important; font-size: 12px !important; }
+        
+        /* Table-only seamless, flat DatePickerCalendar (no imposing box or border) */
+        .sales-rep-daily-compact [data-r] .relative {
+          width: 100% !important;
+          height: 100% !important;
+          background: transparent !important;
+          border: none !important;
+          box-shadow: none !important;
+          display: flex !important;
+          align-items: center !important;
+        }
+        .sales-rep-daily-compact [data-r] .relative input {
+          height: 100% !important;
+          background: transparent !important;
+          border: none !important;
+          border-radius: 0 !important;
+          box-shadow: none !important;
+          font-size: 12px !important;
+          font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important;
+          padding: 0 22px 0 4px !important;
+          color: var(--color-ink, #f1f5f9) !important;
+          text-align: center !important;
+        }
+        .sales-rep-daily-compact [data-r] .relative input:focus {
+          outline: none !important;
+          border: none !important;
+          box-shadow: none !important;
+          background: transparent !important;
+        }
+        .sales-rep-daily-compact [data-r] .relative input::placeholder {
+          color: var(--color-ink-subtle, #64748b) !important;
+          font-size: 11px !important;
+          font-style: italic;
+        }
+        .sales-rep-daily-compact [data-r] .relative button {
+          height: 18px !important;
+          width: 18px !important;
+          right: 2px !important;
+          background: transparent !important;
+          border: none !important;
+          color: var(--color-ink-subtle, #64748b) !important;
+          opacity: 0.5 !important;
+          transition: opacity 0.2s, color 0.2s !important;
+        }
+        .sales-rep-daily-compact [data-r] .relative button:hover {
+          opacity: 1 !important;
+          color: var(--color-primary, #38bdf8) !important;
+          background: transparent !important;
+        }
+      `}</style>
+
+      {/* ── Single Unified Card Container ── */}
+      <div className="bg-card rounded-2xl shadow-sm border border-line overflow-hidden min-h-[calc(100vh-140px)] flex flex-col">
+
+        {/* ── 1. Page Header (Standard Sunsea Alignment: Title Left, BackButton Right) ── */}
+        <div className="shrink-0 flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 py-3 border-b border-line">
+          <div>
+            <div className="flex items-center gap-2">
+              <h2 className="text-base font-bold text-ink">
+                Daily Route & Collection Sheet
+              </h2>
+              {currentRep && (
+                <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-accent/10 text-accent font-semibold border border-accent/20">
+                  {currentRep.repCode}
+                </span>
+              )}
+            </div>
+            <p className="text-[11px] text-ink-muted">
+              Log daily customer visits, collections, payment modes, and promised follow-up dates
+            </p>
+          </div>
+          <BackButton text="Back to List" onClick={() => navigate("/sales-reps")} />
+        </div>
+
+        {/* ── 2. Top Controls Toolbar: Rep Switcher, Reusable DatePickerCalendar, Reminders & Save ── */}
+        <div className="px-5 py-2.5 border-b border-line bg-card-2/40 flex flex-wrap items-center justify-between gap-3 shrink-0">
+          {/* Left Controls: Rep Selector & Date Switcher */}
+          <div className="flex flex-wrap items-center gap-3">
+            {/* Sales Rep Selector */}
+            <div className="w-56">
+              <SelectInput
+                name="selectedRepId"
+                value={selectedRepId}
+                onChange={(e) => setSelectedRepId(e.target.value)}
+                options={repOptions}
+                defaultOptionLabel="Select Sales Rep"
+                noMargin
+                disabled={loadingReps}
+              />
+            </div>
+
+            {/* Reusable Date Navigation Toolbar */}
+            <div className="flex items-center gap-2">
+              <div className="flex items-center rounded-lg border border-line bg-card p-0.5 shadow-xs">
+                <button
+                  type="button"
+                  onClick={handlePrevDay}
+                  title="Previous Day"
+                  className="p-1.5 text-ink-muted hover:text-ink hover:bg-card-2 rounded transition-colors"
+                >
+                  <FaChevronLeft className="w-3 h-3" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleToday}
+                  className={`px-3 py-1 text-xs font-semibold rounded transition-colors ${
+                    isToday
+                      ? "bg-accent text-white"
+                      : "text-ink-muted hover:text-ink hover:bg-card-2"
+                  }`}
+                >
+                  Today
+                </button>
+                <button
+                  type="button"
+                  onClick={handleNextDay}
+                  title="Next Day"
+                  className="p-1.5 text-ink-muted hover:text-ink hover:bg-card-2 rounded transition-colors"
+                >
+                  <FaChevronRight className="w-3 h-3" />
+                </button>
+              </div>
+
+              {/* Reusable DatePickerCalendar Component */}
+              <div className="w-36">
+                <DatePickerCalendar
+                  name="currentDate"
+                  value={currentDate}
+                  onChange={(e) => handleDateChange(e.target.value)}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Right Controls: Handover, Rep Ledger & Reminders */}
+          <div className="flex items-center gap-2.5">
+            {currentRep && canEdit && (
+              <CustomButton
+                text="Transfer Cash"
+                icon={FaMoneyBillWave}
+                variant="secondary"
+                size="sm"
+                onClick={() => setShowHandoverModal(true)}
+              />
+            )}
+
+            {currentRep && (
+              <CustomButton
+                text="Rep Ledger"
+                icon={FaBook}
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  if (currentRep.ledgerId) {
+                    navigate(`/accounts/ledger-statement?fmt=std&mode=one&acc=${currentRep.ledgerId}`);
+                  } else {
+                    navigate(`/accounts/ledger-statement?fmt=std&mode=group&grp=Sales%20Representatives`);
+                  }
+                }}
+              />
+            )}
+
+            <CustomButton
+              text={repRemindersCount > 0 ? `Reminders (${repRemindersCount})` : "Reminders"}
+              icon={FaBell}
+              variant="secondary"
+              size="sm"
+              onClick={handleOpenReminders}
+            />
+          </div>
+        </div>
+
+        {/* ── 3. Table Section with BusyItemsTable (Arrow-key driven navigation) ── */}
+        <div className="p-5 space-y-2.5 flex-1 flex flex-col min-h-0">
+          {/* Section Sub-Header */}
+          <div className="flex items-center justify-between pb-1 border-b border-line shrink-0">
+            <div className="flex items-center gap-2">
+              <h3 className="text-xs font-bold text-ink uppercase tracking-wide">
+                Route Entries ({entries.filter((e) => e.customerId).length})
+              </h3>
+              {currentRep && (
+                <span className="text-xs text-ink-muted">
+                  • Assigned to{" "}
+                  <strong className="text-ink">{currentRep.employee?.fullName}</strong> (
+                  {currentRep.repCode})
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* BusyItemsTable Component */}
+          {loadingEntries || loadingCustomers ? (
+            <div className="py-12 flex justify-center">
+              <CommonLoader text="Loading daily route entries..." />
+            </div>
+          ) : (
+            <div className="flex-1 min-h-0">
+              <BusyItemsTable<DailyEntryDraft>
+                columns={routeColumns}
+                rows={entries}
+                onChange={(newRows) => setEntries(newRows)}
+                emptyRow={EMPTY_ROW}
+                onAdd={handleAddRow}
+                onRemove={handleRemoveRow}
+                editable={true}
+                visibleRows={8}
+                rowHeight={40}
+                showTotals={[
+                  {
+                    colKey: "collectedAmount",
+                    value: `₹${totalCollectedAmount.toLocaleString("en-IN", {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })}`,
+                  },
+                ]}
+              />
+            </div>
+          )}
+        </div>
+
+        {/* ── 4. Card Footer (Responsive & Theme Adaptive) ── */}
+        <div className="px-5 py-3 border-t border-line bg-card-2/60 flex flex-wrap items-center justify-between gap-4 shrink-0">
+          {/* Left Counts */}
+          <div className="flex items-center gap-3 text-xs text-ink-muted">
+            <span className="flex items-center gap-1.5">
+              <span>Total Entries:</span>
+              <strong className="text-ink font-mono font-bold">{entries.length}</strong>
+            </span>
+            <span className="text-line-soft">•</span>
+            <span className="flex items-center gap-1.5">
+              <span>Logged Visits:</span>
+              <strong className="text-accent font-mono font-bold">{activeVisitsCount}</strong>
+            </span>
+          </div>
+
+          {/* Right Breakdown Metrics & Save */}
+          <div className="flex flex-wrap items-center gap-3 sm:gap-4">
+            {/* Unified Breakdown Segment Bar */}
+            <div className="flex flex-wrap items-center rounded-xl border border-line bg-card px-3 py-1.5 shadow-2xs">
+              {/* 1. Cash (Commented out)
+              <div className="flex items-center gap-2 pr-3.5 py-0.5">
+                <div className="flex items-center justify-center w-6 h-6 rounded-md bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 shrink-0">
+                  <FaWallet className="w-3 h-3" />
+                </div>
+                <div className="flex flex-col">
+                  <span className="text-[10px] uppercase font-bold text-ink-subtle tracking-tight leading-tight">
+                    Cash
+                  </span>
+                  <span className="font-mono text-xs font-bold text-emerald-700 dark:text-emerald-400 leading-tight">
+                    ₹{cashAmount.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                  </span>
+                </div>
+              </div>
+              */}
+
+              {/* 2. Cheque (Commented out)
+              <div className="flex items-center gap-2 px-3.5 py-0.5">
+                <div className="flex items-center justify-center w-6 h-6 rounded-md bg-amber-500/15 text-amber-600 dark:text-amber-400 shrink-0">
+                  <FaMoneyCheckAlt className="w-3 h-3" />
+                </div>
+                <div className="flex flex-col">
+                  <span className="text-[10px] uppercase font-bold text-ink-subtle tracking-tight leading-tight">
+                    Cheque
+                  </span>
+                  <span className="font-mono text-xs font-bold text-amber-700 dark:text-amber-400 leading-tight">
+                    ₹{chequeAmount.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                  </span>
+                </div>
+              </div>
+              */}
+
+              {/* 3. Main Bank Transfer (Commented out)
+              <div className="flex items-center gap-2 px-3.5 py-0.5">
+                <div className="flex items-center justify-center w-6 h-6 rounded-md bg-sky-500/15 text-sky-600 dark:text-sky-400 shrink-0">
+                  <FaUniversity className="w-3 h-3" />
+                </div>
+                <div className="flex flex-col">
+                  <span className="text-[10px] uppercase font-bold text-ink-subtle tracking-tight leading-tight">
+                    Bank Transfer
+                  </span>
+                  <span className="font-mono text-xs font-bold text-sky-700 dark:text-sky-400 leading-tight">
+                    ₹{bankTransferAmount.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                  </span>
+                </div>
+              </div>
+              */}
+
+              {/* Day Total Only */}
+              <div className="flex items-center gap-2 px-2 py-0.5">
+                <div className="flex flex-col text-right">
+                  <span className="text-[10px] uppercase font-extrabold text-accent tracking-tight leading-tight">
+                    Day Total
+                  </span>
+                  <span className="font-mono text-sm font-black text-ink leading-tight">
+                    ₹{totalCollectedAmount.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {canEdit && (
+              <CustomButton
+                text={isSubmitting ? "Saving..." : "Save Sheet (F2)"}
+                icon={FaCheck}
+                onClick={handleSaveSheet}
+                disabled={isSubmitting || !selectedRepId}
+              />
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Delete Server Entry Confirmation Modal */}
+      <CommonConfirmModal
+        isOpen={deleteConfirmIndex !== null}
+        onClose={() => setDeleteConfirmIndex(null)}
+        onCancel={() => setDeleteConfirmIndex(null)}
+        onConfirm={confirmDeleteServerEntry}
+        title="Delete Visit Entry"
+        message="Are you sure you want to delete this recorded visit entry from the server?"
+        confirmText="Delete"
+        cancelText="Cancel"
+        confirmVariant="danger"
+        isDangerous={true}
+      />
+
+      {/* Cash Handover / Settlement Modal */}
+      <SalesRepHandoverModal
+        show={showHandoverModal}
+        salesRep={currentRep || null}
+        onClose={() => setShowHandoverModal(false)}
+        onSuccess={() => {
+          loadDailyEntries();
+        }}
+      />
+    </div>
+  );
+};
+
+export default SalesRepDailyLogPage;

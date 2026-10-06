@@ -35,8 +35,6 @@ const UserList = lazy(() => import("../modules/users/pages/UserList"));
 const PermissionList = lazy(() => import("../modules/permissions/pages/PermissionList"));
 const Settings = lazy(() => import("../modules/settings/Setting"));
 const AuditLogPage = lazy(() => import("../modules/audit/pages/AuditLogPage"));
-const RouteManagementPage = lazy(() => import("../modules/routes/pages/RouteManagementPage"));
-const RouteAssignFormPage = lazy(() => import("../modules/routes/pages/RouteAssignFormPage"));
 
 // ===========================================================================
 // CATEGORY MASTER
@@ -64,6 +62,11 @@ const WastageStoreForm = lazy(() => import("../modules/wastage-store/pages/Wasta
 const EmployeeList = lazy(() => import("../modules/employee/pages/EmployeeList"));
 const EmployeeForm = lazy(() => import("../modules/employee/pages/EmployeeForm"));
 const EmployeeViewPage = lazy(() => import("../modules/employee/pages/EmployeeViewPage"));
+
+const SalesRepListPage = lazy(() => import("../modules/sales-rep/pages/SalesRepListPage"));
+const SalesRepFormPage = lazy(() => import("../modules/sales-rep/pages/SalesRepFormPage"));
+const SalesRepDailyLogPage = lazy(() => import("../modules/sales-rep/pages/SalesRepDailyLogPage"));
+const SalesRepRemindersPage = lazy(() => import("../modules/sales-rep/pages/SalesRepRemindersPage"));
 
 const ShiftList = lazy(() => import("../modules/shifts/pages/ShiftList"));
 const ShiftForm = lazy(() => import("../modules/shifts/pages/ShiftForm"));
@@ -329,10 +332,6 @@ const AppRoutes = () => {
               <Route element={<ProtectedRoute permission="departments.view" />}>
                 <Route path="/departments" element={<DepartmentList />} />
               </Route>
-              <Route path="/routes" element={<RouteManagementPage />} />
-              <Route path="/routes/management" element={<RouteManagementPage />} />
-              <Route path="/routes/create" element={<RouteAssignFormPage />} />
-              <Route path="/routes/edit/:id" element={<RouteAssignFormPage />} />
 
               {/* ---------- Category Master ---------- */}
               <Route element={<ProtectedRoute permission="categories.view" />}>
@@ -360,6 +359,22 @@ const AppRoutes = () => {
               <Route element={<ProtectedRoute permission="employees.view" />}>
                 <Route path="/employees" element={<EmployeeList />} />
               </Route>
+              
+              {/* ---------- Sales Reps Management ---------- */}
+              <Route element={<ProtectedRoute permission="sales-reps.view" />}>
+                <Route path="/sales-reps" element={<SalesRepListPage />} />
+                <Route path="/sales-reps/daily-log" element={<SalesRepDailyLogPage />} />
+                <Route path="/sales-reps/:id/daily-log" element={<SalesRepDailyLogPage />} />
+                <Route path="/sales-reps/reminders" element={<SalesRepRemindersPage />} />
+                <Route path="/sales-reps/:id/reminders" element={<SalesRepRemindersPage />} />
+              </Route>
+              <Route element={<ProtectedRoute permission="sales-reps.create" />}>
+                <Route path="/sales-reps/create" element={<SalesRepFormPage />} />
+              </Route>
+              <Route element={<ProtectedRoute permission="sales-reps.edit" />}>
+                <Route path="/sales-reps/edit/:id" element={<SalesRepFormPage />} />
+              </Route>
+
               <Route element={<ProtectedRoute permission="shifts.view" />}>
                 <Route path="/shifts" element={<ShiftList />} />
               </Route>

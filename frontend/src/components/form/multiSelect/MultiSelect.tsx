@@ -18,19 +18,21 @@ interface MultiSelectProps {
     required?: boolean;
     horizontal?: boolean;
     inline?: boolean;
+    maxDisplayTags?: number;
 }
 
 const MultiSelect: React.FC<MultiSelectProps> = ({
     label,
     name,
     options,
-    value,
+    value = [],
     onChange,
     placeholder = "-- Select --",
     error,
     required = false,
     horizontal = false,
     inline = false,
+    maxDisplayTags = 2,
 }) => {
     const [open, setOpen] = useState(false);
     const [search, setSearch] = useState("");
@@ -53,7 +55,7 @@ const MultiSelect: React.FC<MultiSelectProps> = ({
         const viewportH = window.innerHeight;
         const spaceBelow = viewportH - rect.bottom;
         const spaceAbove = rect.top;
-        const maxH = 240;
+        const maxH = 260;
 
         const base: React.CSSProperties = {
             position: "fixed",
@@ -94,7 +96,7 @@ const MultiSelect: React.FC<MultiSelectProps> = ({
         };
     }, [open, updatePosition]);
 
-    // Close dropdown when clicking outside, focusing outside, or when another MultiSelect opens
+    // Close dropdown when clicking outside
     useEffect(() => {
         if (!open) return;
 
@@ -122,30 +124,30 @@ const MultiSelect: React.FC<MultiSelectProps> = ({
             }
         };
 
-        const handleCloseOthers = (e: Event) => {
-            const customEv = e as CustomEvent;
-            if (customEv.detail !== name) {
-                setOpen(false);
-            }
-        };
-
         document.addEventListener("mousedown", handleClickOutside);
         document.addEventListener("focusin", handleFocusIn);
-        window.addEventListener("close-all-multiselects", handleCloseOthers);
-
         return () => {
             document.removeEventListener("mousedown", handleClickOutside);
             document.removeEventListener("focusin", handleFocusIn);
+        };
+    }, [open]);
+
+    // Listen for custom event to close other MultiSelects
+    useEffect(() => {
+        const handleCloseOthers = (e: any) => {
+            if (e.detail !== name) {
+                setOpen(false);
+            }
+        };
+        window.addEventListener("close-all-multiselects", handleCloseOthers);
+        return () => {
             window.removeEventListener("close-all-multiselects", handleCloseOthers);
         };
-    }, [open, name]);
+    }, [name]);
 
-    // Reset highlighted index & search when dropdown opens or options change
     useEffect(() => {
-        if (open) {
-            setSearch("");
-            const firstSelectedIndex = options.findIndex((o) => value.includes(o.value));
-            setHighlightedIndex(firstSelectedIndex >= 0 ? firstSelectedIndex : 0);
+        if (open && filteredOptions.length > 0) {
+            setHighlightedIndex(0);
         }
     }, [open, options]);
 
@@ -169,6 +171,23 @@ const MultiSelect: React.FC<MultiSelectProps> = ({
             ? value.filter((v) => v !== optionValue)
             : [...value, optionValue];
         onChange(name, updated);
+    };
+
+    const handleSelectAll = (e: React.MouseEvent) => {
+        e.stopPropagation();
+        const allFilteredValues = filteredOptions.map((o) => o.value);
+        const combined = Array.from(new Set([...value, ...allFilteredValues]));
+        onChange(name, combined);
+    };
+
+    const handleClearAll = (e: React.MouseEvent) => {
+        e.stopPropagation();
+        if (search.trim()) {
+            const filterSet = new Set(filteredOptions.map((o) => o.value));
+            onChange(name, value.filter((v) => !filterSet.has(v)));
+        } else {
+            onChange(name, []);
+        }
     };
 
     const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -228,29 +247,61 @@ const MultiSelect: React.FC<MultiSelectProps> = ({
         .filter((o) => value.includes(o.value))
         .map((o) => o.label);
 
+    const visibleLabels = selectedLabels.slice(0, maxDisplayTags);
+    const hiddenCount = selectedLabels.length - maxDisplayTags;
+
     const renderDropdownContent = () => {
         const content = (
             <div
                 style={dropdownStyle}
                 data-select-portal
                 data-dropdown-open="true"
-                className="bg-card border border-line-soft rounded-md shadow-2xl overflow-y-auto max-h-56 text-ink"
+                className="bg-card border border-line-soft rounded-lg shadow-2xl overflow-hidden flex flex-col text-ink"
             >
-                {filteredOptions.length === 0 ? (
-                    <div className="p-3 text-xs text-ink-subtle text-center">No options found</div>
-                ) : (
-                    <div className="py-1" ref={listRef}>
-                        {filteredOptions.map((option, idx) => {
+                {/* Header Action Bar */}
+                <div className="flex items-center justify-between px-3 py-1.5 border-b border-line-soft bg-card-2 text-[11px]">
+                    <span className="text-ink-subtle font-medium">
+                        {value.length > 0 ? `${value.length} selected` : "None selected"}
+                    </span>
+                    <div className="flex items-center gap-2">
+                        <button
+                            type="button"
+                            onClick={handleSelectAll}
+                            className="text-primary hover:underline font-medium cursor-pointer"
+                        >
+                            Select All
+                        </button>
+                        {value.length > 0 && (
+                            <>
+                                <span className="text-ink-subtle">&bull;</span>
+                                <button
+                                    type="button"
+                                    onClick={handleClearAll}
+                                    className="text-rose-500 hover:underline font-medium cursor-pointer"
+                                >
+                                    Clear
+                                </button>
+                            </>
+                        )}
+                    </div>
+                </div>
+
+                {/* Options List */}
+                <div className="overflow-y-auto max-h-52 py-1" ref={listRef}>
+                    {filteredOptions.length === 0 ? (
+                        <div className="p-3 text-xs text-ink-subtle text-center">No options found</div>
+                    ) : (
+                        filteredOptions.map((option, idx) => {
                             const isSelected = value.includes(option.value);
                             const isHighlighted = idx === highlightedIndex;
                             return (
                                 <div
                                     key={option.value}
-                                    className={`flex items-center px-3 py-1.5 text-xs font-semibold cursor-pointer transition-colors ${
+                                    className={`flex items-center px-3 py-1.5 text-xs font-medium cursor-pointer transition-colors ${
                                         isHighlighted
-                                            ? "bg-primary/20 text-primary font-bold border-l-2 border-primary"
+                                            ? "bg-primary/20 text-primary font-semibold border-l-2 border-primary"
                                             : isSelected
-                                            ? "bg-primary/10 text-primary"
+                                            ? "bg-primary/10 text-primary font-semibold"
                                             : "text-ink hover:bg-card-2"
                                     }`}
                                     onMouseEnter={() => setHighlightedIndex(idx)}
@@ -264,7 +315,7 @@ const MultiSelect: React.FC<MultiSelectProps> = ({
                                     <div className="flex-shrink-0 mr-2 flex items-center justify-center">
                                         <input
                                             type="checkbox"
-                                            className="w-4 h-4 rounded border-line-soft text-primary focus:ring-primary focus:ring-offset-0 pointer-events-none"
+                                            className="w-3.5 h-3.5 rounded border-line-soft text-primary focus:ring-primary focus:ring-offset-0 pointer-events-none"
                                             checked={isSelected}
                                             readOnly
                                         />
@@ -272,9 +323,9 @@ const MultiSelect: React.FC<MultiSelectProps> = ({
                                     <span className="truncate">{option.label}</span>
                                 </div>
                             );
-                        })}
-                    </div>
-                )}
+                        })
+                    )}
+                </div>
             </div>
         );
 
@@ -282,19 +333,17 @@ const MultiSelect: React.FC<MultiSelectProps> = ({
     };
 
     const renderTagsAndInput = () => (
-        <div className="flex flex-wrap gap-1 flex-1 min-w-0 items-center overflow-hidden">
-            {selectedLabels.map((lbl, i) => (
+        <div className="flex flex-nowrap gap-1 flex-1 min-w-0 items-center overflow-hidden">
+            {visibleLabels.map((lbl, i) => (
                 <span
                     key={i}
-                    className={`flex items-center gap-1 bg-primary/15 text-primary px-1.5 py-0.5 rounded font-bold ${
-                        inline ? "text-[11px]" : "text-[11px]"
-                    }`}
+                    className="inline-flex items-center gap-1 bg-primary/15 text-primary px-2 py-0.5 rounded text-[11px] font-semibold shrink-0 max-w-[120px]"
                 >
-                    <span className="truncate max-w-[120px]">{lbl}</span>
+                    <span className="truncate">{lbl}</span>
                     <button
                         type="button"
                         tabIndex={-1}
-                        className="text-primary hover:text-primary-dark hover:bg-primary/20 rounded-full p-0.5 transition-colors focus:outline-none shrink-0"
+                        className="text-primary hover:text-rose-500 rounded-full p-0.5 transition-colors focus:outline-none shrink-0"
                         onClick={(e) => {
                             e.stopPropagation();
                             const found = options.find((o) => o.label === lbl);
@@ -306,6 +355,11 @@ const MultiSelect: React.FC<MultiSelectProps> = ({
                     </button>
                 </span>
             ))}
+            {hiddenCount > 0 && (
+                <span className="bg-primary/10 text-primary border border-primary/20 px-1.5 py-0.5 rounded text-[11px] font-bold shrink-0">
+                    +{hiddenCount} more
+                </span>
+            )}
             <input
                 ref={inputRef}
                 data-nav
@@ -325,7 +379,7 @@ const MultiSelect: React.FC<MultiSelectProps> = ({
                     }
                 }}
                 placeholder={selectedLabels.length === 0 ? placeholder : ""}
-                className="flex-1 min-w-[50px] bg-transparent border-none outline-none text-[12px] text-ink p-0"
+                className="flex-1 min-w-[40px] bg-transparent border-none outline-none text-[12px] text-ink p-0"
                 onKeyDown={handleKeyDown}
             />
         </div>
@@ -381,11 +435,11 @@ const MultiSelect: React.FC<MultiSelectProps> = ({
                             data-dropdown-open={open ? "true" : "false"}
                             role="combobox"
                             aria-expanded={open}
-                            className={`flex items-center justify-between w-full min-h-10 py-1 px-3 bg-card-2 border rounded-md outline-none ${error ? 'border-red-500 focus:ring-4 focus:ring-red-500/15' : 'border-line-soft focus:border-primary focus:ring-4 focus:ring-primary/15'} cursor-pointer ${open ? 'ring-4 ring-primary/15 border-primary' : 'hover:border-line-soft/80'}`}
+                            className={`flex items-center justify-between w-full h-10 px-3 bg-card-2 border rounded-md outline-none ${error ? 'border-red-500 focus:ring-4 focus:ring-red-500/15' : 'border-line-soft focus:border-primary focus:ring-4 focus:ring-primary/15'} cursor-pointer ${open ? 'ring-4 ring-primary/15 border-primary' : 'hover:border-line-soft/80'}`}
                             onClick={toggleOpen}
                         >
                             {renderTagsAndInput()}
-                            <div className="text-ink-subtle pl-2">
+                            <div className="text-ink-subtle pl-2 shrink-0">
                                 {open ? <FaChevronUp size={12} /> : <FaChevronDown size={12} />}
                             </div>
                         </div>
@@ -411,11 +465,11 @@ const MultiSelect: React.FC<MultiSelectProps> = ({
                 data-dropdown-open={open ? "true" : "false"}
                 role="combobox"
                 aria-expanded={open}
-                className={`flex items-center justify-between w-full min-h-10 py-1 px-3 bg-card-2 border rounded-md outline-none ${error ? 'border-red-500 focus:ring-4 focus:ring-red-500/15' : 'border-line-soft focus:border-primary focus:ring-4 focus:ring-primary/15'} cursor-pointer ${open ? 'ring-4 ring-primary/15 border-primary' : 'hover:border-line-soft/80'}`}
+                className={`flex items-center justify-between w-full h-10 px-3 bg-card-2 border rounded-md outline-none ${error ? 'border-red-500 focus:ring-4 focus:ring-red-500/15' : 'border-line-soft focus:border-primary focus:ring-4 focus:ring-primary/15'} cursor-pointer ${open ? 'ring-4 ring-primary/15 border-primary' : 'hover:border-line-soft/80'}`}
                 onClick={toggleOpen}
             >
                 {renderTagsAndInput()}
-                <div className="text-ink-subtle pl-2">
+                <div className="text-ink-subtle pl-2 shrink-0">
                     {open ? <FaChevronUp size={12} /> : <FaChevronDown size={12} />}
                 </div>
             </div>

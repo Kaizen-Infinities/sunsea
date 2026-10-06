@@ -7,6 +7,7 @@ import {
   FiRepeat,
   FiCpu,
   FiPackage,
+  FiUserCheck,
 } from "react-icons/fi";
 
 export const sidebarItems: SidebarItem[] = [
@@ -57,12 +58,6 @@ export const sidebarItems: SidebarItem[] = [
             children: [
               { title: "Add", path: "/customers/create", permission: "customers.create" },
               { title: "List", path: "/customers", permission: "customers.view", badge: "Alt+K" },
-            ],
-          },
-          {
-            title: "Sales Routes",
-            children: [
-              { title: "Route Assignment", path: "/routes" },
             ],
           },
           {
@@ -489,7 +484,44 @@ export const sidebarItems: SidebarItem[] = [
     ],
   },
 
-  // ── 4. Production (Standalone Top-Level Header Module) ────────────────────
+  // ── 5. Sales Reps (Field Collection & Daily Log) ──────────────────────────
+  {
+    title: "Sales Reps",
+    icon: FiUserCheck,
+    path: "/sales-reps",
+    pathsByPermission: [
+      { permission: "sales-reps.view", path: "/sales-reps" },
+      { permission: "sales-reps.create", path: "/sales-reps/create" },
+      { permission: "sales-reps.view", path: "/sales-reps/daily-log" },
+      { permission: "sales-reps.view", path: "/sales-reps/reminders" },
+    ],
+    permissionAny: [
+      "sales-reps.view",
+      "sales-reps.create",
+      "sales-reps.edit",
+      "sales-reps.delete",
+    ],
+    children: [
+      {
+        title: "Sales Reps",
+        children: [
+          { title: "Add", path: "/sales-reps/create", permission: "sales-reps.create" },
+          { title: "List", path: "/sales-reps", permission: "sales-reps.view" },
+        ],
+      },
+      { title: "Daily Collection Sheet", path: "/sales-reps/daily-log", permission: "sales-reps.view" },
+      { title: "Follow-up Reminders", path: "/sales-reps/reminders", permission: "sales-reps.view" },
+    ],
+    activePaths: [
+      "/sales-reps",
+      "/sales-reps/create",
+      "/sales-reps/edit",
+      "/sales-reps/daily-log",
+      "/sales-reps/reminders",
+    ],
+  },
+
+  // ── 6. Production (Standalone Top-Level Header Module) ────────────────────
   {
     title: "Production",
     icon: FiCpu,

@@ -123,13 +123,18 @@ const HorizontalNav = () => {
     };
   }, [showProfileMenu]);
 
+  const calculateLeft = (left: number) => {
+    const popupWidth = 288;
+    return Math.max(12, Math.min(left, window.innerWidth - popupWidth - 16));
+  };
+
   const handleMenuClick = (e: React.MouseEvent, title: string, navIdx: number) => {
     if (activeMenuId === title) {
       setActiveMenuId(null);
       setActiveSubMenuId(null);
     } else {
       const rect = e.currentTarget.getBoundingClientRect();
-      setMenuRect({ left: rect.left, bottom: rect.bottom });
+      setMenuRect({ left: calculateLeft(rect.left), bottom: rect.bottom });
       setActiveMenuId(title);
       setActiveSubMenuId(null);
       activeNavIdxRef.current = navIdx;
@@ -359,7 +364,7 @@ const HorizontalNav = () => {
       }
       if (el) {
         const rect = el.getBoundingClientRect();
-        setMenuRect({ left: rect.left, bottom: rect.bottom });
+        setMenuRect({ left: calculateLeft(rect.left), bottom: rect.bottom });
       }
       activeNavIdxRef.current = navIdx;
       setActiveMenuId(menu.title);
@@ -396,7 +401,7 @@ const HorizontalNav = () => {
             const el = navItemRefs.current[nextIdx];
             if (el && nextMenu.children?.length) {
               const rect = el.getBoundingClientRect();
-              setMenuRect({ left: rect.left, bottom: rect.bottom });
+              setMenuRect({ left: calculateLeft(rect.left), bottom: rect.bottom });
               activeNavIdxRef.current = nextIdx;
               setActiveSubMenuId(null);
               setActiveMenuId(nextMenu.title);
@@ -418,7 +423,7 @@ const HorizontalNav = () => {
             const el = navItemRefs.current[prevIdx];
             if (el && prevMenu.children?.length) {
               const rect = el.getBoundingClientRect();
-              setMenuRect({ left: rect.left, bottom: rect.bottom });
+              setMenuRect({ left: calculateLeft(rect.left), bottom: rect.bottom });
               activeNavIdxRef.current = prevIdx;
               setActiveSubMenuId(null);
               setActiveMenuId(prevMenu.title);
@@ -440,7 +445,7 @@ const HorizontalNav = () => {
             const el = navItemRefs.current[navIdx];
             if (el) {
               const rect = el.getBoundingClientRect();
-              setMenuRect({ left: rect.left, bottom: rect.bottom });
+              setMenuRect({ left: calculateLeft(rect.left), bottom: rect.bottom });
             }
             activeNavIdxRef.current = navIdx;
             setActiveMenuId(menu.title);
@@ -500,7 +505,7 @@ const HorizontalNav = () => {
           const el = navItemRefs.current[prevIdx];
           if (el && prevMenu.children?.length) {
             const rect = el.getBoundingClientRect();
-            setMenuRect({ left: rect.left, bottom: rect.bottom });
+            setMenuRect({ left: calculateLeft(rect.left), bottom: rect.bottom });
             activeNavIdxRef.current = prevIdx;
             setActiveMenuId(prevMenu.title);
             focusFirstDropItem();
@@ -531,7 +536,7 @@ const HorizontalNav = () => {
             const el = navItemRefs.current[nextIdx];
             if (el && nextMenu.children?.length) {
               const rect = el.getBoundingClientRect();
-              setMenuRect({ left: rect.left, bottom: rect.bottom });
+              setMenuRect({ left: calculateLeft(rect.left), bottom: rect.bottom });
               activeNavIdxRef.current = nextIdx;
               setActiveMenuId(nextMenu.title);
               focusFirstDropItem();
@@ -785,6 +790,7 @@ const HorizontalNav = () => {
                 case "transactions": return "Alt+T";
                 case "production": return "Alt+R";
                 case "inventory": return "Alt+I";
+                case "sales reps": return "Alt+S";
                 case "display": return "Alt+D";
                 case "payroll": return "Alt+P";
                 default: return "";
