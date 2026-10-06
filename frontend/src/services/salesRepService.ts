@@ -7,6 +7,73 @@ import type {
   AvailableCustomer,
 } from "../types/salesRep.types";
 
+function getStrVal(v: any): string {
+  if (!v) return "";
+  if (typeof v === "string") return v.trim();
+  if (typeof v === "number") return String(v);
+  if (typeof v === "object") {
+    return (v.label || v.value || v.name || v.city || v.title || "").toString().trim();
+  }
+  return String(v).trim();
+}
+
+function parseCustomerForSalesRep(c: any): AvailableCustomer {
+  let city = "";
+  let state = "";
+  let pincode = "";
+  let addressLine = "";
+
+  if (Array.isArray(c.addresses) && c.addresses.length > 0) {
+    for (const a of c.addresses) {
+      let raw = a.address || a;
+      if (typeof raw === "string") {
+        try { raw = JSON.parse(raw); } catch { raw = {}; }
+      }
+      const inner = (raw.address && typeof raw.address === "object") ? raw.address : raw;
+      const cVal = getStrVal(inner.city || inner.billingCity || inner.town || inner.district || raw.city || a.label);
+      const sVal = getStrVal(inner.state || inner.billingState || raw.state || a.state_code);
+      const pVal = getStrVal(inner.pincode || inner.zip || raw.pincode);
+      const aVal = getStrVal(inner.addressLine1 || inner.addressLine || inner.address1 || raw.addressLine1);
+
+      if (!city && cVal && !cVal.toLowerCase().startsWith("address")) city = cVal;
+      if (!state && sVal) state = sVal;
+      if (!pincode && pVal) pincode = pVal;
+      if (!addressLine && aVal) addressLine = aVal;
+    }
+  }
+
+  if (!city) city = getStrVal(c.billingCity || c.city || c.town || c.district);
+  if (!state) state = getStrVal(c.billingState || c.state);
+  if (!pincode) pincode = getStrVal(c.billingPincode || c.pincode);
+  if (!addressLine) addressLine = getStrVal(c.billingAddressLine1 || c.addressLine1 || c.address);
+
+  let primaryMobile = "";
+  if (Array.isArray(c.mobile) && c.mobile.length > 0) {
+    primaryMobile = c.mobile[0]?.number || c.mobile[0]?.value || "";
+  } else if (typeof c.mobile === "string") {
+    primaryMobile = c.mobile;
+  }
+
+  return {
+    id: c.id,
+    customerCode: c.customerCode || "",
+    firmName: c.firmName || "",
+    displayName: c.displayName || "",
+    mobile: primaryMobile,
+    email: c.email || "",
+    gstin: c.gstin || "",
+    city: city.trim(),
+    state: state.trim(),
+    pincode: pincode.trim(),
+    addressLine: addressLine.trim(),
+    outstandingAmount: Number(c.outstandingAmount || 0),
+    ledgerId: c.accountLedger?.id || null,
+    status: c.status || "Active",
+    customerType: c.customerType?.name || "",
+    customerGrade: c.customerGrade?.name || "",
+  };
+}
+
 export const salesRepService = {
   fetchAll: async (params?: {
     search?: string;
@@ -50,14 +117,70 @@ export const salesRepService = {
     city?: string;
     search?: string;
   }): Promise<AvailableCustomer[]> => {
-    const response = await apiClient.get(`${config.salesRep.base}/customers-by-areas`, {
-      params: {
-        areas: params.areas?.join(","),
-        city: params.city,
-        search: params.search,
-      },
-    });
-    return response.data?.data || response.data || [];
+    try {
+      const response = await apiClient.get(`${config.salesRep.base}/customers-by-areas`, {
+        params: {
+          areas: params.areas?.join(","),
+          city: params.city,
+          search: params.search,
+        },
+      });
+      const data = response.data?.data || response.data || [];
+      if (Array.isArray(data) && data.length > 0) {
+        return data;
+      }
+    } catch {
+      // fallback to customer base endpoint
+    }
+
+    // Fallback: Query standard customer endpoint
+    try {
+      const custRes = await apiClient.get(config.customer.base, {
+        params: { limit: 1000, status: "Active" },
+      });
+      const rawList: any[] = custRes.data?.data?.customers || custRes.data?.customers || custRes.data?.data || custRes.data || [];
+      const parsed = rawList.map(parseCustomerForSalesRep);
+
+      let filtered = parsed;
+      const areaList = (params.areas || []).map((a) => a.trim().toLowerCase()).filter(Boolean);
+      if (areaList.length > 0) {
+        filtered = filtered.filter((c) => {
+          const cCity = (c.city || "").toLowerCase().trim();
+          const cAddr = (c.addressLine || "").toLowerCase().trim();
+          const cFirm = (c.firmName || "").toLowerCase().trim();
+          const cDisplay = (c.displayName || "").toLowerCase().trim();
+          return areaList.some((area) =>
+            (cCity && (cCity.includes(area) || area.includes(cCity))) ||
+            cAddr.includes(area) ||
+            cFirm.includes(area) ||
+            cDisplay.includes(area)
+          );
+        });
+      }
+
+      if (params.city && params.city.trim()) {
+        const cTerm = params.city.trim().toLowerCase();
+        filtered = filtered.filter((c) =>
+          (c.city && c.city.toLowerCase().includes(cTerm)) ||
+          c.addressLine?.toLowerCase().includes(cTerm) ||
+          c.firmName?.toLowerCase().includes(cTerm)
+        );
+      }
+
+      if (params.search && params.search.trim()) {
+        const sTerm = params.search.trim().toLowerCase();
+        filtered = filtered.filter((c) =>
+          c.firmName?.toLowerCase().includes(sTerm) ||
+          c.displayName?.toLowerCase().includes(sTerm) ||
+          c.customerCode?.toLowerCase().includes(sTerm) ||
+          c.gstin?.toLowerCase().includes(sTerm)
+        );
+      }
+
+      return filtered;
+    } catch {
+      return [];
+    }
   },
 
   fetchAllocatedCustomers: async (
@@ -72,8 +195,53 @@ export const salesRepService = {
     id: string,
     params?: { search?: string; city?: string; onlyAssignedAreas?: boolean }
   ): Promise<AvailableCustomer[]> => {
-    const response = await apiClient.get(`${config.salesRep.base}/${id}/available-customers`, { params });
-    return response.data?.data || response.data || [];
+    try {
+      const response = await apiClient.get(`${config.salesRep.base}/${id}/available-customers`, { params });
+      const data = response.data?.data || response.data || [];
+      if (Array.isArray(data) && data.length > 0) {
+        return data;
+      }
+    } catch {
+      // fallback
+    }
+
+    try {
+      const [allCustRes, allocated] = await Promise.all([
+        apiClient.get(config.customer.base, { params: { limit: 1000, status: "Active" } }),
+        apiClient.get(`${config.salesRep.base}/${id}/allocated-customers`).catch(() => ({ data: [] })),
+      ]);
+      const rawList: any[] = allCustRes.data?.data?.customers || allCustRes.data?.customers || allCustRes.data?.data || allCustRes.data || [];
+      const allocatedData: any[] = allocated.data?.data || allocated.data || [];
+      const allocatedIds = new Set(allocatedData.map((a: any) => String(a.customerId || a.id)));
+
+      const parsed = rawList
+        .filter((c) => !allocatedIds.has(String(c.id)))
+        .map(parseCustomerForSalesRep);
+
+      let filtered = parsed;
+      if (params?.city && params.city.trim()) {
+        const cTerm = params.city.trim().toLowerCase();
+        filtered = filtered.filter((c) =>
+          (c.city && c.city.toLowerCase().includes(cTerm)) ||
+          c.addressLine?.toLowerCase().includes(cTerm) ||
+          c.firmName?.toLowerCase().includes(cTerm)
+        );
+      }
+
+      if (params?.search && params.search.trim()) {
+        const sTerm = params.search.trim().toLowerCase();
+        filtered = filtered.filter((c) =>
+          c.firmName?.toLowerCase().includes(sTerm) ||
+          c.displayName?.toLowerCase().includes(sTerm) ||
+          c.customerCode?.toLowerCase().includes(sTerm) ||
+          c.gstin?.toLowerCase().includes(sTerm)
+        );
+      }
+
+      return filtered;
+    } catch {
+      return [];
+    }
   },
 
   allocateCustomers: async (
