@@ -105,6 +105,7 @@ export interface ApiPayrollResult {
   employeeCode: string;
   employeeName: string;
   department: string;
+  employeeCategory?: string | null;
   salaryType: string;
   totalDays: number;
   presentDays: number;
@@ -143,6 +144,8 @@ export interface ApiPayrollResult {
   hasVariance: boolean;
   varianceNote?: string;
   cashInHand: number;
+  initialCashInHand?: number;
+  employee?: any;
 }
 
 export interface ApiPayrollRun {

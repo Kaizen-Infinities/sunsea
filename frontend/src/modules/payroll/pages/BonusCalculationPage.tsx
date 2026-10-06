@@ -38,16 +38,16 @@ const BonusCalculationPage: React.FC = () => {
 
   // Date filters
   const [startDate, setStartDate] = useState<string>('2026-01-01');
-  const [endDate, setEndDate]     = useState<string>('2026-12-31');
-  const [category, setCategory]   = useState<string>('ALL');
+  const [endDate, setEndDate] = useState<string>('2026-12-31');
+  const [category, setCategory] = useState<string>('ALL');
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [hoveredEmpId, setHoveredEmpId] = useState<string | null>(null);
 
   // Data & Loading
-  const [data, setData]       = useState<ApiBonusCalculationResponse | null>(null);
+  const [data, setData] = useState<ApiBonusCalculationResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
-  const [error, setError]     = useState<string>('');
+  const [error, setError] = useState<string>('');
 
   const fetchBonusData = useCallback(async (isSilent = false) => {
     try {
@@ -121,8 +121,8 @@ const BonusCalculationPage: React.FC = () => {
       'Overall Total Present Days',
       'Per Day Bonus (₹)',
       'Overall Bonus (₹)',
-      'Paid Amount (₹)',
-      'Balance (₹)',
+      // 'Paid Amount (₹)',
+      // 'Balance (₹)',
     ];
 
     const csvRows = [headerRow1.join(',')];
@@ -414,12 +414,12 @@ const BonusCalculationPage: React.FC = () => {
                 <th className="px-4 py-2 text-right border-b border-r border-line-soft min-w-[120px] bg-primary/20 text-primary font-black whitespace-nowrap align-middle" rowSpan={2}>
                   Bonus (₹)
                 </th>
-                <th className="px-3 py-2 text-right border-b border-r border-line-soft min-w-[105px] bg-card-2 text-ink whitespace-nowrap align-middle" rowSpan={2}>
+                {/* <th className="px-3 py-2 text-right border-b border-r border-line-soft min-w-[105px] bg-card-2 text-ink whitespace-nowrap align-middle" rowSpan={2}>
                   Paid Amount
                 </th>
                 <th className="px-3 py-2 text-right border-b min-w-[105px] bg-card-2 text-ink whitespace-nowrap align-middle" rowSpan={2}>
                   Balance
-                </th>
+                </th> */}
               </tr>
 
               {/* Row 2: Sub-headers */}
@@ -512,16 +512,14 @@ const BonusCalculationPage: React.FC = () => {
                       {emp.monthlyData.map(m => (
                         <React.Fragment key={m.monthKey}>
                           {/* Leave Day */}
-                          <td className={`px-2 py-2 text-center border-r border-line-soft font-mono min-w-[65px] ${
-                            m.leaveDays > 0 ? 'text-red-600 font-bold bg-red-50/20' : 'text-ink-subtle'
-                          }`}>
+                          <td className={`px-2 py-2 text-center border-r border-line-soft font-mono min-w-[65px] ${m.leaveDays > 0 ? 'text-red-600 font-bold bg-red-50/20' : 'text-ink-subtle'
+                            }`}>
                             {m.leaveDays > 0 ? m.leaveDays : '0'}
                           </td>
 
                           {/* Present Day */}
-                          <td className={`px-2 py-2 text-center border-r border-line-soft font-mono min-w-[65px] ${
-                            m.presentDays > 0 ? 'text-emerald-700 font-bold bg-emerald-50/20' : 'text-ink-subtle'
-                          }`}>
+                          <td className={`px-2 py-2 text-center border-r border-line-soft font-mono min-w-[65px] ${m.presentDays > 0 ? 'text-emerald-700 font-bold bg-emerald-50/20' : 'text-ink-subtle'
+                            }`}>
                             {m.presentDays > 0 ? m.presentDays : '0'}
                           </td>
                         </React.Fragment>
@@ -548,14 +546,14 @@ const BonusCalculationPage: React.FC = () => {
                       </td>
 
                       {/* Paid Amount */}
-                      <td className="px-3 py-2 text-right border-r border-line-soft font-mono text-ink-muted whitespace-nowrap">
+                      {/* <td className="px-3 py-2 text-right border-r border-line-soft font-mono text-ink-muted whitespace-nowrap">
                         {emp.paidAmount > 0 ? fmtRs(emp.paidAmount) : '—'}
-                      </td>
+                      </td> */}
 
                       {/* Balance */}
-                      <td className="px-3 py-2 text-right font-mono font-bold text-ink whitespace-nowrap">
+                      {/* <td className="px-3 py-2 text-right font-mono font-bold text-ink whitespace-nowrap">
                         {fmtRs(emp.balance)}
-                      </td>
+                      </td> */}
                     </tr>
                   );
                 })
@@ -630,14 +628,14 @@ const BonusCalculationPage: React.FC = () => {
                   </td>
 
                   {/* Paid Total */}
-                  <td className="px-3 py-2 text-right border-r border-line-soft font-mono text-ink-muted whitespace-nowrap">
+                  {/* <td className="px-3 py-2 text-right border-r border-line-soft font-mono text-ink-muted whitespace-nowrap">
                     {fmtRs(filteredSummary.totalPaidAmount)}
-                  </td>
+                  </td> */}
 
                   {/* Balance Total */}
-                  <td className="px-3 py-2 text-right font-mono font-black text-ink whitespace-nowrap">
+                  {/* <td className="px-3 py-2 text-right font-mono font-black text-ink whitespace-nowrap">
                     {fmtRs(filteredSummary.totalBalance)}
-                  </td>
+                  </td> */}
                 </tr>
               </tfoot>
             )}

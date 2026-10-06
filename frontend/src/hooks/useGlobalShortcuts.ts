@@ -12,7 +12,8 @@ export const FKEY_EVENTS = {
   SORT:       "fkey-sort",       // F6  — list pages listen → toggle A-Z sort
   NEXT_FIELD: "fkey-next-field", // focus next focusable element
   DELETE:     "fkey-delete",     // F8  — forms/lists listen → delete
-  SUBMIT:     "fkey-submit",     // F9  — forms listen → confirm submit
+  DELETE_ROW: "fkey-delete-row", // F9  — items/sundry tables listen → delete row
+  SUBMIT:     "fkey-submit",     // confirm submit
   NEW:        "fkey-new",        // Ins — list pages listen → open create form
   EXPORT:     "fkey-export",     // Ctrl+Shift+E — list/report pages listen → export
 } as const;
@@ -251,9 +252,9 @@ export function useGlobalShortcuts({
               dispatchFKey(FKEY_EVENTS.DELETE);
               break;
 
-            // F9  Submit / Confirm — forms listen for this (same action as F2)
+            // F9  Delete Row / Bill Sundry (Busy style)
             case "F9":
-              dispatchFKey(FKEY_EVENTS.SUBMIT);
+              dispatchFKey(FKEY_EVENTS.DELETE_ROW);
               break;
 
             // F10  Print

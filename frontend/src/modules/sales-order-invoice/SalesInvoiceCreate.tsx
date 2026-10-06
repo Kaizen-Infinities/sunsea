@@ -2,6 +2,7 @@ import { formatDate } from "../../utils/dateUtils";
 import { formatAmountOnBlur } from "../../utils/pricingUtils";
 import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useFormShortcuts } from "../../hooks/useFormShortcuts";
+import { FKEY_EVENTS } from "../../hooks/useGlobalShortcuts";
 import { useFormKeyboardNav } from "../../hooks/useFormKeyboardNav";
 import { useDirtyNavGuard, discardAndLeave } from "../../hooks/useDirtyNavGuard";
 import { useNavigate, useParams, useLocation } from "react-router-dom";
@@ -1217,7 +1218,7 @@ const SalesInvoiceForm: React.FC = () => {
     setTimeout(() => focusFirstField(), 100);
   }, [isEditMode, invoiceSettings, allOrders, focusFirstField]);
 
-  // ── Global F-Keys / Shortcuts Integration (F2 / F9 / F8 / F5) ──
+  // ── Global F-Keys / Shortcuts Integration (F2 Save / F8 Clear / F5 Refresh / F9 Delete Row) ──
   useFormShortcuts({
     onSave: () => {
       if (!saving) {
@@ -1230,6 +1231,94 @@ const SalesInvoiceForm: React.FC = () => {
       }
     },
   });
+
+  // F9: Delete Row / Bill Sundry Row (Busy ERP style)
+  useEffect(() => {
+    const handleF9Delete = (e?: Event) => {
+      const activeEl = document.activeElement as HTMLElement | null;
+
+      // 1. Check if focus is inside Bill Sundry table
+      const isInsideSundry = Boolean(
+        sundryTableRef.current && (sundryTableRef.current.contains(activeEl) || activeEl?.getAttribute("name")?.includes("sundry"))
+      );
+
+      if (isInsideSundry) {
+        const cell = activeEl?.closest("[data-r]") as HTMLElement | null;
+        let r = cell ? Number(cell.dataset.r) : -1;
+        if (r === -1 && activeEl) {
+          const match = activeEl.getAttribute("name")?.match(/sundry\.(\d+)/);
+          if (match) r = parseInt(match[1], 10);
+        }
+
+        setSundryRows((prev) => {
+          if (prev.length === 0) return prev;
+          const targetIndex = r >= 0 && r < prev.length ? r : prev.length - 1;
+          const next = prev.filter((_, idx) => idx !== targetIndex);
+          const nextFocusRow = Math.min(targetIndex, Math.max(0, next.length - 1));
+          setTimeout(() => {
+            const st = sundryTableRef.current;
+            if (!st) return;
+            const focusCell = st.querySelector(`[data-r="${nextFocusRow}"][data-c="0"]`) as HTMLElement | null;
+            const input = focusCell?.querySelector("input, select, [tabindex]:not([tabindex='-1'])") as HTMLElement | null;
+            if (input) {
+              input.focus();
+              if (input instanceof HTMLInputElement) input.select?.();
+            } else if (focusCell) {
+              focusCell.focus();
+            }
+          }, 50);
+          return next;
+        });
+        return;
+      }
+
+      // 2. Check if focus is inside Items table
+      const isInsideItems = Boolean(
+        itemsTableRef.current && itemsTableRef.current.contains(activeEl)
+      );
+      if (isInsideItems) {
+        const cell = activeEl?.closest("[data-r]") as HTMLElement | null;
+        const r = cell ? Number(cell.dataset.r) : -1;
+        if (r >= 0) {
+          setLines((prev) => {
+            if (prev.length <= 1) return prev;
+            if (r >= prev.length) return prev;
+            const next = prev.filter((_, idx) => idx !== r);
+            const nextFocusRow = Math.min(r, Math.max(0, next.length - 1));
+            setTimeout(() => {
+              const it = itemsTableRef.current;
+              if (!it) return;
+              const focusCell = it.querySelector(`[data-r="${nextFocusRow}"][data-c="0"]`) as HTMLElement | null;
+              const input = focusCell?.querySelector("input, select, [tabindex]:not([tabindex='-1'])") as HTMLElement | null;
+              if (input) {
+                input.focus();
+                if (input instanceof HTMLInputElement) input.select?.();
+              } else if (focusCell) {
+                focusCell.focus();
+              }
+            }, 50);
+            return next;
+          });
+        }
+      }
+    };
+
+    const handleWindowKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "F9") {
+        e.preventDefault();
+        e.stopPropagation();
+        handleF9Delete(e);
+      }
+    };
+
+    window.addEventListener(FKEY_EVENTS.DELETE_ROW, handleF9Delete);
+    window.addEventListener("keydown", handleWindowKeyDown, true);
+
+    return () => {
+      window.removeEventListener(FKEY_EVENTS.DELETE_ROW, handleF9Delete);
+      window.removeEventListener("keydown", handleWindowKeyDown, true);
+    };
+  }, []);
 
   // F5 Data Refresh
   useEffect(() => {
@@ -1633,23 +1722,31 @@ const SalesInvoiceForm: React.FC = () => {
           const selectedInOtherRows = new Set(
             sundryRows.filter((_, i) => i !== index).map((r) => r.type).filter(Boolean)
           );
-          const opts: AutocompleteOption[] = DEFAULT_SUNDRY_OPTIONS
-            .filter((o) => !selectedInOtherRows.has(o.value))
-            .map((o) => ({
-              value: o.value,
-              label: o.label,
-            }));
+          const opts: AutocompleteOption[] = [
+            ...(row.type ? [{ value: "", label: "-- None / Remove --" }] : []),
+            ...DEFAULT_SUNDRY_OPTIONS
+              .filter((o) => !selectedInOtherRows.has(o.value))
+              .map((o) => ({
+                value: o.value,
+                label: o.label,
+              })),
+          ];
 
           return (
             <div style={{ display: "contents" }} data-enter-opens-autocomplete="true">
               <AutocompleteInput
                 inline
                 openOnFocus
+                allowClear
                 name={`sundry.${index}.type`}
                 value={row.type || ""}
                 options={opts}
                 placeholder="Select bill sundry..."
                 onChange={(val) => {
+                  if (!val) {
+                    update({ type: "", rate: "", amount: "" });
+                    return;
+                  }
                   update({ type: val });
                   setTimeout(() => {
                     const hasRate = val.startsWith("BILL_TAX") || val.startsWith("DISCOUNT");
@@ -1721,7 +1818,7 @@ const SalesInvoiceForm: React.FC = () => {
   }, [sundryRows]);
 
   const sundryEmptyRow: SundryRow = useMemo(() => {
-    return { id: `${Date.now()}-${Math.random()}`, type: "", rate: "0.00", amount: "0.00" };
+    return { id: `${Date.now()}-${Math.random()}`, type: "", rate: "", amount: "" };
   }, []);
 
   // ── Find expanded line index for BusyItemsTable ──
@@ -2315,7 +2412,7 @@ const SalesInvoiceForm: React.FC = () => {
                     rows={sundryRows}
                     onChange={setSundryRows}
                     emptyRow={sundryEmptyRow}
-                    editable={false}
+                    editable={true}
                     visibleRows={5}
                     showTotals={[
                       {

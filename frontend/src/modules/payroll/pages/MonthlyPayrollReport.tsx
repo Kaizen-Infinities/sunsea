@@ -1,5 +1,5 @@
-import React, { useEffect, useState, useCallback } from 'react';
-import { Calendar, AlertTriangle, ChevronLeft, ChevronRight, Printer, FileDown, Users, TrendingUp, TrendingDown, Wallet, Shield } from 'lucide-react';
+import React, { useEffect, useState, useCallback, useMemo } from 'react';
+import { Calendar, AlertTriangle, ChevronLeft, ChevronRight, Printer, FileDown, Users, TrendingUp, TrendingDown, Wallet, Shield, FileSpreadsheet } from 'lucide-react';
 import ViewButton from '../../../components/ui/viewbutton/ViewButton';
 import { usePermission } from '../../../hooks/usePermission';
 import IconButton from '../../../components/ui/IconButton/IconButton';
@@ -19,7 +19,78 @@ import SearchInput from '../../../components/ui/SearchInput/SearchInput';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 const fmt = (n: any) => Number(n || 0).toLocaleString('en-IN');
+const fmtCur = (n: any) => `₹ ${Number(n || 0).toLocaleString('en-IN')}`;
 const ITEMS_PER_PAGE = 15;
+
+const getActualSalary = (r: ApiPayrollResult) => {
+  const base = Number(r.monthlySalary || 0) > 0 ? Number(r.monthlySalary) : Number(r.grossSalary || 0);
+  const cash = Number(r.initialCashInHand ?? (r as any).cashInHand ?? 0);
+  return base + cash;
+};
+
+const getPfGross = (r: ApiPayrollResult) => {
+  return Number(r.grossSalary || 0);
+};
+
+const getBalanceCash = (r: ApiPayrollResult) => {
+  return Number(r.initialCashInHand ?? (r as any).cashInHand ?? 0);
+};
+
+const getWorkingDays = (r: ApiPayrollResult) => {
+  return Number(r.presentDays || 0);
+};
+
+const getOtIncentive = (r: ApiPayrollResult) => {
+  return Number(r.otPay || 0);
+};
+
+const getSalaryAdvance = (r: ApiPayrollResult) => {
+  return Number(r.salaryAdvance || 0);
+};
+
+const getPermissionDeduction = (r: ApiPayrollResult) => {
+  return Number(r.permissionDeduction || 0) + Number(r.lateEntryDeduction || 0);
+};
+
+const getPfDeduction = (r: ApiPayrollResult) => {
+  return Number(r.employeePf || 0);
+};
+
+const getEsiDeduction = (r: ApiPayrollResult) => {
+  return Number(r.employeeEsi || 0);
+};
+
+const getBankTransfer = (r: ApiPayrollResult) => {
+  if (r.bankTransfer !== undefined && r.bankTransfer !== null) {
+    return Number(r.bankTransfer);
+  }
+  return r.paymentMode === 'BANK' ? Number(r.netSalary || 0) : 0;
+};
+
+const getCashPaid = (r: ApiPayrollResult) => {
+  if (r.cashPaid !== undefined && r.cashPaid !== null) {
+    return Number(r.cashPaid);
+  }
+  if (r.cashPayment !== undefined && r.cashPayment !== null) {
+    return Number(r.cashPayment);
+  }
+  return r.paymentMode === 'CASH' ? Number(r.netSalary || 0) : 0;
+};
+
+const getCategoryGroupName = (r: ApiPayrollResult): string => {
+  const cat = (r.employeeCategory || (r as any).employee?.employeeCategory || '').toLowerCase();
+  if (cat === 'labour' || cat === 'factory') return 'Factory Employees Salary';
+  if (cat === 'office_staff' || cat === 'staff') return 'Office Staff Salary';
+
+  const dept = (r.department || (r as any).employee?.department?.name || '').toLowerCase();
+  if (dept.includes('production') || dept.includes('labour') || dept.includes('factory') || dept.includes('warehouse') || dept.includes('packing') || dept.includes('despatch')) {
+    return 'Factory Employees Salary';
+  }
+  if (dept.includes('admin') || dept.includes('account') || dept.includes('sales') || dept.includes('marketing') || dept.includes('office') || dept.includes('hr') || dept.includes('management')) {
+    return 'Office Staff Salary';
+  }
+  return r.department ? `${r.department} Employees Salary` : 'Other Employees Salary';
+};
 
 const MONTH_OPTIONS = [
   { value: 'ALL', label: 'All Months' },
@@ -337,16 +408,43 @@ const MonthlyPayrollReport: React.FC = () => {
     { header: 'Payment Mode', accessor: (r: ApiPayrollResult) => r.paymentMode },
   ];
 
+  const excelCsvCols = [
+    { header: 'Emp Code', accessor: (r: ApiPayrollResult) => r.employeeCode },
+    { header: 'Employee Name', accessor: (r: ApiPayrollResult) => r.employeeName },
+    { header: 'Category / Group', accessor: (r: ApiPayrollResult) => getCategoryGroupName(r) },
+    { header: 'Department', accessor: (r: ApiPayrollResult) => r.department },
+    { header: 'Actual Salary Per Month (₹)', accessor: (r: ApiPayrollResult) => getActualSalary(r) },
+    { header: '(PF) Gross Salary (₹)', accessor: (r: ApiPayrollResult) => getPfGross(r) },
+    { header: 'Balance Cash Salary (₹)', accessor: (r: ApiPayrollResult) => getBalanceCash(r) },
+    { header: 'Working Days', accessor: (r: ApiPayrollResult) => Number(r.presentDays || 0).toFixed(2) },
+    { header: 'OT & Incentive (₹)', accessor: (r: ApiPayrollResult) => getOtIncentive(r) },
+    { header: 'Salary Advance (₹)', accessor: (r: ApiPayrollResult) => getSalaryAdvance(r) },
+    { header: 'Permission Deduction (₹)', accessor: (r: ApiPayrollResult) => getPermissionDeduction(r) },
+    { header: 'PF Deduction (₹)', accessor: (r: ApiPayrollResult) => getPfDeduction(r) },
+    { header: 'ESI Deduction (₹)', accessor: (r: ApiPayrollResult) => getEsiDeduction(r) },
+    { header: 'Bank Transfer (₹)', accessor: (r: ApiPayrollResult) => getBankTransfer(r) },
+    { header: 'Cash Paid (₹)', accessor: (r: ApiPayrollResult) => getCashPaid(r) },
+  ];
+
   const getCsvData = () => {
     if (view === 'PF') return pfEmployees;
     if (view === 'CASH') return cashEmployees;
     return allResults;
   };
   const getCsvCols = () => {
-    if (view === 'PF') return pfCsvCols;
-    if (view === 'CASH') return cashCsvCols;
-    return allCsvCols;
+    return excelCsvCols;
   };
+
+  // Group filtered results by category for Excel Register View
+  const groupedCategories = useMemo(() => {
+    const groups: Record<string, ApiPayrollResult[]> = {};
+    filteredData.forEach((r) => {
+      const groupName = getCategoryGroupName(r);
+      if (!groups[groupName]) groups[groupName] = [];
+      groups[groupName].push(r);
+    });
+    return groups;
+  }, [filteredData]);
 
   // ── Shared actions column ─────────────────────────────────────────────────
   const actionsColumn: DataTableColumn<ApiPayrollResult> = {
@@ -946,7 +1044,7 @@ const MonthlyPayrollReport: React.FC = () => {
 
       {/* View toggle */}
       <div className="flex justify-center">
-        <div className="inline-flex rounded-xl border-2 border-border overflow-hidden shadow-sm">
+        <div className="inline-flex rounded-xl border-2 border-border overflow-hidden shadow-sm flex-wrap">
           {([
             ['ALL', `All Employees (${allResults.length})`],
             ['PF', `PF / Fixed (${pfEmployees.length})`],
@@ -964,27 +1062,237 @@ const MonthlyPayrollReport: React.FC = () => {
         </div>
       </div>
 
-      {/* Main table — full width */}
-      <div className="bg-card rounded-xl border border-border shadow-sm overflow-hidden">
-        <DataTable
-          columns={activeColumns}
-          data={pagedData}
-          rowKey={(r) => r.id}
-          emptyMessage="No employees match the selected view."
-          rowClassName={(r) => (r.hasVariance ? 'bg-amber-50/60 border-l-4 border-l-amber-400' : '')}
-          density="compact"
-          minHeightClassName="min-h-[350px]"
-          maxHeightClassName="max-h-[calc(100vh-320px)]"
-          pagination={{
-            currentPage: page,
-            totalPages,
-            onPageChange: setPage,
-            totalItems: filteredData.length,
-            pageSize,
-            onPageSizeChange: (ps) => { setPageSize(ps); setPage(1); },
-            pageSizeOptions: [10, 15, 25, 50, 100],
-          }}
-        />
+      {/* Main table — full width with native dark/light app theme */}
+      <div className="bg-card rounded-xl border border-border shadow-sm overflow-hidden flex flex-col">
+        <div className="overflow-x-auto min-h-[350px] max-h-[calc(100vh-320px)]">
+          <table className="w-full text-left border-collapse min-w-[1300px]">
+            <thead className="sticky top-0 z-10">
+              <tr className="bg-card-2 text-text-secondary border-b border-border font-bold text-xs uppercase tracking-wider select-none shadow-sm">
+                <th className="py-3 px-3 border-r border-border text-center w-12">#</th>
+                <th className="py-3 px-3 border-r border-border text-left min-w-[170px]">Employee</th>
+                <th className="py-3 px-3 border-r border-border text-right min-w-[125px]">
+                  Actual Salary<br /><span className="text-[10px] font-normal text-text-muted">Per Month</span>
+                </th>
+                <th className="py-3 px-3 border-r border-border text-right min-w-[115px]">
+                  (PF) Gross<br /><span className="text-[10px] font-normal text-text-muted">Salary</span>
+                </th>
+                <th className="py-3 px-3 border-r border-border text-right min-w-[115px]">
+                  Balance Cash<br /><span className="text-[10px] font-normal text-text-muted">Salary</span>
+                </th>
+                <th className="py-3 px-3 border-r border-border text-right min-w-[95px]">
+                  Working<br /><span className="text-[10px] font-normal text-text-muted">Days</span>
+                </th>
+                <th className="py-3 px-3 border-r border-border text-right min-w-[100px]">
+                  OT &amp;<br /><span className="text-[10px] font-normal text-text-muted">Incentive</span>
+                </th>
+                <th className="py-3 px-3 border-r border-border text-right min-w-[100px]">
+                  Salary<br /><span className="text-[10px] font-normal text-text-muted">Advance</span>
+                </th>
+                <th className="py-3 px-3 border-r border-border text-right min-w-[105px]">
+                  Permission<br /><span className="text-[10px] font-normal text-text-muted">Deduction</span>
+                </th>
+                <th className="py-3 px-3 border-r border-border text-right min-w-[95px]">
+                  PF<br /><span className="text-[10px] font-normal text-text-muted">Deduction</span>
+                </th>
+                <th className="py-3 px-3 border-r border-border text-right min-w-[95px]">
+                  ESI<br /><span className="text-[10px] font-normal text-text-muted">Deduction</span>
+                </th>
+                <th className="py-3 px-3 border-r border-border text-right min-w-[115px]">
+                  Bank<br /><span className="text-[10px] font-normal text-text-muted">Transfer</span>
+                </th>
+                <th className="py-3 px-3 border-r border-border text-right min-w-[110px]">
+                  Cash<br /><span className="text-[10px] font-normal text-text-muted">Paid</span>
+                </th>
+                <th className="py-3 px-3 text-center w-24">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border text-xs">
+              {Object.keys(groupedCategories).length === 0 ? (
+                <tr>
+                  <td colSpan={14} className="py-12 text-center text-text-muted">
+                    No employees match the selected search or filter.
+                  </td>
+                </tr>
+              ) : (
+                Object.entries(groupedCategories).map(([groupName, items]) => {
+                  const catActual = items.reduce((s, r) => s + getActualSalary(r), 0);
+                  const catPfGross = items.reduce((s, r) => s + getPfGross(r), 0);
+                  const catBalCash = items.reduce((s, r) => s + getBalanceCash(r), 0);
+                  const catWorkDays = items.reduce((s, r) => s + getWorkingDays(r), 0);
+                  const catOt = items.reduce((s, r) => s + getOtIncentive(r), 0);
+                  const catAdv = items.reduce((s, r) => s + getSalaryAdvance(r), 0);
+                  const catPerm = items.reduce((s, r) => s + getPermissionDeduction(r), 0);
+                  const catPf = items.reduce((s, r) => s + getPfDeduction(r), 0);
+                  const catEsi = items.reduce((s, r) => s + getEsiDeduction(r), 0);
+                  const catBank = items.reduce((s, r) => s + getBankTransfer(r), 0);
+                  const catCash = items.reduce((s, r) => s + getCashPaid(r), 0);
+
+                  return (
+                    <React.Fragment key={groupName}>
+                      {/* Category Banner Divider matching native theme */}
+                      <tr className="bg-surface/80 text-text-primary font-bold text-xs uppercase tracking-wider border-y border-border">
+                        <td colSpan={14} className="py-2.5 px-4 text-center">
+                          <span className="px-3 py-1 rounded-md bg-card-2 text-text-primary border border-border inline-block shadow-sm">
+                            {groupName} ({items.length})
+                          </span>
+                        </td>
+                      </tr>
+
+                      {/* Individual Employee Rows */}
+                      {items.map((r, idx) => {
+                        const actual = getActualSalary(r);
+                        const pfGross = getPfGross(r);
+                        const balCash = getBalanceCash(r);
+                        const workDays = getWorkingDays(r);
+                        const ot = getOtIncentive(r);
+                        const adv = getSalaryAdvance(r);
+                        const perm = getPermissionDeduction(r);
+                        const pf = getPfDeduction(r);
+                        const esi = getEsiDeduction(r);
+                        const bank = getBankTransfer(r);
+                        const cash = getCashPaid(r);
+
+                        return (
+                          <tr
+                            key={r.id}
+                            className={`hover:bg-card-2/60 transition-colors border-b border-border/60 ${r.hasVariance ? 'bg-amber-500/10 border-l-4 border-l-amber-400' : ''}`}
+                          >
+                            <td className="py-2.5 px-3 border-r border-border text-center text-text-muted font-mono">
+                              {idx + 1}
+                            </td>
+                            <td className="py-2.5 px-3 border-r border-border">
+                              <div className="flex flex-col">
+                                <span className="font-semibold text-text-primary whitespace-nowrap">
+                                  {r.hasVariance && <AlertTriangle size={12} className="inline text-amber-500 mr-1" />}
+                                  {r.employeeName}
+                                </span>
+                                <span className="font-mono text-[10px] text-text-secondary">
+                                  {r.employeeCode} {r.department ? `• ${r.department}` : ''}
+                                </span>
+                              </div>
+                            </td>
+                            <td className="py-2.5 px-3 border-r border-border text-right font-mono font-semibold text-text-primary">
+                              ₹{fmt(actual)}
+                            </td>
+                            <td className="py-2.5 px-3 border-r border-border text-right font-mono font-medium text-text-primary">
+                              ₹{fmt(pfGross)}
+                            </td>
+                            <td className="py-2.5 px-3 border-r border-border text-right font-mono font-medium text-text-primary">
+                              ₹{fmt(balCash)}
+                            </td>
+                            <td className="py-2.5 px-3 border-r border-border text-right font-mono font-semibold text-emerald-400">
+                              {workDays.toFixed(2)}
+                            </td>
+                            <td className="py-2.5 px-3 border-r border-border text-right font-mono text-blue-400 font-medium">
+                              {ot > 0 ? `₹${fmt(ot)}` : '—'}
+                            </td>
+                            <td className="py-2.5 px-3 border-r border-border text-right font-mono text-amber-400 font-medium">
+                              {adv > 0 ? `₹${fmt(adv)}` : '—'}
+                            </td>
+                            <td className="py-2.5 px-3 border-r border-border text-right font-mono text-amber-400 font-medium">
+                              {perm > 0 ? `₹${fmt(perm)}` : '—'}
+                            </td>
+                            <td className="py-2.5 px-3 border-r border-border text-right font-mono text-rose-400 font-medium">
+                              {pf > 0 ? `₹${fmt(pf)}` : '₹0'}
+                            </td>
+                            <td className="py-2.5 px-3 border-r border-border text-right font-mono text-rose-400 font-medium">
+                              {esi > 0 ? `₹${fmt(esi)}` : '₹0'}
+                            </td>
+                            <td className="py-2.5 px-3 border-r border-border text-right font-mono font-bold text-blue-400">
+                              ₹{fmt(bank)}
+                            </td>
+                            <td className="py-2.5 px-3 border-r border-border text-right font-mono font-bold text-emerald-400">
+                              ₹{fmt(cash)}
+                            </td>
+                            <td className="py-2.5 px-3 text-center">
+                              <div className="flex items-center justify-center gap-1">
+                                {canViewRun && (
+                                  <ViewButton
+                                    onClick={() => run && setPayslipTarget({ runId: run.id, resultId: r.id, period: run.period, type: 'MONTHLY' })}
+                                  />
+                                )}
+                                <IconButton
+                                  icon={FileDown}
+                                  variant="success"
+                                  title={pdfLoadingIds.has(r.id) ? 'Generating…' : 'Download PDF'}
+                                  disabled={pdfLoadingIds.has(r.id)}
+                                  onClick={() => handleDirectPdf(r)}
+                                />
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+
+                      {/* Category Subtotal Row */}
+                      <tr className="bg-card-2/60 font-bold text-xs text-text-primary border-t-2 border-b border-border">
+                        <td colSpan={2} className="py-2.5 px-3 text-right uppercase tracking-wider text-text-secondary border-r border-border">
+                          {groupName} Total ({items.length})
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono border-r border-border">₹{fmt(catActual)}</td>
+                        <td className="py-2.5 px-3 text-right font-mono border-r border-border">₹{fmt(catPfGross)}</td>
+                        <td className="py-2.5 px-3 text-right font-mono border-r border-border">₹{fmt(catBalCash)}</td>
+                        <td className="py-2.5 px-3 text-right font-mono text-emerald-400 border-r border-border">{catWorkDays.toFixed(2)}</td>
+                        <td className="py-2.5 px-3 text-right font-mono text-blue-400 border-r border-border">{catOt > 0 ? `₹${fmt(catOt)}` : '—'}</td>
+                        <td className="py-2.5 px-3 text-right font-mono text-amber-400 border-r border-border">{catAdv > 0 ? `₹${fmt(catAdv)}` : '—'}</td>
+                        <td className="py-2.5 px-3 text-right font-mono text-amber-400 border-r border-border">{catPerm > 0 ? `₹${fmt(catPerm)}` : '—'}</td>
+                        <td className="py-2.5 px-3 text-right font-mono text-rose-400 border-r border-border">₹{fmt(catPf)}</td>
+                        <td className="py-2.5 px-3 text-right font-mono text-rose-400 border-r border-border">₹{fmt(catEsi)}</td>
+                        <td className="py-2.5 px-3 text-right font-mono text-blue-400 font-bold border-r border-border">₹{fmt(catBank)}</td>
+                        <td className="py-2.5 px-3 text-right font-mono text-emerald-400 font-bold border-r border-border">₹{fmt(catCash)}</td>
+                        <td className="py-2.5 px-3"></td>
+                      </tr>
+                    </React.Fragment>
+                  );
+                })
+              )}
+
+              {/* Grand Total Row across all categories */}
+              {filteredData.length > 0 && (
+                <tr className="bg-surface font-extrabold text-xs sm:text-sm text-text-primary border-t-2 border-border shadow-sm">
+                  <td colSpan={2} className="py-3 px-3 text-right uppercase tracking-wider text-text-primary border-r border-border">
+                    Grand Total ({filteredData.length} Employees)
+                  </td>
+                  <td className="py-3 px-3 text-right font-mono border-r border-border">
+                    ₹{fmt(filteredData.reduce((s, r) => s + getActualSalary(r), 0))}
+                  </td>
+                  <td className="py-3 px-3 text-right font-mono border-r border-border">
+                    ₹{fmt(filteredData.reduce((s, r) => s + getPfGross(r), 0))}
+                  </td>
+                  <td className="py-3 px-3 text-right font-mono border-r border-border">
+                    ₹{fmt(filteredData.reduce((s, r) => s + getBalanceCash(r), 0))}
+                  </td>
+                  <td className="py-3 px-3 text-right font-mono text-emerald-400 border-r border-border">
+                    {filteredData.reduce((s, r) => s + getWorkingDays(r), 0).toFixed(2)}
+                  </td>
+                  <td className="py-3 px-3 text-right font-mono text-blue-400 border-r border-border">
+                    ₹{fmt(filteredData.reduce((s, r) => s + getOtIncentive(r), 0))}
+                  </td>
+                  <td className="py-3 px-3 text-right font-mono text-amber-400 border-r border-border">
+                    ₹{fmt(filteredData.reduce((s, r) => s + getSalaryAdvance(r), 0))}
+                  </td>
+                  <td className="py-3 px-3 text-right font-mono text-amber-400 border-r border-border">
+                    ₹{fmt(filteredData.reduce((s, r) => s + getPermissionDeduction(r), 0))}
+                  </td>
+                  <td className="py-3 px-3 text-right font-mono text-rose-400 border-r border-border">
+                    ₹{fmt(filteredData.reduce((s, r) => s + getPfDeduction(r), 0))}
+                  </td>
+                  <td className="py-3 px-3 text-right font-mono text-rose-400 border-r border-border">
+                    ₹{fmt(filteredData.reduce((s, r) => s + getEsiDeduction(r), 0))}
+                  </td>
+                  <td className="py-3 px-3 text-right font-mono text-blue-400 font-bold border-r border-border">
+                    ₹{fmt(filteredData.reduce((s, r) => s + getBankTransfer(r), 0))}
+                  </td>
+                  <td className="py-3 px-3 text-right font-mono text-emerald-400 font-bold border-r border-border">
+                    ₹{fmt(filteredData.reduce((s, r) => s + getCashPaid(r), 0))}
+                  </td>
+                  <td className="py-3 px-3"></td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
 
         {/* Footer Summary Bar matching PayrollRun design */}
         {activeData.length > 0 && (
@@ -1058,7 +1366,6 @@ const MonthlyPayrollReport: React.FC = () => {
 
           </div>
         )}
-      </div>
 
       {/* Summary Panel — below table as stat cards */}
       <div className="space-y-4">

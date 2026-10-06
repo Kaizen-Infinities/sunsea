@@ -241,6 +241,33 @@ function BusyItemsTable<T extends Record<string, any>>({
 
   const onKey = useCallback((e: React.KeyboardEvent) => {
     const tgt = e.target as HTMLElement;
+
+    // ── F9: Delete Row / Delete Bill Sundry (Busy ERP style) ──
+    if (e.key === "F9") {
+      e.preventDefault();
+      e.stopPropagation();
+      const cell = tgt.closest("[data-r]") as HTMLElement | null;
+      if (cell) {
+        const r = Number(cell.dataset.r);
+        const c = Number(cell.dataset.c || 0);
+        if (r >= 0 && r < rows.length) {
+          const row = rows[r];
+          if (!isRowDeletable || isRowDeletable(row, r)) {
+            const newRows = rows.filter((_, j) => j !== r);
+            if (onChange) {
+              onChange(newRows);
+            } else if (onRemove) {
+              onRemove(r);
+            }
+            const nextRowToFocus = Math.min(r, Math.max(0, newRows.length - 1));
+            setTimeout(() => focus(nextRowToFocus, Math.min(c, 0)), 40);
+            return;
+          }
+        }
+      }
+      return;
+    }
+
     // If inside an open autocomplete dropdown, let AutocompleteInput handle the keys
     if (tgt.closest("[data-dropdown-open='true']")) return;
 
@@ -515,7 +542,7 @@ function BusyItemsTable<T extends Record<string, any>>({
         }
       }
     }
-  }, [rows, colCount, focus, onChange, emptyRow, onAdd, columns.length, lastEditableCol, expandable, propGetFieldBefore, propGetFieldAfter, propOnNavigateRight, propOnNavigateLeft]);
+  }, [rows, colCount, focus, onChange, emptyRow, onAdd, onRemove, isRowDeletable, columns.length, lastEditableCol, expandable, propGetFieldBefore, propGetFieldAfter, propOnNavigateRight, propOnNavigateLeft]);
 
   return (
     <div className={className}>
@@ -622,7 +649,7 @@ function BusyItemsTable<T extends Record<string, any>>({
                   {/* Delete */}
                   {editable && (
                     <div style={{ ...cellStyle, justifyContent: "center", borderRight: "none" }}>
-                      {real && rows.length > 1 && (
+                      {real && (
                         <DeleteButton
                           onClick={() => doRemove(i)}
                           disabled={isRowDeletable ? !isRowDeletable(row, i) : Boolean((row as any)?.isLocked)}
