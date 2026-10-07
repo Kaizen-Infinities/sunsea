@@ -5,12 +5,9 @@ import {
   FaExclamationTriangle,
   FaMapMarkerAlt,
   FaPhoneAlt,
-  FaClipboardList,
-  FaCheck,
 } from "react-icons/fa";
 import { toast } from "react-toastify";
 import DataTable, { type DataTableColumn } from "../../../components/ui/table/DataTable";
-import IconButton from "../../../components/ui/IconButton/IconButton";
 import CommonLoader from "../../../components/ui/Loader/CommonLoader";
 import { useSocket } from "../../../providers/SocketProvider";
 import { salesRepService } from "../../../services/salesRepService";
@@ -183,17 +180,6 @@ export const DashboardDailyReminders: React.FC = () => {
     );
   };
 
-  const handleResolve = async (entryId: string) => {
-    try {
-      await salesRepService.resolveReminder(entryId);
-      toast.success("Reminder marked as resolved / completed");
-      loadKpiCounts();
-      loadRemindersForActiveTab();
-    } catch {
-      toast.error("Failed to mark reminder as resolved");
-    }
-  };
-
   // Reusable DataTable Columns
   const columns: DataTableColumn<any>[] = useMemo(
     () => [
@@ -286,37 +272,8 @@ export const DashboardDailyReminders: React.FC = () => {
           </p>
         ),
       },
-      {
-        header: "ACTIONS",
-        width: "minmax(110px, 0.8fr)",
-        align: "center",
-        render: (row) => (
-          <div className="flex items-center justify-center gap-1.5" onClick={(e) => e.stopPropagation()}>
-            <IconButton
-              icon={FaCheck}
-              variant="success"
-              title="Mark as Resolved / Completed"
-              onClick={() => handleResolve(row.id)}
-            />
-            <IconButton
-              icon={FaClipboardList}
-              variant="info"
-              title="Open Daily Route & Collection Sheet"
-              onClick={() => {
-                const targetRep = row.salesRepId;
-                const targetDate = row.entryDate;
-                if (targetRep) {
-                  navigate(`/sales-reps/${targetRep}/daily-log?date=${targetDate}`);
-                } else {
-                  navigate(`/sales-reps/daily-log?date=${targetDate}`);
-                }
-              }}
-            />
-          </div>
-        ),
-      },
     ],
-    [navigate, todayStr]
+    [todayStr]
   );
 
   return (

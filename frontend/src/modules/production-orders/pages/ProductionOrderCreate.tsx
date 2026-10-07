@@ -1080,6 +1080,17 @@ const ProductionOrderCreate: React.FC = () => {
                                                 },
                                             ]}
                                             rows={group.items}
+                                            onChange={(newItems) =>
+                                                setWeeklyGroups((prev) =>
+                                                    prev.map((g, gi) =>
+                                                        gi !== gIdx ? g : {
+                                                            ...g,
+                                                            items: newItems.map((it) => it.uid ? it : { ...it, uid: crypto.randomUUID() }),
+                                                        }
+                                                    )
+                                                )
+                                            }
+                                            emptyRow={{ uid: "", productItemId: "", targetQty: 0, narration: "", isLocked: false }}
                                             isRowDeletable={(row) => !row.isLocked}
                                             rowDeleteDisabledMessage={(row) => row.lockReason || "Cannot delete: This order is assigned to Daily Production Plan"}
                                             onAdd={() =>
@@ -1106,6 +1117,56 @@ const ProductionOrderCreate: React.FC = () => {
                                                         }
                                                     )
                                                 );
+                                            }}
+                                            onNavigateRight={(row) => {
+                                                if (gIdx < weeklyGroups.length - 1) {
+                                                    const nextGroup = weeklyGroups[gIdx + 1];
+                                                    const nextGroupEl = document.getElementById(`weekly-group-${nextGroup.uid}`);
+                                                    if (nextGroupEl) {
+                                                        const targetRow = Math.min(row, Math.max(0, nextGroup.items.length - 1));
+                                                        const targetCell = nextGroupEl.querySelector(`[data-r="${targetRow}"][data-c="0"]`) as HTMLElement | null;
+                                                        const input = targetCell?.querySelector("input:not([disabled]), [data-nav]:not([disabled])") as HTMLElement | null;
+                                                        if (input) {
+                                                            input.focus();
+                                                            try { (input as HTMLInputElement).select?.(); } catch {}
+                                                            return true;
+                                                        }
+                                                        if (targetCell) {
+                                                            targetCell.focus();
+                                                            return true;
+                                                        }
+                                                    }
+                                                }
+                                                return false;
+                                            }}
+                                            onNavigateLeft={(row) => {
+                                                if (gIdx > 0) {
+                                                    const prevGroup = weeklyGroups[gIdx - 1];
+                                                    const prevGroupEl = document.getElementById(`weekly-group-${prevGroup.uid}`);
+                                                    if (prevGroupEl) {
+                                                        const targetRow = Math.min(row, Math.max(0, prevGroup.items.length - 1));
+                                                        const targetCell = prevGroupEl.querySelector(`[data-r="${targetRow}"][data-c="2"]`) as HTMLElement | null;
+                                                        const input = targetCell?.querySelector("input:not([disabled]), [data-nav]:not([disabled])") as HTMLElement | null;
+                                                        if (input) {
+                                                            input.focus();
+                                                            try { (input as HTMLInputElement).select?.(); } catch {}
+                                                            return true;
+                                                        }
+                                                        if (targetCell) {
+                                                            targetCell.focus();
+                                                            return true;
+                                                        }
+                                                    }
+                                                }
+                                                return false;
+                                            }}
+                                            getFieldBeforeTable={() => {
+                                                const machineSelect = document.querySelector(`select[name="weekly-machine-${group.uid}"]`) as HTMLElement | null;
+                                                if (machineSelect && !machineSelect.hasAttribute("disabled") && !(machineSelect as any).disabled) return machineSelect;
+                                                return document.querySelector('input[name="weekEndDate"]') as HTMLElement | null;
+                                            }}
+                                            getFieldAfterTable={() => {
+                                                return document.querySelector('button[type="submit"]') || document.getElementById("btn-save-draft") || null;
                                             }}
                                             editable
                                             visibleRows={6}

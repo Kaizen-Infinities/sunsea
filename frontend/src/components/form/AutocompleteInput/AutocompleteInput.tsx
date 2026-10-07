@@ -234,13 +234,15 @@ const AutocompleteInput: React.FC<AutocompleteInputProps> = ({
   };
 
   const moveToNextCell = () => {
-    const cell = inputRef.current?.closest("[data-r][data-c]");
+    const inputEl = inputRef.current || wrapperRef.current;
+    const cell = inputEl?.closest("[data-r][data-c]");
+    const tableContainer = inputEl?.closest("[data-busy-table]") || inputEl?.closest("[id^='weekly-group-']") || inputEl?.closest("table") || document;
     const r = cell ? Number(cell.getAttribute("data-r")) : null;
     const c = cell ? Number(cell.getAttribute("data-c")) : null;
     setTimeout(() => {
       if (r !== null && c !== null) {
         for (let nextCol = c + 1; nextCol <= 10; nextCol++) {
-          const nextInput = document.querySelector<HTMLElement>(
+          const nextInput = tableContainer.querySelector<HTMLElement>(
             `[data-r="${r}"][data-c="${nextCol}"] input:not([disabled]), [data-r="${r}"][data-c="${nextCol}"] [data-nav]:not([disabled]), [data-r="${r}"][data-c="${nextCol}"] button:not([disabled])`
           );
           if (nextInput) {
@@ -256,13 +258,15 @@ const AutocompleteInput: React.FC<AutocompleteInputProps> = ({
   };
 
   const moveToPrevCell = () => {
-    const cell = inputRef.current?.closest("[data-r][data-c]");
+    const inputEl = inputRef.current || wrapperRef.current;
+    const cell = inputEl?.closest("[data-r][data-c]");
+    const tableContainer = inputEl?.closest("[data-busy-table]") || inputEl?.closest("[id^='weekly-group-']") || inputEl?.closest("table") || document;
     const r = cell ? Number(cell.getAttribute("data-r")) : null;
     const c = cell ? Number(cell.getAttribute("data-c")) : null;
     setTimeout(() => {
       if (r !== null && c !== null) {
         for (let prevCol = c - 1; prevCol >= 0; prevCol--) {
-          const prevInput = document.querySelector<HTMLElement>(
+          const prevInput = tableContainer.querySelector<HTMLElement>(
             `[data-r="${r}"][data-c="${prevCol}"] input:not([disabled]), [data-r="${r}"][data-c="${prevCol}"] [data-nav]:not([disabled]), [data-r="${r}"][data-c="${prevCol}"] button:not([disabled])`
           );
           if (prevInput) {

@@ -172,11 +172,20 @@ function BusyItemsTable<T extends Record<string, any>>({
     if (onChange) onChange(rows.filter((_, j) => j !== i));
   }, [rows, onChange, onRemove]);
 
+  const createEmptyRow = useCallback((): T => {
+    if (!emptyRow) return {} as T;
+    return {
+      ...emptyRow,
+      ...(emptyRow._id ? { _id: `row_${Date.now()}_${Math.random().toString(36).substring(2, 7)}` } : {}),
+      ...(typeof emptyRow.id === "string" && emptyRow.id.startsWith("manual_") ? { id: `manual_${Date.now()}_${Math.random().toString(36).substring(2, 7)}` } : {}),
+    };
+  }, [emptyRow]);
+
   const doAdd = useCallback(() => {
     if (maxRows !== undefined && rows.length >= maxRows) return;
     if (onAdd) { onAdd(); return; }
-    if (emptyRow && onChange) onChange([...rows, { ...emptyRow }]);
-  }, [rows, onChange, emptyRow, onAdd, maxRows]);
+    if (emptyRow && onChange) onChange([...rows, createEmptyRow()]);
+  }, [rows, onChange, emptyRow, onAdd, maxRows, createEmptyRow]);
 
   // Extra empty rows appended purely by keyboard navigation: arrowing Down past the last
   // visible row grows the grid (Busy-style) instead of leaving it. Arrows stay inside the
@@ -320,7 +329,7 @@ function BusyItemsTable<T extends Record<string, any>>({
         if (onChange && emptyRow) {
           const newRows = [...rows];
           while (newRows.length <= r) {
-            newRows.push({ ...emptyRow });
+            newRows.push(createEmptyRow());
           }
           onChange(newRows);
           setTimeout(() => focus(r, c), 40);
@@ -395,9 +404,10 @@ function BusyItemsTable<T extends Record<string, any>>({
         focus(r + 1, c);
       } else {
         const currRow = rows[r];
-        const hasData = currRow && Object.values(currRow).some(v => v !== "" && v !== null && v !== undefined && v !== 0 && v !== "0");
+        const ignoredKeys = new Set(["id", "_id", "uid", "unit", "fromOrder", "components", "isLocked", "lockReason", "existingPoId", "status", "key"]);
+        const hasData = currRow && Object.entries(currRow).some(([k, v]) => !ignoredKeys.has(k) && v !== "" && v !== null && v !== undefined && v !== 0 && v !== "0");
         if (hasData && onChange && emptyRow && editable) {
-          const newRows = [...rows, { ...emptyRow }];
+          const newRows = [...rows, createEmptyRow()];
           onChange(newRows);
           setTimeout(() => focus(r + 1, c), 30);
         } else if (hasData && onAdd && editable) {
@@ -446,7 +456,7 @@ function BusyItemsTable<T extends Record<string, any>>({
       } else {
         // At bottom right: add new row, jump to sibling table, or move to next section
         if (onChange && emptyRow && editable) {
-          const newRows = [...rows, { ...emptyRow }];
+          const newRows = [...rows, createEmptyRow()];
           onChange(newRows);
           setTimeout(() => focus(r + 1, 0, "right"), 30);
         } else if (onAdd && editable) {
@@ -487,35 +497,19 @@ function BusyItemsTable<T extends Record<string, any>>({
     } else if (e.key === "Enter") {
       e.preventDefault();
       e.stopPropagation();
-      const currRow = rows[r];
-      const hasData = currRow && Object.entries(currRow).some(([k, v]) => {
-        if (k === "id" || k === "unit" || k === "fromOrder" || k === "components") return false;
-        return v !== "" && v !== null && v !== undefined && v !== 0 && v !== "0";
-      });
-
-      if (c === 0 && !hasData) {
-        if (propOnNavigateRight && propOnNavigateRight(r, c) !== false) {
-          return;
-        }
-        const nextField = propGetFieldAfter ? propGetFieldAfter() : getFieldAfterTable(tableRef.current);
-        if (nextField) nextField.focus();
-        return;
-      }
 
       if (c < lastEditableCol) {
         focus(r, c + 1, "right");
       } else if (r < rows.length - 1) {
         focus(r + 1, 0, "right");
       } else {
-        if (hasData && onChange && emptyRow && editable) {
-          const newRows = [...rows, { ...emptyRow }];
+        if (onChange && emptyRow && editable) {
+          const newRows = [...rows, createEmptyRow()];
           onChange(newRows);
           setTimeout(() => focus(r + 1, 0), 30);
-        } else if (hasData && onAdd && editable) {
+        } else if (onAdd && editable) {
           onAdd();
           setTimeout(() => focus(r + 1, 0), 30);
-        } else if (propOnNavigateRight && propOnNavigateRight(r, c) !== false) {
-          return;
         } else {
           const nextField = propGetFieldAfter ? propGetFieldAfter() : getFieldAfterTable(tableRef.current);
           if (nextField) nextField.focus();
@@ -532,7 +526,7 @@ function BusyItemsTable<T extends Record<string, any>>({
         focus(r + 1, 0);
       } else {
         if (onChange && emptyRow && editable) {
-          const newRows = [...rows, { ...emptyRow }];
+          const newRows = [...rows, createEmptyRow()];
           onChange(newRows);
           setTimeout(() => focus(r + 1, 0), 30);
         } else if (onAdd && editable) {
@@ -601,7 +595,7 @@ function BusyItemsTable<T extends Record<string, any>>({
                         if (onChange && emptyRow) {
                           const newRows = [...rows];
                           while (newRows.length <= i) {
-                            newRows.push({ ...emptyRow });
+                            newRows.push(createEmptyRow());
                           }
                           onChange(newRows);
                           setTimeout(() => focus(i, 0), 30);
@@ -624,7 +618,7 @@ function BusyItemsTable<T extends Record<string, any>>({
                           if (onChange && emptyRow) {
                             const newRows = [...rows];
                             while (newRows.length <= i) {
-                              newRows.push({ ...emptyRow });
+                              newRows.push(createEmptyRow());
                             }
                             onChange(newRows);
                             setTimeout(() => focus(i, ci), 30);

@@ -4,6 +4,7 @@ import { CreateHourlyProductionInput, UpdateHourlyProductionInput } from "./hour
 import oeeService from "../oee/oee.service";
 import { getIO } from "../../socket/socket";
 import dailyPlanService from "../daily-production-plan/daily-plan.service";
+import productShiftRecordService from "../product-shift-record/product-shift-record.service";
 
 /** Normalize UOM aliases to canonical short form (mirrors frontend normalizeUom) */
 function normalizeUom(uom: string): string {
@@ -249,160 +250,15 @@ class HourlyProductionService {
       where: { productionOrderId: data.productionOrderId },
       include: { productItem: true }
     });
-    if (!order) return { newHighReached: false };
+    if (!order || !order.productItemId) return { newHighReached: false };
 
     const productId = order.productItemId;
-    const shiftActualProduction = Math.round(Number(shiftTotalProduced || 0));
 
-    // Get the all-time highest record for THIS PRODUCT across all machines
-    const currentHighestRecord = await tx.productShiftRecord.findFirst({
-      where: {
-        productId,
-        isHighest: true,
-      },
-      orderBy: { achievedQty: "desc" },
-    });
+    // Dynamically recalculate and reconcile highest capacity and record for this product
+    const recalcResult = await productShiftRecordService.recalculateProductRecord(productId, tx);
 
-    const currentCapacity = currentHighestRecord
-      ? Math.round(Number(currentHighestRecord.achievedQty))
-      : Math.round(Number(order.productItem?.capacityLitres || 0));
-
-    if (shiftActualProduction > 0 && (currentCapacity === 0 || shiftActualProduction > currentCapacity)) {
-      // 1. Gather all operators involved in this shift
-      const operatorNameSet = new Set<string>();
-      const operatorEmpIdSet = new Set<bigint>();
-
-      // From hourly entries
-      if (Array.isArray(hourlyEntriesList)) {
-        hourlyEntriesList.forEach((e: any) => {
-          if (e.operatorName && typeof e.operatorName === "string") {
-            e.operatorName.split(",").map((s: string) => s.trim()).filter(Boolean).forEach((name: string) => operatorNameSet.add(name));
-          }
-          if (e.operatorId) {
-            try {
-              const parsed = BigInt(e.operatorId);
-              operatorEmpIdSet.add(parsed);
-            } catch (_) {}
-          }
-        });
-      }
-
-      // From daily plan selectedOperatorIds
-      if (dailyPlan?.selectedOperatorIds) {
-        try {
-          const opIds = String(dailyPlan.selectedOperatorIds).split(",").map((id: string) => id.trim()).filter(Boolean);
-          opIds.forEach((id: string) => {
-            try {
-              operatorEmpIdSet.add(BigInt(id));
-            } catch (_) {}
-          });
-        } catch (err) {
-          console.error("Failed to parse operator ids", err);
-        }
-      }
-
-      // Match employees by ID or Name or EmpCode
-      const empOrConditions: any[] = [];
-      if (operatorEmpIdSet.size > 0) {
-        empOrConditions.push({ id: { in: Array.from(operatorEmpIdSet) } });
-      }
-      if (operatorNameSet.size > 0) {
-        const names = Array.from(operatorNameSet);
-        empOrConditions.push({ fullName: { in: names } });
-        empOrConditions.push({ empCode: { in: names } });
-      }
-
-      const matchedEmployees = empOrConditions.length > 0
-        ? await tx.employee.findMany({
-            where: { OR: empOrConditions },
-            select: { id: true, empCode: true, fullName: true },
-          })
-        : [];
-
-      matchedEmployees.forEach((e: any) => {
-        if (e.fullName) operatorNameSet.add(e.fullName.trim());
-      });
-
-      const operatorNames = Array.from(operatorNameSet).join(", ");
-      const operatorCodes = matchedEmployees.map((e: any) => e.empCode).join(", ");
-      const machine = await tx.machine.findUnique({ where: { machineId: data.machineId } });
-      const shiftName = data.shiftId === "NIGHT" ? "Night Shift" : "Day Shift";
-
-      // 2. Create Capacity History record
-      await tx.productCapacityHistory.create({
-        data: {
-          productId,
-          previousCapacity: currentCapacity,
-          newCapacity: shiftActualProduction,
-          productionDate: prodDate,
-          machineId: data.machineId,
-          shiftId: data.shiftId,
-          productionOrderId: data.productionOrderId,
-          targetQty: currentCapacity > 0 ? currentCapacity : Number(dailyPlan?.plannedQty || 0),
-          actualQty: shiftActualProduction,
-          achievementPct: currentCapacity > 0 ? (shiftActualProduction / currentCapacity) * 100 : 100,
-          operators: operatorNames || null,
-          updatedBy: "SYSTEM_OEE",
-        },
-      });
-
-      // Keep only latest 2 records (CURRENT and 1 PREVIOUS) for this machine
-      const existingHistory = await tx.productCapacityHistory.findMany({
-        where: { productId, machineId: data.machineId },
-        orderBy: { createdAt: "desc" },
-        select: { id: true },
-      });
-      if (existingHistory.length > 2) {
-        const idsToDelete = existingHistory.slice(2).map((r: any) => r.id);
-        await tx.productCapacityHistory.deleteMany({
-          where: { id: { in: idsToDelete } },
-        });
-      }
-
-      // 3. Mark previous active highest records for THIS PRODUCT across all machines as isHighest: false
-      // This ensures that when a new high is hit for this product, previous record holders lose the title
-      await tx.productShiftRecord.updateMany({
-        where: {
-          productId,
-          isHighest: true,
-        },
-        data: { isHighest: false },
-      });
-
-      // 4. Create new ProductShiftRecord with isHighest: true
-      const newShiftRecord = await tx.productShiftRecord.create({
-        data: {
-          productId,
-          productionOrderId: data.productionOrderId,
-          machineId: data.machineId,
-          shiftId: data.shiftId,
-          achievedQty: shiftActualProduction,
-          targetQty: currentCapacity > 0 ? currentCapacity : Number(dailyPlan?.plannedQty || 0),
-          recordedDate: prodDate,
-          operatorIds: operatorCodes || operatorNames || null,
-          isHighest: true,
-        },
-      });
-
-      // 5. Link all involved shift operators in ProductShiftRecordOperator
-      if (matchedEmployees.length > 0) {
-        await (tx as any).productShiftRecordOperator.createMany({
-          data: matchedEmployees.map((emp: any) => ({
-            productShiftRecordId: newShiftRecord.id,
-            employeeId: emp.id,
-          })),
-          skipDuplicates: true,
-        });
-      }
-
-      // 6. Update Product table with new capacity
-      await tx.product.update({
-        where: { id: productId },
-        data: { capacityLitres: shiftActualProduction },
-      });
-
-      // 4. Forward Target Propagation: Update future / unstarted shifts for this machine and product
-      // Only affects unstarted shifts (PLANNED or DRAFT with 0 production logged)
+    if (recalcResult.hasRecord && recalcResult.newCapacity > 0) {
+      // Forward Target Propagation: Update future / unstarted shifts for this machine and product
       const unstartedPlans = await tx.dailyProductionPlan.findMany({
         where: {
           machineId: data.machineId,
@@ -417,20 +273,19 @@ class HourlyProductionService {
       const curDateStr = prodDate.toISOString().split("T")[0];
       for (const plan of unstartedPlans) {
         const planDateStr = plan.productionDate.toISOString().split("T")[0];
-        // If on the same date, skip if it matches the current shift
         if (planDateStr === curDateStr && plan.shiftId === data.shiftId) {
           continue;
         }
 
         await tx.dailyProductionPlan.update({
           where: { dailyPlanId: plan.dailyPlanId },
-          data: { plannedQty: shiftActualProduction },
+          data: { plannedQty: recalcResult.newCapacity },
         });
 
         if (plan.weeklyProgramId) {
           await tx.weeklyMachineProgram.update({
             where: { weeklyProgramId: plan.weeklyProgramId },
-            data: { plannedQty: shiftActualProduction },
+            data: { plannedQty: recalcResult.newCapacity },
           }).catch(() => {});
         }
       }
@@ -438,21 +293,16 @@ class HourlyProductionService {
       return {
         newHighReached: true,
         productId,
-        newHighDetails: {
-          productId: Number(productId),
-          date: prodDate.toISOString().split("T")[0],
-          machineId: data.machineId,
-          machineName: machine?.machineName || data.machineId,
-          shiftId: data.shiftId,
-          shiftName: shiftName,
-          operators: operatorNames || "N/A",
-          newCapacity: shiftActualProduction,
-          previousCapacity: currentCapacity,
-        }
+        newHighDetails: recalcResult.newHighDetails,
+        winningRecord: recalcResult.record,
       };
     }
 
-    return { newHighReached: false };
+    return {
+      newHighReached: false,
+      productId,
+      winningRecord: null,
+    };
   }
 
   /**
@@ -481,15 +331,7 @@ class HourlyProductionService {
         }
       });
 
-      // Guard: once a shift is COMPLETED it is locked — no editing allowed
-      if (existing && existing.status === "COMPLETED") {
-        throw new ApiError(
-          400,
-          `Shift production for PO ${data.productionOrderId} on ${data.productionDate} (Shift: ${data.shiftId}, Machine: ${data.machineId}) is already COMPLETED and cannot be edited. Contact a supervisor if a correction is needed.`
-        );
-      }
-
-      // 2. Construct / Merge hourlyEntries array
+      // Fetch existing entries and wastages
       let existingEntries: any[] = [];
       let existingDraftWastages: any[] = [];
       if (existing && Array.isArray(existing.hourlyEntries)) {
@@ -594,7 +436,7 @@ class HourlyProductionService {
           totalDowntime,
           remarks: data.remarks !== undefined ? data.remarks : existing?.remarks,
           operatorId: data.operatorId !== undefined ? (data.operatorId ? String(data.operatorId) : null) : existing?.operatorId,
-          status: isShiftFinal ? "COMPLETED" : (totalQtyProduced > 0 ? "IN_PROGRESS" : "PENDING"),
+          status: (isShiftFinal || existing?.status === "COMPLETED") ? "COMPLETED" : (totalQtyProduced > 0 ? "IN_PROGRESS" : "PENDING"),
         },
         create: {
           dailyPlanId: data.dailyPlanId || dailyPlan?.dailyPlanId || null,
@@ -659,7 +501,8 @@ class HourlyProductionService {
         ? data.rawMaterialsUsed.filter((r: any) => r.rawMaterialId && r.quantity && Number(r.quantity) > 0)
         : [];
 
-      if (isShiftFinal && (validWastages.length > 0 || validRmReturns.length > 0)) {
+      const wasAlreadyCompleted = Boolean(existing && existing.status === "COMPLETED");
+      if (isShiftFinal && !wasAlreadyCompleted && (validWastages.length > 0 || validRmReturns.length > 0)) {
         const latestSA = await tx.stockAdjustment.findFirst({ orderBy: { id: 'desc' } });
         const saNextId = latestSA ? Number(latestSA.id) + 1 : 1;
         const adjustmentNumber = `SA${String(saNextId).padStart(4, "0")}`;
@@ -918,10 +761,6 @@ class HourlyProductionService {
       });
       if (!existing) return null;
 
-      if (existing.status === "COMPLETED") {
-        throw new ApiError(400, `Cannot modify shift production for PO ${params.productionOrderId} on ${params.productionDate} — it is already COMPLETED.`);
-      }
-
       const removeSet = new Set(params.hourIndexes.map(Number));
       const remainingEntries = (Array.isArray(existing.hourlyEntries) ? existing.hourlyEntries as any[] : [])
         .filter((e: any) => !removeSet.has(Number(e.hourIndex)));
@@ -942,6 +781,15 @@ class HourlyProductionService {
       });
 
       await syncProductionOrderQuantities(tx, params.productionOrderId);
+
+      const order = await tx.productionOrder.findUnique({
+        where: { productionOrderId: params.productionOrderId },
+        select: { productItemId: true },
+      });
+      if (order?.productItemId) {
+        await productShiftRecordService.recalculateProductRecord(order.productItemId, tx);
+      }
+
       return updated;
     }, { timeout: 15000 });
   }

@@ -1,7 +1,7 @@
 import { formatDate } from "../../../utils/dateUtils";
 import { getPlanStatusInfo } from "../../../utils/planningUtils";
 import React, { useEffect, useState, useMemo, useCallback } from "react";
-import { FaArrowLeft, FaIndustry, FaChartBar, FaCheckCircle, FaBoxOpen, FaTruck, FaArrowRight, FaShare, FaClipboardList } from "react-icons/fa";
+import { FaArrowLeft, FaIndustry, FaChartBar, FaCheckCircle, FaBoxOpen, FaTruck, FaArrowRight, FaShare, FaClipboardList, FaEdit } from "react-icons/fa";
 import { useNavigate, useLocation, useParams } from "react-router-dom";
 
 import apiClient from "../../../api/apiClient";
@@ -15,6 +15,7 @@ import { useSocketSync } from "../../../hooks/useSocketSync";
 import StatusBadge from "../../../components/ui/StatusBadge/Badge";
 import DataTable, { type DataTableColumn } from "../../../components/ui/table/DataTable";
 import BackButton from "../../../components/ui/BackButton/BackButton";
+import CustomButton from "../../../components/ui/Button/Button";
 
 const fmtDate = (d: string | undefined | null) => {
   if (!d) return "—";
@@ -171,9 +172,9 @@ const DailyPlanViewPage: React.FC = () => {
       render: (plan: any) => {
         const isCurrent = plan.dailyPlanId === viewPlan?.dailyPlanId;
         return (
-          <span className={`font-mono text-xs font-semibold ${isCurrent ? "text-indigo-700" : "text-ink-muted"}`}>
+          <span className={`font-mono text-xs font-semibold ${isCurrent ? "text-indigo-600 dark:text-indigo-400" : "text-ink-muted"}`}>
             {plan.dailyPlanId}
-            {isCurrent && <span className="ml-1.5 text-[9px] bg-indigo-100 text-indigo-600 px-1.5 py-0.5 rounded font-bold uppercase">Current</span>}
+            {isCurrent && <span className="ml-1.5 text-[9px] bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800/50 px-1.5 py-0.5 rounded font-bold uppercase">Current</span>}
           </span>
         );
       }
@@ -248,6 +249,14 @@ const DailyPlanViewPage: React.FC = () => {
           </div>
         </div>
         <div className="flex items-center gap-3">
+          <CustomButton
+            text={viewPlan.status === "COMPLETED" ? "Edit Hourly Entry" : "Record Hourly Entry"}
+            icon={FaEdit}
+            variant="primary"
+            onClick={() => navigate(`/daily-machine-planning/hourly/${viewPlan.dailyPlanId}?edit=true`, {
+              state: { plan: viewPlan, dailyPlanId: viewPlan.dailyPlanId, isEdit: true }
+            })}
+          />
           <BackButton />
         </div>
       </div>
@@ -256,18 +265,18 @@ const DailyPlanViewPage: React.FC = () => {
 
         {/* ── Weekly Production Target Progress ── */}
         {viewPlan.weeklyProgramId && (
-          <div className="rounded-xl border border-indigo-100 bg-gradient-to-br from-indigo-50 to-blue-50 p-5">
+          <div className="rounded-xl border border-indigo-200/80 dark:border-indigo-900/40 bg-gradient-to-br from-indigo-50/90 to-blue-50/60 dark:from-slate-900/90 dark:to-indigo-950/40 p-5 shadow-xs">
             <div className="flex items-center gap-2 mb-4">
-              <FaChartBar className="text-indigo-500" size={16} />
-              <h6 className="text-sm font-bold text-indigo-700 uppercase tracking-wider m-0">Weekly Target Progress</h6>
-              <span className="ml-auto text-xs text-indigo-400 font-mono bg-card/60 px-3 py-1 rounded-md border border-indigo-100">
+              <FaChartBar className="text-indigo-600 dark:text-indigo-400" size={16} />
+              <h6 className="text-sm font-bold text-indigo-800 dark:text-indigo-300 uppercase tracking-wider m-0">Weekly Target Progress</h6>
+              <span className="ml-auto text-xs text-indigo-700 dark:text-indigo-300 font-mono bg-white/80 dark:bg-card-2 px-3 py-1 rounded-md border border-indigo-200 dark:border-indigo-800/60 shadow-xs">
                 {viewPlan.weeklyProgramId}
               </span>
             </div>
 
             {loadingWeekly ? (
-              <div className="flex items-center gap-2 text-sm text-indigo-400">
-                <div className="w-4 h-4 border-2 border-indigo-300 border-t-transparent rounded-full animate-spin" />
+              <div className="flex items-center gap-2 text-sm text-indigo-600 dark:text-indigo-400">
+                <div className="w-4 h-4 border-2 border-indigo-500 dark:border-indigo-400 border-t-transparent rounded-full animate-spin" />
                 Loading weekly data...
               </div>
             ) : (
@@ -278,36 +287,48 @@ const DailyPlanViewPage: React.FC = () => {
                     <span className="text-sm font-semibold text-ink-muted">Production Order Target</span>
                     <div className="flex items-center gap-2">
                       <span className="text-sm text-ink-subtle">{weeklyOrderProducedQty.toLocaleString()} / {weeklyOrderTargetQty.toLocaleString()} pcs</span>
-                      <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${weeklyOrderPct >= 100 ? "bg-emerald-100 text-emerald-700" : weeklyOrderPct >= 50 ? "bg-indigo-100 text-indigo-700" : "bg-amber-100 text-amber-700"}`}>
+                      <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${
+                        weeklyOrderPct >= 100
+                          ? "bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/50"
+                          : weeklyOrderPct >= 50
+                          ? "bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800/50"
+                          : "bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800/50"
+                      }`}>
                         {weeklyOrderPct}%
                       </span>
                     </div>
                   </div>
-                  <div className="h-2.5 bg-card/60 rounded-full overflow-hidden border border-indigo-100">
+                  <div className="h-2.5 bg-slate-200/80 dark:bg-slate-800/80 rounded-full overflow-hidden border border-indigo-200/60 dark:border-indigo-900/40">
                     <div
                       className={`h-full rounded-full transition-all ${weeklyOrderPct >= 100 ? "bg-emerald-500" : weeklyOrderPct >= 50 ? "bg-indigo-500" : "bg-amber-400"}`}
                       style={{ width: `${weeklyOrderPct}%` }}
                     />
                   </div>
                   <div className="flex justify-between mt-1.5">
-                    <span className="text-xs text-ink-subtle">Produced: <strong className="text-emerald-600">{weeklyOrderProducedQty.toLocaleString()}</strong></span>
-                    <span className="text-xs text-ink-subtle">Remaining: <strong className="text-amber-600">{Math.max(0, weeklyOrderTargetQty - weeklyOrderProducedQty).toLocaleString()}</strong></span>
+                    <span className="text-xs text-ink-subtle">Produced: <strong className="text-emerald-600 dark:text-emerald-400 font-bold">{weeklyOrderProducedQty.toLocaleString()}</strong></span>
+                    <span className="text-xs text-ink-subtle">Remaining: <strong className="text-amber-600 dark:text-amber-400 font-bold">{Math.max(0, weeklyOrderTargetQty - weeklyOrderProducedQty).toLocaleString()}</strong></span>
                   </div>
                 </div>
 
                 {/* Weekly Program Target (if available) */}
                 {weeklyTargetQty > 0 && (
-                  <div className="pt-3 border-t border-indigo-100/60">
+                  <div className="pt-3 border-t border-indigo-200/60 dark:border-indigo-900/40">
                     <div className="flex items-center justify-between mb-1.5">
                       <span className="text-sm font-semibold text-ink-muted">Weekly Program Target</span>
                       <div className="flex items-center gap-2">
                         <span className="text-sm text-ink-subtle">{weeklyOrderProducedQty.toLocaleString()} / {weeklyTargetQty.toLocaleString()} pcs</span>
-                        <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${weeklyProgramPct >= 100 ? "bg-emerald-100 text-emerald-700" : weeklyProgramPct >= 50 ? "bg-blue-100 text-blue-700" : "bg-rose-100 text-rose-700"}`}>
+                        <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${
+                          weeklyProgramPct >= 100
+                            ? "bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/50"
+                            : weeklyProgramPct >= 50
+                            ? "bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800/50"
+                            : "bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800/50"
+                        }`}>
                           {weeklyProgramPct}%
                         </span>
                       </div>
                     </div>
-                    <div className="h-2.5 bg-card/60 rounded-full overflow-hidden border border-indigo-100">
+                    <div className="h-2.5 bg-slate-200/80 dark:bg-slate-800/80 rounded-full overflow-hidden border border-indigo-200/60 dark:border-indigo-900/40">
                       <div
                         className={`h-full rounded-full transition-all ${weeklyProgramPct >= 100 ? "bg-emerald-500" : weeklyProgramPct >= 50 ? "bg-blue-500" : "bg-rose-400"}`}
                         style={{ width: `${weeklyProgramPct}%` }}
@@ -319,16 +340,16 @@ const DailyPlanViewPage: React.FC = () => {
                 {/* Completion status chips */}
                 <div className="flex flex-wrap gap-2 pt-2">
                   {weeklyOrderPct >= 100 ? (
-                    <span className="inline-flex items-center gap-1.5 bg-emerald-100 text-emerald-700 text-xs font-bold px-3 py-1.5 rounded-full border border-emerald-200">
+                    <span className="inline-flex items-center gap-1.5 bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-xs font-bold px-3 py-1.5 rounded-full border border-emerald-200 dark:border-emerald-800/50">
                       <FaCheckCircle size={10} /> Weekly Target Complete!
                     </span>
                   ) : (
-                    <span className="inline-flex items-center gap-1.5 bg-amber-50 text-amber-700 text-xs font-bold px-3 py-1.5 rounded-full border border-amber-200">
+                    <span className="inline-flex items-center gap-1.5 bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 text-xs font-bold px-3 py-1.5 rounded-full border border-amber-200 dark:border-amber-800/50">
                       <FaBoxOpen size={10} /> {Math.max(0, weeklyOrderTargetQty - weeklyOrderProducedQty).toLocaleString()} pcs remaining to complete
                     </span>
                   )}
                   {viewPlan.productionOrder?.status === "COMPLETED" && (
-                    <span className="inline-flex items-center gap-1.5 bg-indigo-100 text-indigo-700 text-xs font-bold px-3 py-1.5 rounded-full border border-indigo-200">
+                    <span className="inline-flex items-center gap-1.5 bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 text-xs font-bold px-3 py-1.5 rounded-full border border-indigo-200 dark:border-indigo-800/50">
                       <FaTruck size={10} /> Ready for Dispatch
                     </span>
                   )}
@@ -398,9 +419,9 @@ const DailyPlanViewPage: React.FC = () => {
                 }
 
                 const badgeColors = isCompleted
-                  ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                  ? "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/50"
                   : isActive
-                  ? "bg-indigo-50 text-indigo-700 border-indigo-200"
+                  ? "bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800/50"
                   : "bg-card-2 text-ink-subtle border-line";
 
                 const dotColors = isCompleted
@@ -440,8 +461,8 @@ const DailyPlanViewPage: React.FC = () => {
               <DataTable
                 columns={[
                   { header: "Hour", align: "center", render: (h: any) => <span className="font-bold font-mono text-ink-muted text-sm">H{h.hourIndex}</span> },
-                  { header: "Produced", align: "center", render: (h: any) => <span className="font-bold text-emerald-600 text-base">{h.qtyProduced}</span> },
-                  { header: "Reject", align: "center", render: (h: any) => <span className="text-rose-500 text-sm">{h.rejectQty || 0}</span> },
+                  { header: "Produced", align: "center", render: (h: any) => <span className="font-bold text-emerald-600 dark:text-emerald-400 text-base">{h.qtyProduced}</span> },
+                  { header: "Reject", align: "center", render: (h: any) => <span className="text-rose-500 dark:text-rose-400 text-sm">{h.rejectQty || 0}</span> },
                   {
                     header: "Downtime",
                     align: "center",
@@ -470,8 +491,8 @@ const DailyPlanViewPage: React.FC = () => {
                 <div className="flex flex-wrap items-center justify-between gap-4 text-sm font-bold">
                   <span className="text-ink-subtle text-xs uppercase tracking-wider">Totals:</span>
                   <div className="flex flex-wrap gap-5 text-sm">
-                    <span className="text-emerald-600">✓ Produced: {viewHourlyLogs.reduce((s: any, h: any) => s + Math.max(0, Number(h.qtyProduced || 0) - Number(h.rejectQty || 0)), 0)}</span>
-                    <span className="text-rose-500">✕ Reject: {viewHourlyLogs.reduce((s: any, h: any) => s + Number(h.rejectQty || 0), 0)}</span>
+                    <span className="text-emerald-600 dark:text-emerald-400">✓ Produced: {viewHourlyLogs.reduce((s: any, h: any) => s + Math.max(0, Number(h.qtyProduced || 0) - Number(h.rejectQty || 0)), 0)}</span>
+                    <span className="text-rose-500 dark:text-rose-400">✕ Reject: {viewHourlyLogs.reduce((s: any, h: any) => s + Number(h.rejectQty || 0), 0)}</span>
                     <span className="text-ink-subtle">↓ Downtime: {(() => { const t = viewHourlyLogs.reduce((s: any, h: any) => s + Number(h.downtime || 0), 0); return t > 0 ? `${t} min` : "—"; })()}</span>
                   </div>
                 </div>
@@ -482,8 +503,8 @@ const DailyPlanViewPage: React.FC = () => {
                     const pendingPcs = Math.max(0, plannedPcs - producedPcs);
                     return (
                       <div className="flex gap-6 font-bold">
-                        <span className="text-ink-muted">Total Produced: <span className="text-emerald-600 ml-2">{producedPcs} pcs</span></span>
-                        <span className="text-ink-muted">Pending: <span className="text-amber-500 ml-2">{pendingPcs} pcs</span></span>
+                        <span className="text-ink-muted">Total Produced: <span className="text-emerald-600 dark:text-emerald-400 ml-2">{producedPcs} pcs</span></span>
+                        <span className="text-ink-muted">Pending: <span className="text-amber-500 dark:text-amber-400 ml-2">{pendingPcs} pcs</span></span>
                       </div>
                     );
                   })()}
@@ -491,10 +512,10 @@ const DailyPlanViewPage: React.FC = () => {
                   {viewPlan.carryForwardTo && viewPlan.carryForwardTo.length > 0 && (
                     <div className="flex items-center gap-2">
                       <span className="text-ink-subtle uppercase tracking-wider text-xs">Carried Forward To:</span>
-                      <span className="text-indigo-700 font-bold bg-indigo-50 px-3 py-1 rounded border border-indigo-100 flex items-center gap-1.5 text-sm">
+                      <span className="text-indigo-700 dark:text-indigo-300 font-bold bg-indigo-50 dark:bg-indigo-950/60 px-3 py-1 rounded border border-indigo-200 dark:border-indigo-800/60 flex items-center gap-1.5 text-sm">
                         <FaShare className="text-xs" />
                         {viewPlan.carryForwardTo[0].dailyPlanId}
-                        <span className="text-indigo-400 font-normal ml-1">({viewPlan.carryForwardTo[0].productionDate?.split('T')[0]})</span>
+                        <span className="text-indigo-500 dark:text-indigo-400 font-normal ml-1">({viewPlan.carryForwardTo[0].productionDate?.split('T')[0]})</span>
                       </span>
                     </div>
                   )}

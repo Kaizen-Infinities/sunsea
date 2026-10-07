@@ -57,6 +57,7 @@ const getReasonLabel = (reasonStr?: string) => {
     DAMAGED_GOODS: "Damaged Goods",
     EXPIRED_STOCK: "Expired Stock",
     PRODUCTION_CONSUMPTION: "Production Consumption",
+    FOR_PRODUCTION: "For Production",
     SUPPLIER_RETURN: "Supplier Return",
     CUSTOMER_RETURN: "Customer Return",
     WASTAGE: "Wastage",

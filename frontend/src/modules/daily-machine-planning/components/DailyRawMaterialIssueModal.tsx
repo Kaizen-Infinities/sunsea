@@ -12,6 +12,7 @@ import AutocompleteInput from "../../../components/form/AutocompleteInput/Autoco
 import { dailyPlanService } from "../../../services/dailyPlanService";
 import { rawMaterialService } from "../../../services/rawMaterialService";
 import { productService } from "../../../services/productService";
+import { FKEY_EVENTS } from "../../../hooks/useGlobalShortcuts";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -633,18 +634,18 @@ const DailyRawMaterialIssueModal: React.FC<Props> = ({ show, onHide, defaultDate
   }, [issueRows, allRawMaterials]);
 
   // Step 1 — validate and open confirm dialog
-  const handleIssue = () => {
-    const filledRows = issueRows.filter((r) => r.rawMaterialId);
-    if (filledRows.length === 0) return;
-
-    const missingItem = issueRows.find((r) => r.isManual && !r.rawMaterialId);
-    if (missingItem) {
-      toast.error("Please select a raw material or product for all added rows, or remove empty rows.");
+  const handleIssue = useCallback(() => {
+    // Check all rows where a raw material or product is selected
+    const selectedRows = issueRows.filter((r) => r.rawMaterialId);
+    if (selectedRows.length === 0) {
+      toast.error("Please select at least one raw material or product to issue.");
       return;
     }
-    const positiveRows = filledRows.filter((r) => r.issuedQty > 0);
-    if (positiveRows.length === 0) {
-      toast.error("Please enter an issue quantity greater than 0 for at least one material.");
+
+    // If a product/material is selected but quantity is 0 or not entered, alert the user
+    const missingQtyRow = selectedRows.find((r) => !r.issuedQty || Number(r.issuedQty) <= 0);
+    if (missingQtyRow) {
+      toast.error(`Please enter an issue quantity for "${missingQtyRow.materialName || "selected item"}".`);
       return;
     }
 
@@ -654,10 +655,10 @@ const DailyRawMaterialIssueModal: React.FC<Props> = ({ show, onHide, defaultDate
     }
 
     setShowConfirmDialog(true);
-  };
+  }, [issueRows, hasInsufficientStock]);
 
   // Step 2 — actually call the API after user confirms
-  const executeIssue = async () => {
+  const executeIssue = useCallback(async () => {
     const filledRows = issueRows.filter((r) => r.rawMaterialId && r.issuedQty > 0 && r.storeId);
     if (filledRows.length === 0) {
       toast.error("No valid items to issue. Quantity must be greater than zero.");
@@ -700,7 +701,52 @@ const DailyRawMaterialIssueModal: React.FC<Props> = ({ show, onHide, defaultDate
     } finally {
       setIssuing(false);
     }
-  };
+  }, [issueRows, allRawMaterials, date, onSuccess, onHide]);
+
+  // ── Keyboard Shortcuts (F2 / Save, Enter / Confirm, Escape / Close) ──
+  useEffect(() => {
+    if (!show) return;
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      // F2 key
+      if (e.key === "F2") {
+        e.preventDefault();
+        e.stopPropagation();
+        if (showConfirmDialog) {
+          if (!issuing) executeIssue();
+        } else {
+          if (!loading && !issuing) handleIssue();
+        }
+      } else if (e.key === "Enter" && showConfirmDialog) {
+        // In confirm dialog, pressing Enter confirms issue
+        e.preventDefault();
+        e.stopPropagation();
+        if (!issuing) executeIssue();
+      } else if (e.key === "Escape" && showConfirmDialog) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!issuing) setShowConfirmDialog(false);
+      }
+    };
+
+    const handleFkeySave = (e: Event) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (showConfirmDialog) {
+        if (!issuing) executeIssue();
+      } else {
+        if (!loading && !issuing) handleIssue();
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown, { capture: true });
+    window.addEventListener(FKEY_EVENTS.SAVE, handleFkeySave, { capture: true });
+
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown, { capture: true });
+      window.removeEventListener(FKEY_EVENTS.SAVE, handleFkeySave, { capture: true });
+    };
+  }, [show, showConfirmDialog, issuing, loading, handleIssue, executeIssue]);
 
   const dayPlans = useMemo(() => planSummary.filter((p) => fmtShiftLabel(p.shiftId) === "DAY"), [planSummary]);
   const nightPlans = useMemo(() => planSummary.filter((p) => fmtShiftLabel(p.shiftId) === "NIGHT"), [planSummary]);

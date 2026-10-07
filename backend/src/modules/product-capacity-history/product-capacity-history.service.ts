@@ -187,6 +187,42 @@ export class ProductCapacityHistoryService {
   }
 
   async getLatestByProduct(productId: number) {
+    // 1. Check product-level highest record in ProductShiftRecord across ALL machines
+    const highestShiftRecord = await prisma.productShiftRecord.findFirst({
+      where: { productId, isHighest: true },
+      orderBy: { achievedQty: "desc" },
+    });
+
+    if (highestShiftRecord && Number(highestShiftRecord.achievedQty) > 0) {
+      return {
+        id: highestShiftRecord.id,
+        productId: highestShiftRecord.productId,
+        previousCapacity: Number(highestShiftRecord.targetQty || 0),
+        newCapacity: Number(highestShiftRecord.achievedQty),
+        actualQty: Number(highestShiftRecord.achievedQty),
+        productionDate: highestShiftRecord.recordedDate,
+        machineId: highestShiftRecord.machineId,
+        shiftId: highestShiftRecord.shiftId,
+        productionOrderId: highestShiftRecord.productionOrderId,
+        operators: highestShiftRecord.operatorIds,
+      };
+    }
+
+    // 2. Check product.capacityLitres
+    const product = await prisma.product.findUnique({
+      where: { id: productId },
+      select: { capacityLitres: true, productName: true },
+    });
+    const productCap = Number(product?.capacityLitres || 0);
+
+    if (productCap > 0) {
+      return {
+        productId,
+        newCapacity: productCap,
+        actualQty: productCap,
+      };
+    }
+
     return prisma.productCapacityHistory.findFirst({
       where: { productId },
       orderBy: { createdAt: "desc" },
@@ -194,10 +230,7 @@ export class ProductCapacityHistoryService {
   }
 
   async getLatestByProductAndMachine(productId: number, machineId: string) {
-    return prisma.productCapacityHistory.findFirst({
-      where: { productId, machineId },
-      orderBy: { createdAt: "desc" },
-    });
+    return this.getLatestByProduct(productId);
   }
 
   async update(id: number | bigint, data: {

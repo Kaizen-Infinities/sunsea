@@ -39,6 +39,38 @@ interface MachineGroup {
     rows: PlanRow[];
 }
 
+// Helper to sort plan rows in strict creation / entry order (-M<mNum>-<itemNum>, DB id, createdAt)
+const sortPlanRows = <T extends PlanRow>(rows: T[]): T[] => {
+    return [...rows].sort((a: any, b: any) => {
+        const parsePoId = (idStr: string) => {
+            const matchM = (idStr || "").match(/-M(\d+)-(\d+)/i);
+            if (matchM) {
+                return { mNum: parseInt(matchM[1], 10), itemNum: parseInt(matchM[2], 10) };
+            }
+            const matchSimple = (idStr || "").match(/-(\d+)$/);
+            if (matchSimple) {
+                return { mNum: 0, itemNum: parseInt(matchSimple[1], 10) };
+            }
+            return { mNum: 9999, itemNum: 9999 };
+        };
+
+        const pA = parsePoId(a.productionOrderId);
+        const pB = parsePoId(b.productionOrderId);
+
+        if (pA.mNum !== pB.mNum) return pA.mNum - pB.mNum;
+        if (pA.itemNum !== pB.itemNum) return pA.itemNum - pB.itemNum;
+
+        if (a.id && b.id && Number(a.id) !== Number(b.id)) {
+            return Number(a.id) - Number(b.id);
+        }
+        const timeA = new Date(a.createdAt || a.orderDate || 0).getTime();
+        const timeB = new Date(b.createdAt || b.orderDate || 0).getTime();
+        if (timeA !== timeB) return timeA - timeB;
+
+        return (a.productionOrderId || "").localeCompare(b.productionOrderId || "", undefined, { numeric: true });
+    });
+};
+
 const WeeklyPlanView: React.FC = () => {
     const location = useLocation();
     const navigate = useNavigate();
@@ -62,7 +94,7 @@ const WeeklyPlanView: React.FC = () => {
     const [baseId, setBaseId] = useState<string>(resolvedBaseId);
     const [weekStart, setWeekStart] = useState<string | undefined>(state.weekStart);
     const [weekEnd, setWeekEnd] = useState<string | undefined>(state.weekEnd);
-    const [children, setChildren] = useState<PlanRow[]>(state.children || []);
+    const [children, setChildren] = useState<PlanRow[]>(sortPlanRows(state.children || []));
     const [loading, setLoading] = useState<boolean>(!state.children || state.children.length === 0);
     const [downloadingPdf, setDownloadingPdf] = useState(false);
 
@@ -107,9 +139,10 @@ const WeeklyPlanView: React.FC = () => {
                 });
 
                 if (matched.length > 0) {
+                    const sortedMatched = sortPlanRows(matched);
                     setBaseId(targetId);
-                    setChildren(matched);
-                    const first = matched[0];
+                    setChildren(sortedMatched);
+                    const first = sortedMatched[0];
                     setWeekStart(first.weekStartDate || first.orderDate);
                     setWeekEnd(first.weekEndDate || first.dueDate);
                 }
@@ -138,12 +171,13 @@ const WeeklyPlanView: React.FC = () => {
         });
     };
 
-    // Group children by machine, preserving insertion order
+    // Group children by machine, strictly preserving creation/entry order
     const machineGroups = useMemo(() => {
+        const sortedChildren = sortPlanRows(children);
         const groups: MachineGroup[] = [];
         const seenKeys = new Map<string, MachineGroup>();
 
-        children.forEach((po) => {
+        sortedChildren.forEach((po) => {
             const key = po.machineMachineId || po.machineId || (po.Machine as any)?.machineId || "unassigned";
             const name = po.Machine?.machineName || po.machineMachineId || po.machineId || "Unassigned Machine";
             if (!seenKeys.has(key)) {
@@ -152,6 +186,10 @@ const WeeklyPlanView: React.FC = () => {
                 groups.push(group);
             }
             seenKeys.get(key)!.rows.push(po);
+        });
+
+        groups.forEach((g) => {
+            g.rows = sortPlanRows(g.rows);
         });
 
         return groups;

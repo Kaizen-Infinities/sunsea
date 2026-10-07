@@ -23,8 +23,12 @@ class ProductShiftRecordController {
   }
 
   async getLeaderboard(req: Request, res: Response) {
-    const { date } = req.query;
-    const result = await productShiftRecordService.getLeaderboard(date as string | undefined);
+    const { date, startDate, endDate } = req.query;
+    const result = await productShiftRecordService.getLeaderboard(
+      date as string | undefined,
+      startDate as string | undefined,
+      endDate as string | undefined
+    );
     return res.status(200).json(new ApiResponse("Leaderboard fetched successfully", result));
   }
 

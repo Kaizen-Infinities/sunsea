@@ -37,6 +37,7 @@ import AutocompleteInput, { type AutocompleteOption } from "../../../components/
 // ──────────────────────────────────────────
 const REASON_OPTIONS = [
   { value: "Inventory Correction", label: "Inventory Correction" },
+  { value: "For Production", label: "For Production" },
   { value: "Damaged Goods", label: "Damaged Goods" },
   { value: "Lost / Stolen", label: "Lost / Stolen" },
   { value: "Customer Return", label: "Customer Return" },

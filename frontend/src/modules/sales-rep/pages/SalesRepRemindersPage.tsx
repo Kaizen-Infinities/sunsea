@@ -463,7 +463,7 @@ export const SalesRepRemindersPage: React.FC = () => {
 
             {canEdit && (
               <CustomButton
-                text="Create Reminder (F2)"
+                text="Create Reminder"
                 icon={FaPlus}
                 onClick={() => setShowCreateModal(true)}
               />
@@ -591,13 +591,17 @@ export const SalesRepRemindersPage: React.FC = () => {
             loading={loading}
             emptyMessage="No promised reminders or follow-ups found."
             columns={columns}
-            pagination={{
-              currentPage,
-              totalPages: Math.max(1, totalPages),
-              totalItems: reminders.length,
-              pageSize: ITEMS_PER_PAGE,
-              onPageChange: (p) => setCurrentPage(p),
-            }}
+            pagination={
+              totalPages > 1
+                ? {
+                    currentPage,
+                    totalPages,
+                    totalItems: reminders.length,
+                    pageSize: ITEMS_PER_PAGE,
+                    onPageChange: (p) => setCurrentPage(p),
+                  }
+                : undefined
+            }
           />
         </div>
       </div>

@@ -619,17 +619,22 @@ const AppRoutes = () => {
 
             {/* ---------- Production ---------- */}
 
-            <Route element={<ProtectedRoute permission="daily-machine-planning.view" />}>
+            <Route element={<ProtectedRoute permissionAny={["daily-machine-planning.view", "daily-machine-planning.create", "daily-machine-planning.edit"]} />}>
               <Route path="/daily-machine-planning/view/:id" element={<DailyPlanViewPage />} />
               <Route path="/daily-machine-planning/report" element={<DailyReportPage />} />
+              <Route path="/daily-machine-planning/hourly/:id" element={<HourlyProductionEntryPage />} />
+              <Route path="/daily-machine-planning/hourly" element={<HourlyProductionEntryPage />} />
+              <Route path="/daily-production-plans/view/:id" element={<DailyPlanViewPage />} />
               <Route path="/daily-production-plans/hourly/:id" element={<HourlyProductionEntryPage />} />
               <Route path="/daily-production-plans/hourly" element={<HourlyProductionEntryPage />} />
             </Route>
-            <Route element={<ProtectedRoute permission="daily-machine-planning.create" />}>
+            <Route element={<ProtectedRoute permissionAny={["daily-machine-planning.create", "daily-machine-planning.edit"]} />}>
               <Route path="/daily-production-plans/create" element={<DailyPlanCreate />} />
-            </Route>
-            <Route element={<ProtectedRoute permission="daily-machine-planning.edit" />}>
               <Route path="/daily-production-plans/edit/:id" element={<DailyPlanCreate />} />
+              <Route path="/daily-production-plans/edit" element={<DailyPlanCreate />} />
+              <Route path="/daily-machine-planning/create" element={<DailyPlanCreate />} />
+              <Route path="/daily-machine-planning/edit/:id" element={<DailyPlanCreate />} />
+              <Route path="/daily-machine-planning/edit" element={<DailyPlanCreate />} />
             </Route>
             <Route element={<ProtectedRoute permission="shift-execution.view" />}>
               <Route path="/shift-execution" element={<ShiftExecutionBoard />} />

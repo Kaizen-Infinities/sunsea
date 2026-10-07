@@ -14,6 +14,8 @@ import {
 } from "../../../features/goods-dispatch/goodsDispatchSlice";
 import { goodsDispatchService } from "../../../services/goodsDispatchService";
 import { fetchStores } from "../../../features/stores/storeSlice";
+import { employeeService } from "../../../services/employeeService";
+import { roleService } from "../../../services/roleService";
 
 import CustomButton from "../../../components/ui/Button/Button";
 import BackButton from "../../../components/ui/BackButton/BackButton";
@@ -46,6 +48,11 @@ const GoodsDispatchCreate: React.FC = () => {
 
   const { eligibleOrders, loading } = useAppSelector((state) => state.goodsDispatch);
   const { data: stores = [] } = useAppSelector((state) => state.stores);
+
+  const [employeesList, setEmployeesList] = useState<any[]>([]);
+  const [rolesList, setRolesList] = useState<any[]>([]);
+  const [selectedRoleFilter, setSelectedRoleFilter] = useState<string>("ALL");
+  const [selectedDriverId, setSelectedDriverId] = useState<string>("");
 
   const [selectedPOs, setSelectedPOs] = useState<any[]>([]);
 
@@ -111,7 +118,109 @@ const GoodsDispatchCreate: React.FC = () => {
   useEffect(() => {
     dispatch(fetchEligibleOrders({}));
     dispatch(fetchStores({ storeCategory: "FINISHED_GOODS", limit: 100 }));
+
+    Promise.all([
+      employeeService.fetchAll({ limit: 1000, status: "active" }).catch(() => []),
+      roleService.fetchAll({ limit: 100 }).catch(() => ({ data: [] })),
+    ]).then(([empRes, roleRes]) => {
+      const rawEmps = Array.isArray(empRes) ? empRes : empRes?.employees || empRes?.data || [];
+      setEmployeesList(rawEmps);
+
+      const rawRoles = Array.isArray(roleRes) ? roleRes : Array.isArray(roleRes?.data) ? roleRes.data : [];
+      setRolesList(rawRoles);
+    });
   }, [dispatch]);
+
+  // Match driver name to employee in edit mode or initial load
+  useEffect(() => {
+    if (formData.driverName && employeesList.length > 0 && !selectedDriverId) {
+      const matched = employeesList.find(
+        (e: any) => e.fullName?.toLowerCase().trim() === formData.driverName.toLowerCase().trim()
+      );
+      if (matched) {
+        setSelectedDriverId(String(matched.id));
+      } else {
+        setSelectedDriverId("OTHER");
+      }
+    }
+  }, [employeesList, formData.driverName, selectedDriverId]);
+
+  const roleOptions = useMemo(() => {
+    const opts = [{ value: "ALL", label: "All Roles" }];
+    const map = new Map<string, string>();
+
+    rolesList.forEach((r: any) => {
+      if (r?.name && !map.has(String(r.id || r.name))) {
+        map.set(String(r.id || r.name), r.name);
+      }
+    });
+
+    employeesList.forEach((e: any) => {
+      if (e.role?.name && !map.has(String(e.role.id || e.role.name))) {
+        map.set(String(e.role.id || e.role.name), e.role.name);
+      }
+      if (e.designation?.name && !map.has(String(e.designation.id || e.designation.name))) {
+        map.set(String(e.designation.id || e.designation.name), e.designation.name);
+      }
+    });
+
+    map.forEach((name, key) => {
+      opts.push({ value: key, label: name });
+    });
+
+    return opts;
+  }, [rolesList, employeesList]);
+
+  const filteredDrivers = useMemo(() => {
+    if (selectedRoleFilter === "ALL") return employeesList;
+    return employeesList.filter((emp: any) => {
+      const roleIdMatch = String(emp.roleId) === selectedRoleFilter || String(emp.role?.id) === selectedRoleFilter;
+      const roleNameMatch = emp.role?.name?.toLowerCase() === selectedRoleFilter.toLowerCase();
+      const desigMatch = emp.designation?.name?.toLowerCase() === selectedRoleFilter.toLowerCase() || String(emp.designationId) === selectedRoleFilter;
+      const userRoleMatch = String(emp.user?.roleId) === selectedRoleFilter || emp.user?.role?.name?.toLowerCase() === selectedRoleFilter.toLowerCase();
+      return roleIdMatch || roleNameMatch || desigMatch || userRoleMatch;
+    });
+  }, [employeesList, selectedRoleFilter]);
+
+  const driverDropdownOptions = useMemo(() => {
+    const opts = [
+      { value: "", label: "Select Driver" },
+      ...filteredDrivers.map((emp: any) => ({
+        value: String(emp.id),
+        label: `${emp.fullName}${emp.empCode ? ` (${emp.empCode})` : ""}${emp.role?.name ? ` - ${emp.role.name}` : emp.designation?.name ? ` - ${emp.designation.name}` : ""}`,
+      })),
+      { value: "OTHER", label: "+ Other (Type Custom Name)" },
+    ];
+    return opts;
+  }, [filteredDrivers]);
+
+  const handleDriverSelect = (driverVal: string) => {
+    setSelectedDriverId(driverVal);
+    setIsDirty(true);
+
+    if (driverVal === "OTHER") {
+      setFormData((prev) => ({ ...prev, driverName: prev.driverName === "OTHER" ? "" : prev.driverName }));
+    } else if (!driverVal) {
+      setFormData((prev) => ({ ...prev, driverName: "", driverMobile: "" }));
+    } else {
+      const emp = employeesList.find((e: any) => String(e.id) === String(driverVal));
+      if (emp) {
+        let mobile = emp.mobile || "";
+        if (mobile) {
+          const digits = mobile.replace(/\D/g, "");
+          if (digits.length === 10) {
+            mobile = `+91${digits}`;
+          }
+        }
+        setFormData((prev) => ({
+          ...prev,
+          driverName: emp.fullName || "",
+          driverMobile: mobile,
+        }));
+        setFormErrors((prev) => ({ ...prev, driverMobile: "" }));
+      }
+    }
+  };
 
   useEffect(() => {
     if (isEditMode && id) {
@@ -316,6 +425,8 @@ const GoodsDispatchCreate: React.FC = () => {
         remarks: "",
         destinationStoreId: "",
       });
+      setSelectedRoleFilter("ALL");
+      setSelectedDriverId("");
       setSelectedPOs([]);
       setFormErrors({ dcNumber: "", driverMobile: "", destinationStoreId: "" });
       setIsDirty(false);
@@ -485,7 +596,7 @@ const GoodsDispatchCreate: React.FC = () => {
             <span className="text-[11px] font-extrabold text-ink-subtle uppercase tracking-widest">Vehicle & Dispatch Details</span>
           </div>
           <div className="px-6 py-5">
-            {/* Row 1 */}
+            {/* Row 1 & 2 */}
             <div className="grid grid-cols-2 xl:grid-cols-4 gap-5 mb-5">
               <div>
                 <label className="block text-[11px] font-bold text-ink-subtle uppercase tracking-wider mb-1.5">
@@ -493,7 +604,7 @@ const GoodsDispatchCreate: React.FC = () => {
                 </label>
                 <DatePickerCalendar name="dispatchDate" value={formData.dispatchDate} onChange={(e) => handleInputChange(e as any)} required />
               </div>
-               <div>
+              <div>
                 <label className="block text-[11px] font-bold text-ink-subtle uppercase tracking-wider mb-1.5">
                   DC Number <span className="text-red-400">*</span>
                 </label>
@@ -516,27 +627,63 @@ const GoodsDispatchCreate: React.FC = () => {
                 </label>
                 <TextInput name="vehicleNumber" value={formData.vehicleNumber} onChange={handleInputChange} placeholder="e.g. TN-XX-XXXX (Optional)" />
               </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-ink-subtle uppercase tracking-wider mb-1.5">
+                  Driver Role Filter
+                </label>
+                <SelectInput
+                  name="driverRoleFilter"
+                  value={selectedRoleFilter}
+                  onChange={(e) => setSelectedRoleFilter(e.target.value)}
+                  hideLabel
+                  options={roleOptions}
+                />
+              </div>
+
               <div>
                 <label className="block text-[11px] font-bold text-ink-subtle uppercase tracking-wider mb-1.5">
                   Driver Name
                 </label>
-                <TextInput name="driverName" value={formData.driverName} onChange={handleInputChange} placeholder="Enter driver name (Optional)" />
+                <SelectInput
+                  name="driverSelect"
+                  value={selectedDriverId}
+                  onChange={(e) => handleDriverSelect(e.target.value)}
+                  hideLabel
+                  options={driverDropdownOptions}
+                />
               </div>
+
+              {selectedDriverId === "OTHER" && (
+                <div>
+                  <label className="block text-[11px] font-bold text-ink-subtle uppercase tracking-wider mb-1.5">
+                    Custom Driver Name
+                  </label>
+                  <TextInput
+                    name="driverName"
+                    value={formData.driverName}
+                    onChange={handleInputChange}
+                    placeholder="Enter custom driver name"
+                  />
+                </div>
+              )}
+
               <div>
                 <label className="block text-[11px] font-bold text-ink-subtle uppercase tracking-wider mb-1.5">Driver Mobile</label>
                 <IndiaPhoneInput name="driverMobile" value={formData.driverMobile} onChange={(e: any) => handleInputChange(e)} required={false} error={formErrors.driverMobile} />
               </div>
-             
+
               <div>
                 <label className="block text-[11px] font-bold text-ink-subtle uppercase tracking-wider mb-1.5">Loading Time</label>
                 <TimePickerInput name="loadingTime" value={formData.loadingTime} onChange={(val) => setFormData((prev) => ({ ...prev, loadingTime: val }))} />
               </div>
-              <div>
+
+              <div className={selectedDriverId === "OTHER" ? "col-span-2 xl:col-span-3" : "col-span-2 xl:col-span-3"}>
                 <label className="block text-[11px] font-bold text-ink-subtle uppercase tracking-wider mb-1.5">Remarks</label>
                 <TextInput name="remarks" value={formData.remarks} onChange={handleInputChange} placeholder="Any remarks..." as="textarea" rows={2} />
               </div>
             </div>
-          
+
           </div>
         </div>
 
