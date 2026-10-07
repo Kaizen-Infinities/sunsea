@@ -12,9 +12,14 @@ export const productShiftRecordService = {
     return response.data;
   },
 
-  fetchLeaderboard: async (date?: string): Promise<any> => {
-    const params = date ? { date } : {};
-    const response = await apiClient.get(`${config.productShiftRecord.base}/leaderboard`, { params });
+  fetchLeaderboard: async (params?: { date?: string; startDate?: string; endDate?: string } | string): Promise<any> => {
+    let queryParams: any = {};
+    if (typeof params === "string") {
+      queryParams = { date: params };
+    } else if (params) {
+      queryParams = params;
+    }
+    const response = await apiClient.get(`${config.productShiftRecord.base}/leaderboard`, { params: queryParams });
     return response.data?.data || response.data;
   },
 

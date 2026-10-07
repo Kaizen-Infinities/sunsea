@@ -12,6 +12,8 @@ import BackButton from "../../../components/ui/BackButton/BackButton";
 import CustomButton from "../../../components/ui/Button/Button";
 import CommonModal from "../../../components/ui/Modal/CommonModal";
 import { useAppDispatch, useAppSelector } from "../../../hooks/reduxHooks";
+import { useSocketSync } from "../../../hooks/useSocketSync";
+import { useSocket } from "../../../providers/SocketProvider";
 import { fetchMachines } from "../../../features/machines/machineSlice";
 import { productionOrderService } from "../../../services/productionOrderService";
 import { productCapacityHistoryService } from "../../../services/productCapacityHistoryService";
@@ -317,10 +319,10 @@ const OrderCard: React.FC<OrderCardProps> = ({
 
 interface DropCellProps {
   assignment:             CellAssignment | null;
+  cellKeyStr?:            string;
   isOver:                 boolean;
   isGroupHovered:         boolean;
   draggingOrderId?:       string;
-  isMachineMatch?:        boolean;
   isLocked?:              boolean;  // true when RM has been issued for this date
   onDragEnter?:           (e: React.DragEvent) => void;
   onDragOver:             (e: React.DragEvent) => void;
@@ -334,17 +336,17 @@ interface DropCellProps {
 }
 
 const DropCell: React.FC<DropCellProps> = ({
-  assignment, isOver, isGroupHovered, draggingOrderId, isMachineMatch = true,
+  assignment, cellKeyStr, isOver, isGroupHovered, draggingOrderId,
   isLocked = false,
   onDragEnter, onDragOver, onDrop, onDragLeave, onClear,
   onMouseEnter, onMouseLeave, onDragStartAssignment, onDragEndAssignment,
 }) => {
   const isDraggingAny = Boolean(draggingOrderId);
   // Locked cells can never be a swap/drop target
-  const isSwapTarget  = !isLocked && isOver && Boolean(assignment) && isDraggingAny && assignment?.orderId !== draggingOrderId && isMachineMatch;
+  const isSwapTarget  = !isLocked && isOver && Boolean(assignment) && isDraggingAny && assignment?.orderId !== draggingOrderId;
   const isSelfMove    = !isLocked && isOver && Boolean(assignment) && isDraggingAny && assignment?.orderId === draggingOrderId;
-  const isEmptyDrop   = !isLocked && isOver && !assignment && isDraggingAny && isMachineMatch;
-  const isInvalidDrop = isOver && isDraggingAny && (!isMachineMatch || isLocked);
+  const isEmptyDrop   = !isLocked && isOver && !assignment && isDraggingAny;
+  const isInvalidDrop = isOver && isDraggingAny && isLocked;
 
   let cellCls = "";
   if      (assignment?.isStopped) cellCls = "border border-rose-500/30 dark:border-rose-500/40 bg-rose-500/5 dark:bg-rose-500/10 cursor-default";
@@ -372,10 +374,8 @@ const DropCell: React.FC<DropCellProps> = ({
           <span className="text-[8.5px] font-semibold tracking-wider uppercase text-ink-muted/50">
             Locked
           </span>
-        ) : isOver && isMachineMatch ? (
+        ) : isOver ? (
           <span className="text-[10px] font-bold text-primary animate-pulse">+ Drop here</span>
-        ) : isOver && !isMachineMatch ? (
-          <span className="text-[9px] font-medium text-red-400">Wrong machine</span>
         ) : (
           <span className="text-[10px] text-ink-muted/30 font-medium select-none">—</span>
         )}
@@ -396,6 +396,7 @@ const DropCell: React.FC<DropCellProps> = ({
       onDragStart={isLocked || assignment.isStopped ? undefined : (e) => {
         e.dataTransfer.effectAllowed = "copyMove";
         e.dataTransfer.setData("orderId", assignment.orderId);
+        e.dataTransfer.setData("fromCellKey", cellKeyStr || "");
         e.dataTransfer.setData("text/plain", assignment.orderId);
         onDragStartAssignment?.(assignment.orderId);
       }}
@@ -864,6 +865,57 @@ const DailyPlanCreate: React.FC = () => {
     if (machines.length) loadOrders();
   }, [loadOrders, machines.length]);
 
+  // ── Realtime WebSocket Synchronizations ────────────────────────────────
+  // Listens to socket events and automatically refreshes production orders (Program List),
+  // daily plan shifts, machine programs, and shift capacity records in real time.
+  useSocketSync("productionOrder", undefined, loadOrders);
+  useSocketSync("dailyPlan", undefined, loadOrders);
+  useSocketSync("weeklyProgram", undefined, loadOrders);
+  useSocketSync("hourlyProduction", undefined, loadOrders);
+  useSocketSync("machine", undefined, () => {
+    dispatch(fetchMachines({}));
+    loadOrders();
+  });
+  useSocketSync("productCapacityHistory", undefined, loadOrders);
+  useSocketSync("productShiftRecord", undefined, loadOrders);
+
+  const { socket } = useSocket();
+
+  useEffect(() => {
+    if (!socket) return;
+    const handleExtraSync = () => {
+      loadOrders();
+    };
+
+    socket.on("dailyPlan:rmIssued", handleExtraSync);
+    socket.on("dailyPlan:bulkCreated", handleExtraSync);
+    socket.on("dailyPlan:bulkDeleted", handleExtraSync);
+    socket.on("dailyPlan:created", handleExtraSync);
+    socket.on("dailyPlan:updated", handleExtraSync);
+    socket.on("dailyPlan:deleted", handleExtraSync);
+    socket.on("productionOrder:created", handleExtraSync);
+    socket.on("productionOrder:updated", handleExtraSync);
+    socket.on("productionOrder:deleted", handleExtraSync);
+    socket.on("productCapacityHistory:created", handleExtraSync);
+    socket.on("productShiftRecord:created", handleExtraSync);
+    socket.on("inventory:stockUpdated", handleExtraSync);
+
+    return () => {
+      socket.off("dailyPlan:rmIssued", handleExtraSync);
+      socket.off("dailyPlan:bulkCreated", handleExtraSync);
+      socket.off("dailyPlan:bulkDeleted", handleExtraSync);
+      socket.off("dailyPlan:created", handleExtraSync);
+      socket.off("dailyPlan:updated", handleExtraSync);
+      socket.off("dailyPlan:deleted", handleExtraSync);
+      socket.off("productionOrder:created", handleExtraSync);
+      socket.off("productionOrder:updated", handleExtraSync);
+      socket.off("productionOrder:deleted", handleExtraSync);
+      socket.off("productCapacityHistory:created", handleExtraSync);
+      socket.off("productShiftRecord:created", handleExtraSync);
+      socket.off("inventory:stockUpdated", handleExtraSync);
+    };
+  }, [socket, loadOrders]);
+
   // ── Derived: per-order allocation totals ─────────────────────────────────
   const orderStats = useMemo(() => {
     const stats: Record<string, { allocatedQty: number; seqCount: number }> = {};
@@ -939,11 +991,39 @@ const DailyPlanCreate: React.FC = () => {
     ? DAY_NAMES
     : [selectedDay as DayName];
 
+  // Helper to sort board orders strictly by entry order
+  const sortBoardOrders = useCallback((orders: BoardOrder[]) => {
+    return [...orders].sort((a: any, b: any) => {
+      const parsePoId = (idStr: string) => {
+        const matchM = (idStr || "").match(/-M(\d+)-(\d+)/i);
+        if (matchM) {
+          return { mNum: parseInt(matchM[1], 10), itemNum: parseInt(matchM[2], 10) };
+        }
+        const matchSimple = (idStr || "").match(/-(\d+)$/);
+        if (matchSimple) {
+          return { mNum: 0, itemNum: parseInt(matchSimple[1], 10) };
+        }
+        return { mNum: 9999, itemNum: 9999 };
+      };
+
+      const pA = parsePoId(a.id);
+      const pB = parsePoId(b.id);
+
+      if (pA.mNum !== pB.mNum) return pA.mNum - pB.mNum;
+      if (pA.itemNum !== pB.itemNum) return pA.itemNum - pB.itemNum;
+
+      if (a.id && b.id && Number(a.id) !== Number(b.id)) {
+        return Number(a.id) - Number(b.id);
+      }
+      return (a.id || "").localeCompare(b.id || "", undefined, { numeric: true });
+    });
+  }, []);
+
   // ── Machine groups for right panel ───────────────────────────────────────
   const machineGroups = useMemo(() => {
     const groups: Record<string, { machine: { machineId: string; machineName: string }; orders: BoardOrder[] }> = {};
     machines.forEach((m) => { groups[m.machineId] = { machine: m, orders: [] }; });
-    productionOrders.forEach((o) => {
+    sortBoardOrders(productionOrders).forEach((o) => {
       if (groups[o.machineId]) {
         groups[o.machineId].orders.push(o);
       } else {
@@ -953,8 +1033,12 @@ const DailyPlanCreate: React.FC = () => {
         };
       }
     });
-    return Object.values(groups).filter((g) => g.orders.length > 0);
-  }, [machines, productionOrders]);
+    const result = Object.values(groups).filter((g) => g.orders.length > 0);
+    result.forEach((g) => {
+      g.orders = sortBoardOrders(g.orders);
+    });
+    return result;
+  }, [machines, productionOrders, sortBoardOrders]);
 
   const displayedMachineGroups = useMemo(() =>
     selectedMachineFilter === "ALL"
@@ -970,14 +1054,9 @@ const DailyPlanCreate: React.FC = () => {
     setHoverKey(key);
   };
 
-  const handleDragOver = (machineId: string, key: CellKey) => (e: React.DragEvent) => {
+  const handleDragOver = (_machineId: string, key: CellKey) => (e: React.DragEvent) => {
     e.preventDefault();
-    const draggingOrder = productionOrders.find((o) => o.id === draggingId);
-    if (draggingOrder && draggingOrder.machineId !== machineId) {
-      e.dataTransfer.dropEffect = "none";
-    } else {
-      e.dataTransfer.dropEffect = "move";
-    }
+    e.dataTransfer.dropEffect = "move";
     if (hoverKey !== key) setHoverKey(key);
   };
 
@@ -986,7 +1065,13 @@ const DailyPlanCreate: React.FC = () => {
     if (hoverKey === key) setHoverKey("");
   };
 
-  const executeDrop = (order: BoardOrder, machineId: string, day: DayName, shift: ShiftSlot) => {
+  const executeDrop = (
+    order: BoardOrder,
+    machineId: string,
+    day: DayName,
+    shift: ShiftSlot,
+    fromCellKey?: string
+  ) => {
     const isOrderStopped = Boolean(
       order.isStopped || 
       ["STOPPED", "COMPLETED_WITH_SHORTFALL", "SHORT_CLOSED", "CANCELLED"].includes((order.status || "").toUpperCase()) ||
@@ -999,13 +1084,12 @@ const DailyPlanCreate: React.FC = () => {
 
     const targetKey        = cellKey(machineId, day, shift);
     const targetAssignment = boardMap[targetKey];
-    const targetOrderId    = targetAssignment?.orderId;
 
     const isCellLocked = (k: string) => {
       return lockedCellKeys.has(k as CellKey);
     };
 
-    // Block dropping or swapping directly onto a locked cell
+    // Block dropping directly onto a locked cell
     if (isCellLocked(targetKey)) {
       toast.error(
         "Production started, cannot be changed.",
@@ -1014,180 +1098,75 @@ const DailyPlanCreate: React.FC = () => {
       setHoverKey(""); setDraggingId(""); return;
     }
 
-    // ── SWAP ─────────────────────────────────────────────────────────────
-    if (targetOrderId && targetOrderId !== order.id) {
-      const targetOrder = productionOrders.find((o) => o.id === targetOrderId);
-      if (!targetOrder) {
+    const nextMap = { ...boardMap };
+
+    // ── CASE 1: Moving / Swapping an existing cell on the board ───
+    if (fromCellKey && fromCellKey !== targetKey) {
+      if (isCellLocked(fromCellKey)) {
+        toast.error("Production started, cannot be changed.");
+        setHoverKey(""); setDraggingId(""); return;
+      }
+      const sourceAssignment = boardMap[fromCellKey as CellKey];
+      if (sourceAssignment) {
+        if (targetAssignment) {
+          // Swap the two cells
+          nextMap[targetKey] = sourceAssignment;
+          nextMap[fromCellKey as CellKey] = targetAssignment;
+          toast.info("Swapped shifts", { autoClose: 1500 });
+        } else {
+          // Move from source to target
+          nextMap[targetKey] = sourceAssignment;
+          delete nextMap[fromCellKey as CellKey];
+        }
+        setBoardMap(nextMap);
         setHoverKey("");
         setDraggingId("");
         return;
       }
-
-      const sortByCellOrder = (a: string, b: string) => {
-        const [, dA, sA] = a.split("__");
-        const [, dB, sB] = b.split("__");
-        return (
-          CELL_ORDER.findIndex((c) => c.day === dA && c.shift === sA) -
-          CELL_ORDER.findIndex((c) => c.day === dB && c.shift === sB)
-        );
-      };
-
-      // Only consider UNLOCKED cells for swapping — locked shifts remain strictly in place
-      const sourceUnlockedCells = Object.keys(boardMap)
-        .filter((k) => {
-          const [mId] = k.split("__");
-          return mId === machineId && boardMap[k as CellKey]?.orderId === order.id && !isCellLocked(k);
-        })
-        .sort(sortByCellOrder);
-
-      const targetUnlockedCells = Object.keys(boardMap)
-        .filter((k) => {
-          const [mId] = k.split("__");
-          return mId === machineId && boardMap[k as CellKey]?.orderId === targetOrderId && !isCellLocked(k);
-        })
-        .sort(sortByCellOrder);
-
-      // Clear ONLY the unlocked cells of both orders on this machine from nextMap
-      const nextMap = { ...boardMap };
-      Object.keys(nextMap).forEach((k) => {
-        const [mId] = k.split("__");
-        if (mId !== machineId) return;
-        const oid = nextMap[k as CellKey]?.orderId;
-        if ((oid === order.id || oid === targetOrderId) && !isCellLocked(k)) {
-          delete nextMap[k as CellKey];
-        }
-      });
-
-      // Helper function to place an order's shifts as a single continuous block
-      const placeOrderShifts = (
-        ord: BoardOrder,
-        startCellIdx: number
-      ): number => {
-        let orderLockedQty = 0;
-        let orderLockedCount = 0;
-        Object.keys(boardMap).forEach((k) => {
-          const [mId] = k.split("__");
-          if (mId === machineId && boardMap[k as CellKey]?.orderId === ord.id && isCellLocked(k)) {
-            orderLockedQty += boardMap[k as CellKey]?.qty || 0;
-            orderLockedCount++;
-          }
-        });
-
-        let rem = Math.max(0, trueRemainingFor(ord) - orderLockedQty);
-        let seq = orderLockedCount + 1;
-        let nextAvailableIdx = startCellIdx;
-
-        for (let i = startCellIdx; i < CELL_ORDER.length && rem > 0; i++) {
-          const { day: d, shift: s } = CELL_ORDER[i];
-          const k = cellKey(machineId, d, s);
-          if (nextMap[k] || isCellLocked(k)) continue;
-
-          const qty = Math.min(rem, ord.capacityPerShift);
-          nextMap[k] = {
-            orderId: ord.id,
-            productName: ord.productName,
-            qty,
-            targetQty: ord.targetQty,
-            color: ord.color,
-            seqNo: seq++,
-          };
-          rem -= qty;
-          nextAvailableIdx = i + 1;
-        }
-
-        return nextAvailableIdx;
-      };
-
-      // Determine the two orders' execution order
-      let firstOrd: BoardOrder;
-      let secondOrd: BoardOrder;
-      let startIdx: number;
-
-      if (sourceUnlockedCells.length > 0 && targetUnlockedCells.length > 0) {
-        const [, sDay, sShift] = sourceUnlockedCells[0].split("__");
-        const [, tDay, tShift] = targetUnlockedCells[0].split("__");
-        const sourceStartIdx = CELL_ORDER.findIndex((c) => c.day === sDay && c.shift === sShift);
-        const targetStartIdx = CELL_ORDER.findIndex((c) => c.day === tDay && c.shift === tShift);
-
-        startIdx = Math.min(sourceStartIdx, targetStartIdx);
-
-        if (sourceStartIdx < targetStartIdx) {
-          // Invert sequence so targetOrder comes first
-          firstOrd = targetOrder;
-          secondOrd = order;
-        } else {
-          // Invert sequence so order comes first
-          firstOrd = order;
-          secondOrd = targetOrder;
-        }
-      } else {
-        const [, tDay, tShift] = (targetUnlockedCells[0] || targetKey).split("__");
-        startIdx = CELL_ORDER.findIndex((c) => c.day === tDay && c.shift === tShift);
-        if (startIdx === -1) startIdx = 0;
-        firstOrd = order;
-        secondOrd = targetOrder;
-      }
-
-      // 1. Place the first order as a complete contiguous group
-      const nextStartIdx = placeOrderShifts(firstOrd, startIdx);
-
-      // 2. Place the second order as a complete contiguous group immediately after
-      placeOrderShifts(secondOrd, nextStartIdx);
-
-      setBoardMap(nextMap);
-      setHoverKey("");
-      setDraggingId("");
-      toast.info(`Swapped: "${order.productName}" ⇄ "${targetOrder.productName}"`, { autoClose: 2000 });
-      return;
     }
 
-    // ── Normal drop / re-position ─────────────────────────────────────────
-    const nextMap = { ...boardMap };
-    // Preserve locked cells; only remove unlocked cells of this order
-    Object.keys(nextMap).forEach((k) => {
-      if (nextMap[k as CellKey]?.orderId !== order.id) return;
-      if (!lockedCellKeys.has(k as CellKey)) delete nextMap[k as CellKey];
-    });
-
-    // Subtract already-locked qty so we only fill the remaining unissued portion
-    let lockedQty = 0;
-    let lockedSeqCount = 0;
-    Object.keys(nextMap).forEach((k) => {
-      if (nextMap[k as CellKey]?.orderId !== order.id) return;
-      lockedQty += nextMap[k as CellKey]?.qty || 0;
-      lockedSeqCount++;
-    });
-
-    let remaining = Math.max(0, trueRemainingFor(order) - lockedQty);
-    const startIdx = CELL_ORDER.findIndex((c) => c.day === day && c.shift === shift);
-    if (startIdx === -1) { setHoverKey(""); setDraggingId(""); return; }
-
-    const toFill: { key: CellKey; qty: number; seqNo: number }[] = [];
-    let seqNo = lockedSeqCount + 1;  // continue numbering after locked shifts
-    for (let i = startIdx; i < CELL_ORDER.length && remaining > 0; i++) {
-      const { day: d, shift: s } = CELL_ORDER[i];
-      const k = cellKey(machineId, d, s);
-      if (nextMap[k] || isCellLocked(k)) continue;
-      const qty = Math.min(remaining, order.capacityPerShift);
-      toFill.push({ key: k, qty, seqNo: seqNo++ });
-      remaining -= qty;
-    }
-
-    if (toFill.length === 0) {
-      if (remaining > 0) toast.warning("No available shift slots from this cell.");
+    // ── CASE 2: Allocating a single shift from the Program List ────
+    if (targetAssignment?.orderId === order.id) {
       setHoverKey(""); setDraggingId(""); return;
     }
 
-    toFill.forEach(({ key: k, qty, seqNo: seq }) => {
-      nextMap[k] = { orderId: order.id, productName: order.productName, qty, targetQty: order.targetQty, color: order.color, seqNo: seq };
-    });
-    setBoardMap(nextMap); setHoverKey(""); setDraggingId("");
+    // Calculate available remaining for this order (excluding target cell if replacing)
+    const currentAllocated = Object.entries(boardMap)
+      .filter(([k, cell]) => cell.orderId === order.id && k !== targetKey)
+      .reduce((sum, [, cell]) => sum + cell.qty, 0);
+
+    const availableRem = Math.max(0, trueRemainingFor(order) - currentAllocated);
+
+    if (availableRem <= 0) {
+      toast.warning(`All quantity for "${order.productName}" is already planned.`);
+      setHoverKey(""); setDraggingId(""); return;
+    }
+
+    // Allocate ONLY this specific shift with up to capacity
+    const shiftQty = Math.min(availableRem, order.capacityPerShift);
+    const existingSeqCount = Object.values(boardMap).filter(
+      (cell) => cell.orderId === order.id && (!targetAssignment || cell !== targetAssignment)
+    ).length;
+
+    nextMap[targetKey] = {
+      orderId: order.id,
+      productName: order.productName,
+      qty: shiftQty,
+      targetQty: order.targetQty,
+      color: order.color,
+      seqNo: existingSeqCount + 1,
+    };
+
+    setBoardMap(nextMap);
+    setHoverKey("");
+    setDraggingId("");
   };
 
   const handleDrop = (machineId: string, day: DayName, shift: ShiftSlot) => (e: React.DragEvent) => {
     e.preventDefault();
     e.stopPropagation();
     const orderId = e.dataTransfer.getData("orderId") || e.dataTransfer.getData("text/plain") || draggingId;
+    const fromCellKey = e.dataTransfer.getData("fromCellKey") || undefined;
     const order   = productionOrders.find((o) => o.id === orderId);
     if (!order) { setHoverKey(""); setDraggingId(""); return; }
 
@@ -1201,15 +1180,6 @@ const DailyPlanCreate: React.FC = () => {
       setHoverKey(""); setDraggingId(""); return;
     }
 
-    if (order.machineId !== machineId) {
-      const targetMachineName = machines.find((m) => m.machineId === machineId)?.machineName ?? machineId;
-      toast.error(
-        `"${order.productName}" belongs to ${order.machineName}. Cannot assign to ${targetMachineName}.`,
-        { position: "top-right", autoClose: 3500 }
-      );
-      setHoverKey(""); setDraggingId(""); return;
-    }
-
     // Check if shift planned capacity is defined
     if (order.capacityPerShift <= 0 && !order.hasCustomCapacity) {
       setPendingDropTarget({ machineId, day, shift });
@@ -1220,7 +1190,7 @@ const DailyPlanCreate: React.FC = () => {
       return;
     }
 
-    executeDrop(order, machineId, day, shift);
+    executeDrop(order, machineId, day, shift, fromCellKey);
   };
 
   const handleOpenCapacityModal = (order: BoardOrder) => {
@@ -1250,22 +1220,6 @@ const DailyPlanCreate: React.FC = () => {
     if (pendingDropTarget) {
       executeDrop(updatedOrder, pendingDropTarget.machineId, pendingDropTarget.day, pendingDropTarget.shift);
       setPendingDropTarget(null);
-    } else {
-      // Re-allocate any existing unlocked cells for this order with the new capacity
-      const currentCells = Object.keys(boardMap).filter((k) => boardMap[k as CellKey]?.orderId === updatedOrder.id);
-      if (currentCells.length > 0) {
-        const sortedCells = currentCells.sort((a, b) => {
-          const [, dA, sA] = a.split("__");
-          const [, dB, sB] = b.split("__");
-          return (
-            CELL_ORDER.findIndex((c) => c.day === dA && c.shift === sA) -
-            CELL_ORDER.findIndex((c) => c.day === dB && c.shift === sB)
-          );
-        });
-        const firstCell = sortedCells[0];
-        const [mId, d, s] = firstCell.split("__") as [string, DayName, ShiftSlot];
-        executeDrop(updatedOrder, mId, d, s);
-      }
     }
 
     toast.success(`Shift planned quantity set to ${num.toLocaleString()} pcs for ${updatedOrder.productName}`);
@@ -1300,12 +1254,11 @@ const DailyPlanCreate: React.FC = () => {
       toast.warning("Production started, cannot be changed.", { autoClose: 3000 });
       return;
     }
-    const targetOrderId = boardMap[key]?.orderId;
-    if (targetOrderId) {
-      handleClearOrderGroup(targetOrderId);
-    } else {
-      setBoardMap((prev) => { const next = { ...prev }; delete next[key]; return next; });
-    }
+    setBoardMap((prev) => {
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
   };
 
   const handleReset = () => {
@@ -1528,10 +1481,6 @@ const DailyPlanCreate: React.FC = () => {
               </thead>
               <tbody>
                 {machines.map(({ machineId, machineName }, rowIdx) => {
-                  const draggingOrder   = productionOrders.find((o) => o.id === draggingId);
-                  const isTargetMachine = draggingOrder?.machineId === machineId;
-                  const isOtherMachine  = Boolean(draggingOrder) && !isTargetMachine;
-
                   const filledCells = DAY_NAMES.flatMap((d) =>
                     SHIFT_SLOTS.map(({ code }) => cellKey(machineId, d, code as ShiftSlot))
                   ).filter((k) => boardMap[k]).length;
@@ -1542,16 +1491,11 @@ const DailyPlanCreate: React.FC = () => {
                   return (
                     <tr
                       key={machineId}
-                      className={[
-                        "transition-colors duration-150",
-                        isTargetMachine ? "outline outline-1 outline-primary/30 bg-primary/3" : "",
-                        isOtherMachine  ? "opacity-30" : "",
-                      ].filter(Boolean).join(" ")}
+                      className="transition-colors duration-150"
                     >
                       <td className="border border-line px-2 py-1.5 align-middle" style={{ background: rowBg }}>
                         <div className="flex items-center gap-1 mb-0.5">
                           <span className="text-[12px] font-bold text-ink leading-none truncate">{machineName}</span>
-                          {isTargetMachine && <span className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse shrink-0" />}
                         </div>
                         <div className="mt-1.5 h-[2px] w-full bg-line-soft rounded-full overflow-hidden">
                           <div className="h-full bg-primary/50 rounded-full transition-all duration-500" style={{ width: `${utilPct}%` }} />
@@ -1563,7 +1507,6 @@ const DailyPlanCreate: React.FC = () => {
                           const key        = cellKey(machineId, day, code as ShiftSlot);
                           const assignment = boardMap[key] ?? null;
                           const isGroupHov = !!(assignment && hoveredOrderId === assignment.orderId);
-                          const cellDate   = dayDates[day];
                           const isLocked   = Boolean(assignment && lockedCellKeys.has(key));
                           return (
                             <td
@@ -1574,10 +1517,10 @@ const DailyPlanCreate: React.FC = () => {
                             >
                               <DropCell
                                 assignment={assignment}
+                                cellKeyStr={key}
                                 isOver={hoverKey === key}
                                 isGroupHovered={isGroupHov}
                                 draggingOrderId={draggingId}
-                                isMachineMatch={!draggingId || isTargetMachine}
                                 isLocked={isLocked}
                                 onDragEnter={handleDragEnter(machineId, key)}
                                 onDragOver={handleDragOver(machineId, key)}

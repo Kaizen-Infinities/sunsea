@@ -7,12 +7,14 @@ import {
   FaPlus, FaStop, FaCalendarAlt,
   FaCheckCircle, FaChartBar, FaBoxOpen,
   FaEye, FaExclamationTriangle, FaSpinner,
+  FaEdit, FaClock,
 } from "react-icons/fa";
 
 import { useAppDispatch, useAppSelector } from "../../../hooks/reduxHooks";
 import { fetchMachines } from "../../../features/machines/machineSlice";
 import { fetchDailyPlans, updateDailyPlan, dailyPlanCreated, dailyPlanUpdated, dailyPlanDeleted } from "../../../features/daily-plans/dailyPlanSlice";
 import { useSocketSync } from "../../../hooks/useSocketSync";
+import { useSocket } from "../../../providers/SocketProvider";
 import CustomButton from "../../../components/ui/Button/Button";
 import { dailyPlanService } from "../../../services/dailyPlanService";
 import CommonConfirmModal from "../../../components/ui/CommonConfirmModal/CommonConfirmModal";
@@ -189,14 +191,6 @@ const DailyProductionPlanningPage: React.FC = () => {
   // Re-fetch daily plans whenever route or location key changes
   useEffect(() => { loadDailyPlans(); }, [loadDailyPlans, location.key]);
 
-  // ── Realtime WebSocket Synchronizations ────────────────────────────────
-  // Listens to socket events and automatically refreshes daily plans when
-  // plans, hourly logs, weekly programs, or orders are updated.
-  useSocketSync("dailyPlan", { created: dailyPlanCreated, updated: dailyPlanUpdated, deleted: dailyPlanDeleted }, loadDailyPlans);
-  useSocketSync("hourlyProduction", undefined, loadDailyPlans);
-  useSocketSync("weeklyProgram",    undefined, loadDailyPlans);
-  useSocketSync("productionOrder",  undefined, loadDailyPlans);
-
   // ── Fetch RM-Issued Dates ──────────────────────────────────────────────
   // Fetches which dates in the active board week have raw materials already issued,
   // preventing operators from recording production before materials are handed out.
@@ -208,6 +202,51 @@ const DailyProductionPlanningPage: React.FC = () => {
 
   // Re-fetch RM issued status whenever the selected board week changes
   useEffect(() => { fetchRmIssuedDates(boardWeek); }, [boardWeek, fetchRmIssuedDates]);
+
+  // ── Realtime WebSocket Synchronizations ────────────────────────────────
+  // Listens to socket events and automatically refreshes daily plans when
+  // plans, hourly logs, weekly programs, machine capacities, or orders are updated.
+  useSocketSync("dailyPlan", { created: dailyPlanCreated, updated: dailyPlanUpdated, deleted: dailyPlanDeleted }, loadDailyPlans);
+  useSocketSync("hourlyProduction", undefined, loadDailyPlans);
+  useSocketSync("weeklyProgram",    undefined, loadDailyPlans);
+  useSocketSync("productionOrder",  undefined, loadDailyPlans);
+  useSocketSync("machine",          undefined, () => { dispatch(fetchMachines({})); loadDailyPlans(); });
+  useSocketSync("productCapacityHistory", undefined, loadDailyPlans);
+  useSocketSync("productShiftRecord",     undefined, loadDailyPlans);
+
+  const { socket } = useSocket();
+
+  useEffect(() => {
+    if (!socket) return;
+    const handleExtraSync = () => {
+      loadDailyPlans();
+      fetchRmIssuedDates(boardWeek);
+    };
+
+    socket.on("dailyPlan:rmIssued", handleExtraSync);
+    socket.on("dailyPlan:bulkCreated", handleExtraSync);
+    socket.on("dailyPlan:bulkDeleted", handleExtraSync);
+    socket.on("dailyPlan:created", handleExtraSync);
+    socket.on("dailyPlan:updated", handleExtraSync);
+    socket.on("dailyPlan:deleted", handleExtraSync);
+    socket.on("productionOrder:created", handleExtraSync);
+    socket.on("productionOrder:updated", handleExtraSync);
+    socket.on("productionOrder:deleted", handleExtraSync);
+    socket.on("inventory:stockUpdated", handleExtraSync);
+
+    return () => {
+      socket.off("dailyPlan:rmIssued", handleExtraSync);
+      socket.off("dailyPlan:bulkCreated", handleExtraSync);
+      socket.off("dailyPlan:bulkDeleted", handleExtraSync);
+      socket.off("dailyPlan:created", handleExtraSync);
+      socket.off("dailyPlan:updated", handleExtraSync);
+      socket.off("dailyPlan:deleted", handleExtraSync);
+      socket.off("productionOrder:created", handleExtraSync);
+      socket.off("productionOrder:updated", handleExtraSync);
+      socket.off("productionOrder:deleted", handleExtraSync);
+      socket.off("inventory:stockUpdated", handleExtraSync);
+    };
+  }, [socket, loadDailyPlans, fetchRmIssuedDates, boardWeek]);
 
   // ── Derived State & Board Calculations ─────────────────────────────────
   // Sanitizes daily plans from Redux state into a safe array
@@ -348,7 +387,7 @@ const DailyProductionPlanningPage: React.FC = () => {
       return;
     }
 
-    navigate(`/daily-production-plans/hourly/${plan.dailyPlanId}`, {
+    navigate(`/daily-production-plans/hourly/${plan.dailyPlanId}?edit=true`, {
       state: {
         plan,
         dailyPlanId: plan.dailyPlanId,
@@ -356,6 +395,7 @@ const DailyProductionPlanningPage: React.FC = () => {
         machineId: plan.machineId,
         shiftId: plan.shiftId,
         productionDate: plan.productionDate ? plan.productionDate.split("T")[0] : undefined,
+        isEdit: true,
       }
     });
   }, [navigate, rmIssuedDates]);
@@ -646,6 +686,44 @@ const DailyProductionPlanningPage: React.FC = () => {
                 {contextMenu.plan.plannedQty} pcs • {contextMenu.plan.shift?.shiftName || contextMenu.plan.shiftId}
               </div>
             </div>
+            <div className="py-1 flex flex-col gap-1">
+              <button
+                type="button"
+                className="w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold text-ink hover:bg-card-2 rounded-lg transition-colors text-left cursor-pointer"
+                onClick={() => {
+                  const plan = contextMenu.plan;
+                  const planId = plan.dailyPlanId;
+                  setContextMenu(null);
+                  navigate(`/daily-machine-planning/hourly/${planId}?edit=true`, {
+                    state: {
+                      plan,
+                      dailyPlanId: planId,
+                      productionOrderId: plan.productionOrderId,
+                      machineId: plan.machineId,
+                      shiftId: plan.shiftId,
+                      productionDate: plan.productionDate ? plan.productionDate.split("T")[0] : undefined,
+                      isEdit: true,
+                    }
+                  });
+                }}
+              >
+                <FaEdit className="text-primary text-xs" />
+                <span>{contextMenu.plan.status === "COMPLETED" ? "Edit Hourly Entry" : "Record Hourly Entry"}</span>
+              </button>
+
+              {/* <button
+                type="button"
+                className="w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold text-ink hover:bg-card-2 rounded-lg transition-colors text-left cursor-pointer"
+                onClick={() => {
+                  const plan = contextMenu.plan;
+                  setContextMenu(null);
+                  navigate(`/daily-machine-planning/view/${plan.dailyPlanId}`, { state: { plan } });
+                }}
+              >
+                <FaEye className="text-ink-subtle text-xs" />
+                <span>View Plan Details</span>
+              </button> */}
+            </div>
             {(() => {
               const plan = contextMenu.plan;
               const poStatus = plan?.productionOrder?.status;
@@ -656,11 +734,7 @@ const DailyProductionPlanningPage: React.FC = () => {
                 Boolean(plan?.remarks?.includes("Short Closed"));
 
               if (!can("daily-machine-planning.edit")) {
-                return (
-                  <div className="px-3 py-1.5 text-[11px] text-ink-subtle italic">
-                    No permission to edit
-                  </div>
-                );
+                return null;
               }
               if (isAlreadyStopped) {
                 return (

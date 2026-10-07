@@ -1078,7 +1078,7 @@ export const SalesRepDailyLogPage: React.FC = () => {
 
             {canEdit && (
               <CustomButton
-                text={isSubmitting ? "Saving..." : "Save Sheet (F2)"}
+                text={isSubmitting ? "Saving..." : "Save Sheet"}
                 icon={FaCheck}
                 onClick={handleSaveSheet}
                 disabled={isSubmitting || !selectedRepId}

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { createPortal } from "react-dom";
-import { useParams, useNavigate } from "react-router-dom";
+import { useParams, useNavigate, useLocation, useSearchParams } from "react-router-dom";
 import { toast } from "react-toastify";
 import {
   FaClock,
@@ -9,6 +9,7 @@ import {
   FaCheckCircle,
   FaTrophy,
   FaExclamationTriangle,
+  FaEdit,
 } from "react-icons/fa";
 
 import { useSocketSync } from "../../../hooks/useSocketSync";
@@ -35,6 +36,7 @@ import MultiSelect from "../../../components/form/multiSelect/MultiSelect";
 const DOWNTIME_REASONS = [
   "Mould Change",
   "Machine Heating Time",
+  "Mould Heating Problem",
   "Power Cut",
   "Mould Problem",
   "Nozzle Problem",
@@ -105,9 +107,22 @@ const createDefaultWastages = (count = 5): WastageItem[] =>
 export const HourlyProductionEntryPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
   const { can } = usePermission();
 
+  const canEditHourly = can("hourly_productions.create") || can("hourly_productions.edit") || can("daily-machine-planning.edit") || can("daily-machine-planning.create");
+  const passedIsEdit = Boolean((location.state as any)?.isEdit ?? (location.state as any)?.editMode ?? (searchParams.get("edit") === "true"));
+
   const [loading, setLoading] = useState(true);
+  const [isEditMode, setIsEditMode] = useState(passedIsEdit);
+
+  useEffect(() => {
+    if (passedIsEdit) {
+      setIsEditMode(true);
+    }
+  }, [passedIsEdit]);
+
   const [dailyPlan, setDailyPlan] = useState<any>(null);
   const [employees, setEmployees] = useState<any[]>([]);
   const [rawMaterials, setRawMaterials] = useState<any[]>([]);
@@ -576,9 +591,12 @@ export const HourlyProductionEntryPage: React.FC = () => {
   useSocketSync("hourlyProduction", undefined, loadData);
   useSocketSync("dailyPlan", undefined, loadData);
 
-  const isLocked = useMemo(() => {
+  const isPlanCompleted = useMemo(() => {
     return Boolean(dailyPlan?.isLocked || dailyPlan?.status === "COMPLETED");
   }, [dailyPlan]);
+
+  const isEditable = !isPlanCompleted || isEditMode;
+  const isReadOnly = !isEditable;
 
   // ── Fetch highest-capacity-on-record for one product (reused for the day's original
   // product and for any other week-assigned product hours get reassigned to) ─────
@@ -703,7 +721,7 @@ export const HourlyProductionEntryPage: React.FC = () => {
             value={row.productionOrderId || ""}
             options={productOptions}
             placeholder="Select product..."
-            disabled={isLocked}
+            disabled={isReadOnly}
             onChange={(val) => update({ productionOrderId: val })}
           />
         </div>
@@ -726,7 +744,7 @@ export const HourlyProductionEntryPage: React.FC = () => {
               type="number"
               min="0"
               value={row.qtyProduced}
-              disabled={isLocked}
+              disabled={isReadOnly}
               onFocus={(e) => e.target.select()}
               onClick={(e) => (e.target as HTMLInputElement).select()}
               onChange={(e) => {
@@ -772,7 +790,7 @@ export const HourlyProductionEntryPage: React.FC = () => {
               type="number"
               min="0"
               value={row.rejectQty}
-              disabled={isLocked}
+              disabled={isReadOnly}
               onFocus={(e) => e.target.select()}
               onClick={(e) => (e.target as HTMLInputElement).select()}
               onChange={(e) => {
@@ -835,7 +853,7 @@ export const HourlyProductionEntryPage: React.FC = () => {
                   value={row.operatorName || ""}
                   options={operatorOptions}
                   placeholder="Type to search..."
-                  disabled={isLocked}
+                  disabled={isReadOnly}
                   onChange={(val) => {
                     update({ operatorName: val });
                     setTimeout(() => {
@@ -880,7 +898,7 @@ export const HourlyProductionEntryPage: React.FC = () => {
               min="0"
               max="60"
               value={row.downtime}
-              disabled={isLocked}
+              disabled={isReadOnly}
               onFocus={(e) => e.target.select()}
               onClick={(e) => (e.target as HTMLInputElement).select()}
               onChange={(e) => {
@@ -933,7 +951,7 @@ export const HourlyProductionEntryPage: React.FC = () => {
                   value={row.downtimeReason || ""}
                   options={downtimeReasonOptions}
                   placeholder="— Select Downtime —"
-                  disabled={isLocked}
+                  disabled={isReadOnly}
                   onChange={(val) => {
                     const hasQty = Number(row.qtyProduced || 0) > 0;
                     const currentDt = row.downtime !== "" ? Number(row.downtime) : 0;
@@ -974,14 +992,14 @@ export const HourlyProductionEntryPage: React.FC = () => {
         <input
           type="text"
           value={row.remarks}
-          disabled={isLocked}
+          disabled={isReadOnly}
           onChange={(e) => update({ remarks: e.target.value })}
           placeholder="Remarks..."
           className="w-full bg-transparent border-none outline-none text-xs text-ink"
         />
       ),
     },
-  ], [isLocked, operatorOptions, downtimeReasonOptions, productOptions, hasAttemptedSubmit]);
+  ], [isReadOnly, operatorOptions, downtimeReasonOptions, productOptions, hasAttemptedSubmit]);
 
   // ── Wastage Table Columns (Raw Material, QTY & UOM, Narration) ─
   const wastageColumns: BusyColumn<WastageItem>[] = useMemo(() => [
@@ -1015,7 +1033,7 @@ export const HourlyProductionEntryPage: React.FC = () => {
                 value={row.targetWastageProductId}
                 options={rowOptions}
                 placeholder="Type to search raw material / scrap..."
-                disabled={isLocked}
+                disabled={isReadOnly}
                 onChange={(v) => {
                   const matchedRm = rawMaterials.find((rm: any) => rm.rawMaterialId === v);
                   const baseUoms = matchedRm?.baseUom || "kg";
@@ -1076,7 +1094,7 @@ export const HourlyProductionEntryPage: React.FC = () => {
                 onClick={(e) => (e.target as HTMLInputElement).select()}
                 onChange={(e) => update({ quantity: e.target.value })}
                 placeholder="0"
-                disabled={isLocked}
+                disabled={isReadOnly}
                 className={`flex-1 min-w-0 bg-transparent text-[13px] outline-none border-none p-0 text-center font-bold no-spinner [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none ${
                   isNeg
                     ? "text-rose-400 ring-1 ring-rose-500 rounded bg-rose-500/10"
@@ -1086,7 +1104,7 @@ export const HourlyProductionEntryPage: React.FC = () => {
               <select
                 value={currentUom}
                 onChange={(e) => update({ uom: e.target.value, selectedUom: e.target.value })}
-                disabled={isLocked}
+                disabled={isReadOnly}
                 className="bg-transparent text-[11px] font-semibold text-ink-subtle border-none outline-none cursor-pointer px-0.5 w-[50px] flex-shrink-0"
               >
                 {uomList.map((u: string) => (
@@ -1117,14 +1135,14 @@ export const HourlyProductionEntryPage: React.FC = () => {
         <input
           type="text"
           value={row.narration || ""}
-          disabled={isLocked}
+          disabled={isReadOnly}
           onChange={(e) => update({ narration: e.target.value })}
           placeholder="Enter narration or scrap details..."
           className="w-full bg-transparent border-none outline-none text-xs text-ink"
         />
       ),
     },
-  ], [isLocked, rawMaterials, wastageStores, rmScrapOptions, hasAttemptedSubmit, wastages]);
+  ], [isReadOnly, rawMaterials, wastageStores, rmScrapOptions, hasAttemptedSubmit, wastages]);
 
   // ── Live Shift Summary Calculations ────────────────────────────
   const summary = useMemo(() => {
@@ -1398,7 +1416,7 @@ export const HourlyProductionEntryPage: React.FC = () => {
 
   // ── Save Hourly Production ─────────────────────────────────────
   const handleSaveAll = async (isSubmittingShift: boolean = false) => {
-    if (!id || isLocked) return;
+    if (!id || isReadOnly) return;
 
     if (isSubmittingShift) {
       setHasAttemptedSubmit(true);
@@ -1531,7 +1549,7 @@ export const HourlyProductionEntryPage: React.FC = () => {
           shiftId: dailyPlan.shiftId,
           productionDate: prodDate,
           hourlyEntries: entries,
-          isCompleted: isSubmittingShift,
+          isCompleted: isSubmittingShift || isPlanCompleted,
         };
         if (isPrimary) {
           payload.dailyPlanId = id;
@@ -1556,12 +1574,17 @@ export const HourlyProductionEntryPage: React.FC = () => {
         setNewRecordDetails(resData.newHighDetails);
         setShowNewRecordModal(true);
       } else {
-        if (isSubmittingShift) {
+        if (isPlanCompleted && isEditMode) {
+          toast.success("Shift Hourly Production entry updated successfully!");
+          setIsEditMode(false);
+          loadData();
+        } else if (isSubmittingShift) {
           toast.success("Shift Hourly Production submitted successfully as COMPLETED!");
+          navigate("/daily-machine-planning");
         } else {
           toast.success("Draft saved successfully!");
+          navigate("/daily-machine-planning");
         }
-        navigate("/daily-machine-planning");
       }
     } catch (err: any) {
       console.error("Save error:", err);
@@ -1607,7 +1630,17 @@ export const HourlyProductionEntryPage: React.FC = () => {
 
   useFormShortcuts({
     onSave: () => {
-      if (isSaving || !can("hourly_productions.create") || isLocked) return;
+      if (isSaving || !can("hourly_productions.create") || isReadOnly) return;
+      if (isPlanCompleted && isEditMode) {
+        setHasAttemptedSubmit(true);
+        const validation = validateShiftData(true);
+        if (!validation.isValid) {
+          toast.error(validation.error || "Please fix validation errors before updating.");
+          return;
+        }
+        handleSaveAll(true);
+        return;
+      }
       if (showSubmitModal) {
         setShowSubmitModal(false);
         handleSaveAll(true);
@@ -1635,12 +1668,12 @@ export const HourlyProductionEntryPage: React.FC = () => {
   const poTargetQty = Number(poStats?.targetQty || dailyPlan?.productionOrder?.targetQty || 0);
 
   // Shift Good Qty: ONLY counted in Total Good Production when finalized / locked
-  const shiftGoodQty = isLocked
+  const shiftGoodQty = isPlanCompleted
     ? Number(dailyPlan?.actualGoodQty ?? dailyPlan?.actualProducedQty ?? summary.totalGood ?? 0)
     : 0;
 
   // Total Good Qty across confirmed completed shifts
-  const totalGoodQty = isLocked
+  const totalGoodQty = isPlanCompleted
     ? (previousShiftsGood + shiftGoodQty)
     : previousShiftsGood;
 
@@ -1676,9 +1709,40 @@ export const HourlyProductionEntryPage: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2.5">
-            {isLocked && (
-              <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-bold">
-                <FaLock size={11} /> Locked / Completed
+            {isPlanCompleted && (
+              <div className="flex items-center gap-2">
+                {/* <div className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-bold ${
+                  isEditMode
+                    ? "bg-amber-500/10 border-amber-500/30 text-amber-400"
+                    : "bg-emerald-500/10 border-emerald-500/30 text-emerald-400"
+                }`}>
+                  {isEditMode ? (
+                    <>
+                      <FaEdit size={11} /> Edit Mode Active
+                    </>
+                  ) : (
+                    <>
+                      <FaLock size={11} /> Locked / Completed
+                    </>
+                  )}
+                </div> */}
+
+                {canEditHourly && (
+                  <CustomButton
+                    text={isEditMode ? "Cancel Edit" : "Edit Shift Sheet"}
+                    variant={isEditMode ? "secondary" : "primary"}
+                    icon={isEditMode ? undefined : FaEdit}
+                    size="sm"
+                    onClick={() => {
+                      if (isEditMode) {
+                        loadData();
+                        setIsEditMode(false);
+                      } else {
+                        setIsEditMode(true);
+                      }
+                    }}
+                  />
+                )}
               </div>
             )}
             <BackButton onClick={() => navigate("/daily-machine-planning")} text="Back to Planning" />
@@ -1726,7 +1790,7 @@ export const HourlyProductionEntryPage: React.FC = () => {
             <span className="font-extrabold text-emerald-400 text-xs md:text-sm block">
               {totalGoodQty.toLocaleString()} pcs {poTargetQty > 0 ? `(${poGoodCompletionPct}%)` : ""}
             </span>
-            <span className="text-[10px] text-ink-subtle block font-medium mt-0.5 truncate" title={isLocked ? `Shift: ${shiftGoodQty.toLocaleString()} pcs | Prev: ${previousShiftsGood.toLocaleString()} pcs` : `Shift: 0 pcs (Draft uncommitted) | Prev: ${previousShiftsGood.toLocaleString()} pcs`}>
+            <span className="text-[10px] text-ink-subtle block font-medium mt-0.5 truncate" title={isPlanCompleted ? `Shift: ${shiftGoodQty.toLocaleString()} pcs | Prev: ${previousShiftsGood.toLocaleString()} pcs` : `Shift: 0 pcs (Draft uncommitted) | Prev: ${previousShiftsGood.toLocaleString()} pcs`}>
               Shift: {shiftGoodQty.toLocaleString()} pcs | Prev: {previousShiftsGood.toLocaleString()} pcs
             </span>
             {summary.byProduct.length > 1 && (
@@ -1860,7 +1924,7 @@ export const HourlyProductionEntryPage: React.FC = () => {
                   setHasAttemptedSubmit(false);
                   setTotalWastageWeight(e.target.value);
                 }}
-                disabled={isLocked}
+                disabled={isReadOnly}
                 hideLabel
               />
               {hasAttemptedSubmit && totalWastageWeight !== "" && Number(totalWastageWeight) < 0 && (
@@ -1910,13 +1974,13 @@ export const HourlyProductionEntryPage: React.FC = () => {
               emptyRow={{ storeId: wastageStores[0]?.storeId || "", targetWastageProductId: "", quantity: "", narration: "", uom: "kg", selectedUom: "kg" }}
               rowHeight={48}
               visibleRows={Math.max(5, wastages.length)}
-              editable={!isLocked}
+              editable={isEditable}
             />
           </div>
         </div>
 
         {/* ── 6. Bottom Action Bar ───────────────────────────────── */}
-        {!isLocked && (
+        {isEditable && (
           <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-line-soft">
             <div className="flex items-center gap-3 text-xs text-ink-subtle">
               {hasAttemptedSubmit && validationErrors.length > 0 && (
@@ -1925,38 +1989,74 @@ export const HourlyProductionEntryPage: React.FC = () => {
                   <span>{validationErrors.length} Issue{validationErrors.length > 1 ? "s" : ""}</span>
                 </div>
               )}
+              {isPlanCompleted && isEditMode && (
+                <span className="text-amber-400 font-medium text-xs">
+                  * Editing completed shift. Changes will update production counts and records.
+                </span>
+              )}
             </div>
 
             <div className="flex items-center gap-3">
-              <CustomButton
-                text={isSaving ? "Saving..." : "Save Draft"}
-                variant="secondary"
-                icon={FaSave}
-                onClick={() => {
-                  const validation = validateShiftData(false);
-                  if (!validation.isValid) {
-                    toast.error(validation.error || "Please fix validation errors before saving.");
-                    return;
-                  }
-                  setShowSaveModal(true);
-                }}
-                disabled={isSaving || !can("hourly_productions.create")}
-              />
-              <CustomButton
-                text="Submit Shift Production"
-                variant="primary"
-                icon={FaCheckCircle}
-                onClick={() => {
-                  setHasAttemptedSubmit(true);
-                  const validation = validateShiftData(true);
-                  if (!validation.isValid) {
-                    toast.error(validation.error || "Please fix validation errors before submitting shift.");
-                    return;
-                  }
-                  setShowSubmitModal(true);
-                }}
-                disabled={isSaving || !can("hourly_productions.create")}
-              />
+              {isPlanCompleted && isEditMode ? (
+                <>
+                  <CustomButton
+                    text="Cancel Edit"
+                    variant="secondary"
+                    onClick={() => {
+                      loadData();
+                      setIsEditMode(false);
+                    }}
+                    disabled={isSaving}
+                  />
+                  <CustomButton
+                    text={isSaving ? "Updating..." : "Update Production Entry"}
+                    variant="primary"
+                    icon={FaCheckCircle}
+                    onClick={() => {
+                      setHasAttemptedSubmit(true);
+                      const validation = validateShiftData(true);
+                      if (!validation.isValid) {
+                        toast.error(validation.error || "Please fix validation errors before updating.");
+                        return;
+                      }
+                      handleSaveAll(true);
+                    }}
+                    disabled={isSaving || !canEditHourly}
+                  />
+                </>
+              ) : (
+                <>
+                  <CustomButton
+                    text={isSaving ? "Saving..." : "Save Draft"}
+                    variant="secondary"
+                    icon={FaSave}
+                    onClick={() => {
+                      const validation = validateShiftData(false);
+                      if (!validation.isValid) {
+                        toast.error(validation.error || "Please fix validation errors before saving.");
+                        return;
+                      }
+                      setShowSaveModal(true);
+                    }}
+                    disabled={isSaving || !canEditHourly}
+                  />
+                  <CustomButton
+                    text="Submit Shift Production"
+                    variant="primary"
+                    icon={FaCheckCircle}
+                    onClick={() => {
+                      setHasAttemptedSubmit(true);
+                      const validation = validateShiftData(true);
+                      if (!validation.isValid) {
+                        toast.error(validation.error || "Please fix validation errors before submitting shift.");
+                        return;
+                      }
+                      setShowSubmitModal(true);
+                    }}
+                    disabled={isSaving || !canEditHourly}
+                  />
+                </>
+              )}
             </div>
           </div>
         )}

@@ -129,187 +129,281 @@ class ProductShiftRecordService {
     };
   }
 
-  async syncHistoricalRecords() {
-    // 0. Demote existing duplicate records so that at most ONE record per productId has isHighest: true
-    const allHighest = await prisma.productShiftRecord.findMany({
-      where: { isHighest: true },
-      orderBy: { achievedQty: "desc" },
-    });
-    const seenPids = new Set<string>();
-    for (const r of allHighest) {
-      const pid = String(r.productId);
-      if (seenPids.has(pid)) {
-        await prisma.productShiftRecord.update({
-          where: { id: r.id },
-          data: { isHighest: false },
-        });
-      } else {
-        seenPids.add(pid);
-      }
-    }
+  /**
+   * Dynamically recalculates and reconciles the single highest capacity record
+   * for a product across all shifts and machines.
+   * Can be executed inside a Prisma transaction (dbTx) or directly via prisma.
+   */
+  async recalculateProductRecord(productId: bigint | number, dbTx?: any) {
+    const db = dbTx || prisma;
+    const pId = BigInt(productId);
 
-    // 1. Gather candidates from ProductCapacityHistory
-    const caps = await prisma.productCapacityHistory.findMany({
-      orderBy: { createdAt: "asc" },
-      include: { product: true },
-    });
-
-    // 2. Gather candidates from HourlyProduction
-    const hps = await prisma.hourlyProduction.findMany({
-      orderBy: { createdAt: "asc" },
+    // 1. Fetch all hourly production rows for this product
+    const hps = await db.hourlyProduction.findMany({
+      where: {
+        productionOrder: { productItemId: pId },
+        totalQtyProduced: { gt: 0 },
+      },
       include: {
         productionOrder: { include: { productItem: true } },
+        dailyPlan: true,
       },
+      orderBy: { productionDate: "desc" },
     });
 
-    // Best record per PRODUCT (across all machines and all shifts)
-    const bestRecords = new Map<string, {
-      productId: bigint;
+    interface Candidate {
       productionOrderId: string;
       machineId: string;
       shiftId: string;
       achievedQty: number;
       targetQty: number;
       recordedDate: Date;
-      operatorNames: string[];
-    }>();
-
-    // Scan capacity history (keyed strictly by productId)
-    for (const c of caps) {
-      const key = String(c.productId);
-      const qty = Number(c.actualQty || c.newCapacity || 0);
-      if (qty <= 0) continue;
-      const prev = bestRecords.get(key);
-      if (!prev || qty >= prev.achievedQty) {
-        const opNames = (c.operators || "")
-          .split(",")
-          .map((s) => s.trim())
-          .filter(Boolean);
-        bestRecords.set(key, {
-          productId: c.productId,
-          productionOrderId: c.productionOrderId || "PROD-HIST",
-          machineId: c.machineId,
-          shiftId: c.shiftId || "DAY",
-          achievedQty: qty,
-          targetQty: Number(c.targetQty || 0),
-          recordedDate: c.productionDate ? new Date(c.productionDate) : new Date(),
-          operatorNames: opNames,
-        });
-      }
+      operatorNames: Set<string>;
+      operatorEmpIds: Set<bigint>;
     }
 
-    // Scan hourly production (keyed strictly by productId)
+    const candidates: Candidate[] = [];
+
     for (const h of hps) {
-      const prodId = h.productionOrder?.productItemId;
-      if (!prodId) continue;
-      const key = String(prodId);
-      const qty = Number(h.totalQtyProduced || 0);
-      if (qty <= 0) continue;
-      const prev = bestRecords.get(key);
-      if (!prev || qty >= prev.achievedQty) {
-        const opSet = new Set<string>();
-        if (Array.isArray(h.hourlyEntries)) {
-          (h.hourlyEntries as any[]).forEach((e) => {
-            if (e.operatorName) opSet.add(e.operatorName.trim());
-          });
-        }
-        bestRecords.set(key, {
-          productId: prodId,
-          productionOrderId: h.productionOrderId,
-          machineId: h.machineId,
-          shiftId: h.shiftId || "DAY",
-          achievedQty: qty,
-          targetQty: prev?.targetQty || 0,
-          recordedDate: h.productionDate ? new Date(h.productionDate) : new Date(),
-          operatorNames: Array.from(opSet),
-        });
-      }
-    }
+      let shiftGood = 0;
+      const opNames = new Set<string>();
+      const opEmpIds = new Set<bigint>();
 
-    // Match operator names to Employee table
-    const allOpNames = new Set<string>();
-    bestRecords.forEach((r) => r.operatorNames.forEach((n) => allOpNames.add(n)));
-    const employees = await prisma.employee.findMany({
-      where: {
-        OR: [
-          { fullName: { in: Array.from(allOpNames) } },
-          { empCode: { in: Array.from(allOpNames) } },
-        ],
-      },
-    });
-    const empByNameOrCode = new Map<string, typeof employees[0]>();
-    employees.forEach((e) => {
-      empByNameOrCode.set(e.empCode.toLowerCase(), e);
-      if (e.fullName) empByNameOrCode.set(e.fullName.toLowerCase(), e);
-    });
-
-    // Write into ProductShiftRecord & ProductShiftRecordOperator (1 record per product)
-    for (const best of bestRecords.values()) {
-      const matched = best.operatorNames
-        .map((n) => empByNameOrCode.get(n.toLowerCase()))
-        .filter(Boolean) as typeof employees;
-
-      const existing = await prisma.productShiftRecord.findFirst({
-        where: {
-          productId: best.productId,
-          isHighest: true,
-        },
-        orderBy: { achievedQty: "desc" },
-      });
-
-      if (!existing || Number(existing.achievedQty) < best.achievedQty) {
-        await prisma.$transaction(async (tx) => {
-          // Deactivate all previous highest records for this product across all machines
-          await tx.productShiftRecord.updateMany({
-            where: {
-              productId: best.productId,
-              isHighest: true,
-            },
-            data: { isHighest: false },
-          });
-
-          const rec = await tx.productShiftRecord.create({
-            data: {
-              productId: best.productId,
-              productionOrderId: best.productionOrderId,
-              machineId: best.machineId,
-              shiftId: best.shiftId,
-              achievedQty: best.achievedQty,
-              targetQty: best.targetQty,
-              recordedDate: best.recordedDate,
-              operatorIds: matched.map((m) => m.empCode).join(", ") || best.operatorNames.join(", "),
-              isHighest: true,
-            },
-          });
-
-          if (matched.length > 0) {
-            await (tx as any).productShiftRecordOperator.createMany({
-              data: matched.map((m) => ({
-                productShiftRecordId: rec.id,
-                employeeId: m.id,
-              })),
-              skipDuplicates: true,
-            });
+      if (Array.isArray(h.hourlyEntries) && h.hourlyEntries.length > 0) {
+        (h.hourlyEntries as any[]).forEach((e: any) => {
+          const q = Number(e.qtyProduced || 0);
+          const r = Number(e.rejectQty || 0);
+          const g = e.goodQty !== undefined && e.goodQty !== null ? Number(e.goodQty) : Math.max(0, q - r);
+          shiftGood += g;
+          if (e.operatorName && typeof e.operatorName === "string") {
+            e.operatorName.split(",").map((s: string) => s.trim()).filter(Boolean).forEach((name: string) => opNames.add(name));
+          }
+          if (e.operatorId) {
+            try {
+              opEmpIds.add(BigInt(e.operatorId));
+            } catch (_) {}
           }
         });
       } else {
-        const opCount = await (prisma as any).productShiftRecordOperator.count({
-          where: { productShiftRecordId: existing.id },
-        });
-        if (opCount === 0 && matched.length > 0) {
-          await (prisma as any).productShiftRecordOperator.createMany({
-            data: matched.map((m) => ({
-              productShiftRecordId: existing.id,
-              employeeId: m.id,
-            })),
-            skipDuplicates: true,
-          });
-        }
+        const q = Number(h.totalQtyProduced || 0);
+        const r = Number(h.totalRejectQty || 0);
+        shiftGood = Math.max(0, q - r);
       }
+
+      if (h.dailyPlan?.selectedOperatorIds) {
+        String(h.dailyPlan.selectedOperatorIds).split(",").map((s: string) => s.trim()).filter(Boolean).forEach((id: string) => {
+          try {
+            opEmpIds.add(BigInt(id));
+          } catch (_) {}
+        });
+      }
+
+      const cleanGood = Math.round(shiftGood);
+      if (cleanGood > 0) {
+        candidates.push({
+          productionOrderId: h.productionOrderId,
+          machineId: h.machineId,
+          shiftId: h.shiftId || "DAY",
+          achievedQty: cleanGood,
+          targetQty: Number(h.dailyPlan?.plannedQty || h.productionOrder?.targetQty || 0),
+          recordedDate: h.productionDate ? new Date(h.productionDate) : new Date(),
+          operatorNames: opNames,
+          operatorEmpIds: opEmpIds,
+        });
+      }
+    }
+
+    // Sort by achievedQty DESC, then latest recordedDate DESC
+    candidates.sort((a, b) => b.achievedQty - a.achievedQty || b.recordedDate.getTime() - a.recordedDate.getTime());
+    const winner = candidates.length > 0 ? candidates[0] : null;
+
+    if (winner) {
+      // Find matching employees
+      const empOrConditions: any[] = [];
+      if (winner.operatorEmpIds.size > 0) {
+        empOrConditions.push({ id: { in: Array.from(winner.operatorEmpIds) } });
+      }
+      if (winner.operatorNames.size > 0) {
+        const names = Array.from(winner.operatorNames);
+        empOrConditions.push({ fullName: { in: names } });
+        empOrConditions.push({ empCode: { in: names } });
+      }
+
+      const matchedEmployees = empOrConditions.length > 0
+        ? await db.employee.findMany({
+            where: { OR: empOrConditions },
+            select: { id: true, empCode: true, fullName: true },
+          })
+        : [];
+
+      matchedEmployees.forEach((e: any) => {
+        if (e.fullName) winner.operatorNames.add(e.fullName.trim());
+      });
+
+      const operatorNamesStr = Array.from(winner.operatorNames).join(", ");
+      const operatorCodesStr = matchedEmployees.map((e: any) => e.empCode).join(", ");
+
+      // Deactivate all previous records for this product
+      await db.productShiftRecord.updateMany({
+        where: { productId: pId, isHighest: true },
+        data: { isHighest: false },
+      });
+
+      // Find if a record already exists for this exact shift & date
+      const existingRecord = await db.productShiftRecord.findFirst({
+        where: {
+          productId: pId,
+          productionOrderId: winner.productionOrderId,
+          machineId: winner.machineId,
+          shiftId: winner.shiftId,
+          recordedDate: winner.recordedDate,
+        },
+      });
+
+      let winningRecord: any = null;
+      if (existingRecord) {
+        winningRecord = await db.productShiftRecord.update({
+          where: { id: existingRecord.id },
+          data: {
+            achievedQty: winner.achievedQty,
+            targetQty: winner.targetQty,
+            operatorIds: operatorCodesStr || operatorNamesStr || null,
+            isHighest: true,
+          },
+        });
+      } else {
+        winningRecord = await db.productShiftRecord.create({
+          data: {
+            productId: pId,
+            productionOrderId: winner.productionOrderId,
+            machineId: winner.machineId,
+            shiftId: winner.shiftId,
+            achievedQty: winner.achievedQty,
+            targetQty: winner.targetQty,
+            recordedDate: winner.recordedDate,
+            operatorIds: operatorCodesStr || operatorNamesStr || null,
+            isHighest: true,
+          },
+        });
+      }
+
+      // Sync ProductShiftRecordOperator
+      await (db as any).productShiftRecordOperator.deleteMany({
+        where: { productShiftRecordId: winningRecord.id },
+      });
+
+      if (matchedEmployees.length > 0) {
+        await (db as any).productShiftRecordOperator.createMany({
+          data: matchedEmployees.map((emp: any) => ({
+            productShiftRecordId: winningRecord.id,
+            employeeId: emp.id,
+          })),
+          skipDuplicates: true,
+        });
+      }
+
+      // Clean up stale ProductCapacityHistory > winner.achievedQty
+      await db.productCapacityHistory.deleteMany({
+        where: {
+          productId: pId,
+          newCapacity: { gt: winner.achievedQty },
+        },
+      });
+
+      // Update / create capacity history for winner
+      const existingCap = await db.productCapacityHistory.findFirst({
+        where: {
+          productId: pId,
+          machineId: winner.machineId,
+          shiftId: winner.shiftId,
+          productionOrderId: winner.productionOrderId,
+          productionDate: winner.recordedDate,
+        },
+      });
+      if (existingCap) {
+        await db.productCapacityHistory.update({
+          where: { id: existingCap.id },
+          data: {
+            actualQty: winner.achievedQty,
+            newCapacity: winner.achievedQty,
+            operators: operatorNamesStr || null,
+          },
+        });
+      } else {
+        await db.productCapacityHistory.create({
+          data: {
+            productId: pId,
+            previousCapacity: 0,
+            newCapacity: winner.achievedQty,
+            productionDate: winner.recordedDate,
+            machineId: winner.machineId,
+            shiftId: winner.shiftId,
+            productionOrderId: winner.productionOrderId,
+            targetQty: winner.targetQty,
+            actualQty: winner.achievedQty,
+            achievementPct: winner.targetQty > 0 ? (winner.achievedQty / winner.targetQty) * 100 : 100,
+            operators: operatorNamesStr || null,
+            updatedBy: "SYSTEM_OEE",
+          },
+        });
+      }
+
+      // Update Product table capacityLitres
+      await db.product.update({
+        where: { id: pId },
+        data: { capacityLitres: winner.achievedQty },
+      });
+
+      const machine = await db.machine.findUnique({ where: { machineId: winner.machineId } });
+      const shiftName = winner.shiftId === "NIGHT" ? "Night Shift" : "Day Shift";
+
+      return {
+        hasRecord: true,
+        newCapacity: winner.achievedQty,
+        record: winningRecord,
+        operators: operatorNamesStr,
+        newHighDetails: {
+          productId: Number(pId),
+          date: winner.recordedDate.toISOString().split("T")[0],
+          machineId: winner.machineId,
+          machineName: machine?.machineName || winner.machineId,
+          shiftId: winner.shiftId,
+          shiftName,
+          operators: operatorNamesStr || "N/A",
+          newCapacity: winner.achievedQty,
+        }
+      };
+    } else {
+      // No records with > 0 produced
+      await db.productShiftRecord.updateMany({
+        where: { productId: pId, isHighest: true },
+        data: { isHighest: false },
+      });
+      await db.productCapacityHistory.deleteMany({
+        where: { productId: pId },
+      });
+      await db.product.update({
+        where: { id: pId },
+        data: { capacityLitres: 0 },
+      });
+      return {
+        hasRecord: false,
+        newCapacity: 0,
+        record: null,
+        operators: null,
+        newHighDetails: null,
+      };
     }
   }
 
-  async getLeaderboard(asOfDate?: string) {
+  async syncHistoricalRecords() {
+    const products = await prisma.product.findMany({ select: { id: true } });
+    for (const prod of products) {
+      await this.recalculateProductRecord(prod.id);
+    }
+  }
+
+  async getLeaderboard(asOfDate?: string, startDate?: string, endDate?: string) {
     const totalProducts = await prisma.product.count({ where: { isActive: true } });
     const activeCount = await prisma.productShiftRecord.count({ where: { isHighest: true } });
     // Auto-sync if records are missing or if more records than products exist
@@ -318,11 +412,32 @@ class ProductShiftRecordService {
     }
 
     const whereClause: any = { isHighest: true };
-    if (asOfDate && asOfDate !== "all") {
+    if (startDate && endDate) {
+      const [sY, sM, sD] = startDate.split("-").map(Number);
+      const [eY, eM, eD] = endDate.split("-").map(Number);
+      if (sY && sM && sD && eY && eM && eD) {
+        const start = new Date(Date.UTC(sY, sM - 1, sD, 0, 0, 0, 0));
+        const end = new Date(Date.UTC(eY, eM - 1, eD, 23, 59, 59, 999));
+        whereClause.recordedDate = { gte: start, lte: end };
+      }
+    } else if (startDate) {
+      const [sY, sM, sD] = startDate.split("-").map(Number);
+      if (sY && sM && sD) {
+        const start = new Date(Date.UTC(sY, sM - 1, sD, 0, 0, 0, 0));
+        whereClause.recordedDate = { gte: start };
+      }
+    } else if (endDate) {
+      const [eY, eM, eD] = endDate.split("-").map(Number);
+      if (eY && eM && eD) {
+        const end = new Date(Date.UTC(eY, eM - 1, eD, 23, 59, 59, 999));
+        whereClause.recordedDate = { lte: end };
+      }
+    } else if (asOfDate && asOfDate !== "all") {
       const [yyyy, mm, dd] = asOfDate.split("-").map(Number);
       if (yyyy && mm && dd) {
+        const startOfDay = new Date(Date.UTC(yyyy, mm - 1, dd, 0, 0, 0, 0));
         const endOfDay = new Date(Date.UTC(yyyy, mm - 1, dd, 23, 59, 59, 999));
-        whereClause.recordedDate = { lte: endOfDay };
+        whereClause.recordedDate = { gte: startOfDay, lte: endOfDay };
       }
     }
 

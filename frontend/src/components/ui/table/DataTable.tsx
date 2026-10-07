@@ -125,7 +125,6 @@ function DataTable<T>({
   const hasPager = Boolean(
     pagination && (
       pagination.totalPages > 1 ||
-      (pagination.totalItems !== undefined && pagination.totalItems > 0) ||
       Boolean(pagination.onPageSizeChange)
     )
   );

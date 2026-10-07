@@ -84,8 +84,6 @@ export const SalesRepHandoverModal: React.FC<SalesRepHandoverModalProps> = ({
     }
   }, [show, repId, loadBalance]);
 
-  if (!show || !salesRep) return null;
-
   const inHandBalance = balanceData?.inHandBalance ?? 0;
   const isZeroBalance = inHandBalance <= 0;
 
@@ -94,7 +92,7 @@ export const SalesRepHandoverModal: React.FC<SalesRepHandoverModalProps> = ({
   const totalDeduction = numTransfer + numExpense;
   const remainingInHand = Math.max(0, inHandBalance - totalDeduction);
 
-  const handleSubmit = async (e?: React.FormEvent) => {
+  const handleSubmit = useCallback(async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!repId) return;
 
@@ -142,7 +140,7 @@ export const SalesRepHandoverModal: React.FC<SalesRepHandoverModalProps> = ({
     } finally {
       setSubmitting(false);
     }
-  };
+  }, [repId, isZeroBalance, totalDeduction, inHandBalance, numTransfer, numExpense, transferredTo, date, paymentMode, narration, onSuccess, onClose]);
 
   // Support F2 shortcut to submit Handover & Expenses
   useEffect(() => {
@@ -163,6 +161,8 @@ export const SalesRepHandoverModal: React.FC<SalesRepHandoverModalProps> = ({
       window.removeEventListener("fkey-save", handleSaveEvent);
     };
   }, [show, handleSubmit]);
+
+  if (!show || !salesRep) return null;
 
   const repName = salesRep.employee?.fullName || salesRep.repCode || "Sales Rep";
 
@@ -195,7 +195,7 @@ export const SalesRepHandoverModal: React.FC<SalesRepHandoverModalProps> = ({
           type="button"
           variant="primary"
           size="sm"
-          text={submitting ? "Processing..." : "Confirm & Save (F2)"}
+          text={submitting ? "Processing..." : "Confirm & Save"}
           onClick={() => handleSubmit()}
           disabled={submitting || loadingBalance || isZeroBalance}
         />

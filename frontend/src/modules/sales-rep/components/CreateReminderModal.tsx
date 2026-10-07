@@ -311,7 +311,7 @@ export const CreateReminderModal: React.FC<CreateReminderModalProps> = ({
           />
           <CustomButton
             type="submit"
-            text={isSubmitting ? "Creating..." : "Create Reminder (F2)"}
+            text={isSubmitting ? "Creating..." : "Create Reminder"}
             icon={FaCalendarPlus}
             disabled={isSubmitting || !selectedCustomerId || !promisedDate}
           />

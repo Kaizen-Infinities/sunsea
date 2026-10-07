@@ -1,13 +1,12 @@
 import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { toast } from "react-toastify";
-import { FaRedo } from "react-icons/fa";
+import { FaCalendarAlt, FaFilter, FaTrophy, FaLayerGroup, FaUsers, FaTimes } from "react-icons/fa";
 import { formatDate } from "../../../utils/dateUtils";
 
 import ViewButton from "../../../components/ui/viewbutton/ViewButton";
 import CommonViewModal from "../../../components/ui/CommonViewModal/CommonViewModal";
-import CommonConfirmModal from "../../../components/ui/CommonConfirmModal/CommonConfirmModal";
-import Button from "../../../components/ui/Button/Button";
 import DataTable, { type DataTableColumn } from "../../../components/ui/table/DataTable";
+import DatePickerCalendar from "../../../components/ui/DatePickerCalendar/DatePickerCalendar";
 import { productShiftRecordService } from "../../../services/productShiftRecordService";
 import { useSocketSync } from "../../../hooks/useSocketSync";
 
@@ -35,58 +34,87 @@ interface LeaderboardEntry {
   records: HeldRecord[];
 }
 
+const STORAGE_KEY = "sunsea_highest_production_date_filter";
+
 const HighestProductionLeaderboardPage: React.FC = () => {
+  // ── Load Initial Filter from LocalStorage ───────────────────────
+  const initialFilter = useMemo(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        return {
+          startDate: parsed.startDate || "",
+          endDate: parsed.endDate || "",
+        };
+      }
+    } catch (e) {
+      console.error("Failed to parse filter from localStorage:", e);
+    }
+    return {
+      startDate: "",
+      endDate: "",
+    };
+  }, []);
+
+  const [startDate, setStartDate] = useState<string>(initialFilter.startDate);
+  const [endDate, setEndDate] = useState<string>(initialFilter.endDate);
+
   const [loading, setLoading] = useState<boolean>(false);
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [totalProductCount, setTotalProductCount] = useState<number>(0);
   const [totalRecords, setTotalRecords] = useState<number>(0);
-  const [lastResetAt, setLastResetAt] = useState<string | null>(null);
 
   // View modal state
   const [selectedItem, setSelectedItem] = useState<LeaderboardEntry | null>(null);
   const [showViewModal, setShowViewModal] = useState<boolean>(false);
 
-  // Reset confirm modal state
-  const [showResetModal, setShowResetModal] = useState<boolean>(false);
-  const [isResetting, setIsResetting] = useState<boolean>(false);
+  // ── Save to LocalStorage whenever Start Date or End Date changes ─
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({
+          startDate,
+          endDate,
+        })
+      );
+    } catch (e) {
+      console.error("Failed to persist filter to localStorage:", e);
+    }
+  }, [startDate, endDate]);
 
+  const handleClearFilter = () => {
+    setStartDate("");
+    setEndDate("");
+  };
+
+  // ── Fetch Leaderboard Data ──────────────────────────────────────
   const fetchLeaderboard = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await productShiftRecordService.fetchLeaderboard();
+      const queryParams: { startDate?: string; endDate?: string } = {};
+      if (startDate) queryParams.startDate = startDate;
+      if (endDate) queryParams.endDate = endDate;
+
+      const res = await productShiftRecordService.fetchLeaderboard(queryParams);
       const data = res?.leaderboard || [];
       setLeaderboard(data);
       setTotalProductCount(res?.totalProductCount ?? res?.totalProducts ?? 0);
       setTotalRecords(res?.totalActiveRecords || 0);
-      setLastResetAt(res?.lastResetAt || null);
     } catch (err) {
       console.error("Failed to load highest production records:", err);
       toast.error("Failed to load highest production records");
     } finally {
       setLoading(false);
     }
-  }, []);
-
-  const handleConfirmReset = async () => {
-    setIsResetting(true);
-    try {
-      await productShiftRecordService.resetLeaderboardCounts();
-      toast.success("Leaderboard count has been reset to 0. Highest records preserved.");
-      setShowResetModal(false);
-      fetchLeaderboard();
-    } catch (err: any) {
-      console.error("Failed to reset leaderboard counts:", err);
-      toast.error(err?.response?.data?.message || "Failed to reset leaderboard count");
-    } finally {
-      setIsResetting(false);
-    }
-  };
+  }, [startDate, endDate]);
 
   useEffect(() => {
     fetchLeaderboard();
   }, [fetchLeaderboard]);
 
-  // Real-time socket sync when shifts submit new records
+  // Real-time socket sync
   useSocketSync("productShiftRecord", undefined, () => {
     fetchLeaderboard();
   });
@@ -97,7 +125,7 @@ const HighestProductionLeaderboardPage: React.FC = () => {
     setShowViewModal(true);
   };
 
-  // Table Columns
+  // ── Table Columns ──────────────────────────────────────────────
   const columns = useMemo<DataTableColumn<LeaderboardEntry>[]>(() => [
     {
       header: "#",
@@ -130,11 +158,11 @@ const HighestProductionLeaderboardPage: React.FC = () => {
     },
     {
       header: "TOTAL RECORDS",
-      width: "150px",
+      width: "160px",
       align: "center",
       render: (row) => (
-        <span className="font-mono font-bold text-ink text-xs sm:text-sm">
-          {row.total}
+        <span className="font-mono font-extrabold text-amber-500 dark:text-amber-400 text-xs sm:text-sm bg-amber-500/10 border border-amber-500/20 px-2.5 py-0.5 rounded-full inline-block">
+          {row.total} {row.total === 1 ? "Record" : "Records"}
         </span>
       ),
     },
@@ -167,7 +195,7 @@ const HighestProductionLeaderboardPage: React.FC = () => {
       ]
     : [];
 
-  // Modal Custom Content: Clean, professional table of held records (matching ProductionOrderList)
+  // Modal Custom Content: Table of held records
   const modalCustomContent = selectedItem ? (
     <div className="mt-2">
       <div className="text-xs font-bold text-ink uppercase tracking-wider mb-2.5">
@@ -190,7 +218,7 @@ const HighestProductionLeaderboardPage: React.FC = () => {
               <tr key={rec.productShiftRecordId || idx} className="hover:bg-card-2/50 transition-colors">
                 <td className="p-3 text-ink-subtle">{idx + 1}</td>
                 <td className="p-3 font-semibold text-ink">{rec.productName}</td>
-                <td className="p-3 text-right font-bold text-ink font-mono">
+                <td className="p-3 text-right font-bold text-emerald-600 dark:text-emerald-400 font-mono">
                   {Number(rec.achievedQty).toLocaleString()} PCS
                 </td>
                 <td className="p-3 text-ink">
@@ -209,50 +237,109 @@ const HighestProductionLeaderboardPage: React.FC = () => {
   return (
     <div className="w-full flex-1 flex flex-col min-h-0 p-4 sm:p-5">
       <div className="w-full flex-1 flex flex-col bg-card rounded-2xl shadow-sm border border-line overflow-hidden min-h-[calc(100vh-140px)]">
-        {/* Page Header */}
-        <div className="shrink-0 flex items-center justify-between px-5 py-3 border-b border-line">
-          <div>
-            <h2 className="text-base font-bold text-ink">Highest Production List</h2>
-          </div>
-          <div>
-            <Button
-              text="Reset Count"
-              icon={FaRedo}
-              variant="danger"
-              size="sm"
-              onClick={() => setShowResetModal(true)}
-            />
-          </div>
-        </div>
-
-        {/* Sub-header Stats Bar */}
-        <div className="px-5 py-2.5 bg-card-2 border-b border-line flex items-center justify-between text-xs text-ink-muted flex-wrap gap-2">
-          <div className="flex items-center gap-5 flex-wrap">
-            <span>
-              Total Product Count: <strong className="font-bold text-ink">{totalProductCount}</strong>
-            </span>
-            <span>
-              Total Products Tracked: <strong className="font-bold text-ink">{totalRecords}</strong>
-            </span>
-            <span>
-              Active Record Holders: <strong className="font-bold text-ink">{leaderboard.length}</strong>
-            </span>
-          </div>
-          {lastResetAt && (
-            <div className="text-ink-subtle">
-              Count Reset On: <strong className="text-ink font-semibold">{formatDate(lastResetAt)}</strong>
+        
+        {/* ── Page Header + Start Date & End Date Filters ────────── */}
+        <div className="shrink-0 flex flex-col sm:flex-row sm:items-center justify-between gap-4 px-5 py-3.5 border-b border-line">
+          <div className="flex items-center gap-2.5">
+            <div className="p-2 rounded-xl bg-primary/10 text-primary border border-primary/20">
+              <FaTrophy size={16} />
             </div>
-          )}
+            <div>
+              <h2 className="text-base font-bold text-ink m-0">Highest Production List</h2>
+              <p className="text-[11px] text-ink-subtle m-0">Operator shift achievement records and leaderboards</p>
+            </div>
+          </div>
+
+          {/* Start Date & End Date Pickers */}
+          <div className="flex items-center gap-3 flex-wrap">
+            {/* Start Date Picker */}
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs font-bold text-ink-subtle uppercase">Start Date:</span>
+              <div className="w-40">
+                <DatePickerCalendar
+                  name="startDate"
+                  value={startDate}
+                  placeholder="Select start date"
+                  onChange={(e) => setStartDate(e.target.value)}
+                />
+              </div>
+            </div>
+
+            {/* End Date Picker */}
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs font-bold text-ink-subtle uppercase">End Date:</span>
+              <div className="w-40">
+                <DatePickerCalendar
+                  name="endDate"
+                  value={endDate}
+                  placeholder="Select end date"
+                  onChange={(e) => setEndDate(e.target.value)}
+                />
+              </div>
+            </div>
+
+            {/* Clear button if active filter */}
+            {(startDate || endDate) && (
+              <button
+                type="button"
+                onClick={handleClearFilter}
+                title="Clear date filter (show all records)"
+                className="flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-ink-subtle hover:text-rose-500 hover:bg-rose-500/10 rounded-xl border border-line-soft transition-colors cursor-pointer"
+              >
+                <FaTimes size={11} />
+                <span>Clear</span>
+              </button>
+            )}
+          </div>
         </div>
 
-        {/* DataTable */}
+        {/* ── Stats Summary Bar ─────────────────────────────────── */}
+        <div className="px-5 py-2.5 bg-card-2 border-b border-line flex items-center justify-between text-xs text-ink-muted flex-wrap gap-3">
+          <div className="flex items-center gap-6 flex-wrap">
+            <span className="flex items-center gap-1.5">
+              <FaLayerGroup className="text-ink-subtle" size={12} />
+              <span>Total Product Count:</span>
+              <strong className="font-bold text-ink">{totalProductCount}</strong>
+            </span>
+            <span className="flex items-center gap-1.5">
+              <FaTrophy className="text-amber-500" size={12} />
+              <span>Total Products Tracked:</span>
+              <strong className="font-bold text-ink">{totalRecords}</strong>
+            </span>
+            <span className="flex items-center gap-1.5">
+              <FaUsers className="text-primary" size={12} />
+              <span>Active Record Holders:</span>
+              <strong className="font-bold text-ink">{leaderboard.length}</strong>
+            </span>
+          </div>
+
+          <div className="text-[11px] text-ink-subtle flex items-center gap-1.5">
+            <FaFilter size={10} className="text-primary" />
+            <span>
+              Active Filter:{" "}
+              <strong className="text-ink font-semibold">
+                {!startDate && !endDate
+                  ? "All Records (No Date Filter)"
+                  : startDate && endDate && startDate === endDate
+                  ? `Single Day (${formatDate(startDate)})`
+                  : startDate && endDate
+                  ? `${formatDate(startDate)} – ${formatDate(endDate)}`
+                  : startDate
+                  ? `From ${formatDate(startDate)}`
+                  : `Until ${formatDate(endDate)}`}
+              </strong>
+            </span>
+          </div>
+        </div>
+
+        {/* ── DataTable ─────────────────────────────────────────── */}
         <div className="flex-1 min-h-0 flex flex-col outline-none">
           <DataTable
             columns={columns}
             data={leaderboard}
             rowKey={(item) => item.employeeId}
             loading={loading}
-            emptyMessage="No highest production records found."
+            emptyMessage="No highest production records found for the selected date range."
             className="border-0 rounded-none shadow-none flex-1 flex flex-col min-h-0"
             minHeightClassName="min-h-0 flex-1"
             onRowClick={(item) => handleOpenViewItem(item)}
@@ -260,7 +347,7 @@ const HighestProductionLeaderboardPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Operator Record Details Modal (CommonViewModal) */}
+      {/* ── Operator Record Details Modal (CommonViewModal) ─────── */}
       <CommonViewModal
         show={showViewModal}
         onHide={() => {
@@ -273,20 +360,6 @@ const HighestProductionLeaderboardPage: React.FC = () => {
         sections={modalSections}
         customContent={modalCustomContent}
         size="xl"
-      />
-
-      {/* Reset Confirmation Modal */}
-      <CommonConfirmModal
-        show={showResetModal}
-        onHide={() => setShowResetModal(false)}
-        onConfirm={handleConfirmReset}
-        title="Reset Leaderboard Counts"
-        message="Are you sure you want to reset all operator record counts to 0? The counts will start fresh from 0 for any new records."
-        warningText="All-time highest production records will NOT be deleted or reset; only the leaderboard count resets to 0."
-        confirmText="Reset Count"
-        confirmVariant="danger"
-        isDangerous={true}
-        isLoading={isResetting}
       />
     </div>
   );
