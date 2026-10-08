@@ -175,13 +175,13 @@ const SalesInvoiceList: React.FC = () => {
     usePageShortcuts({
         onRefresh: () => refresh(),
         onSort: () => toggleSortOrder(),
-        onDelete: () => {
-            const item = data?.[focusedIndex];
-            if (item && canDelete) {
-                setItemToDelete(item.id);
-                setShowDeleteModal(true);
-            }
-        },
+        // onDelete: () => {
+        //     const item = data?.[focusedIndex];
+        //     if (item && canDelete) {
+        //         setItemToDelete(item.id);
+        //         setShowDeleteModal(true);
+        //     }
+        // },
         onNew: () => canCreate && navigate("/sales-invoices/create"),
         onExport: () => {
             const exportBtn = document.querySelector<HTMLButtonElement>("[data-export-btn], button:has(svg):has(span)");
@@ -420,12 +420,12 @@ const SalesInvoiceList: React.FC = () => {
                     {item.status !== "PAID" && canEdit && (
                         <EditButton onClick={() => handleEdit(item)} />
                     )}
-                    {canDelete && (
+                    {/* {canDelete && (
                         <DeleteButton onClick={() => {
                             setItemToDelete(item.id);
                             setShowDeleteModal(true);
                         }} />
-                    )}
+                    )} */}
                 </div>
             ),
             align: "center",

@@ -81,6 +81,11 @@ const AutocompleteInput: React.FC<AutocompleteInputProps> = ({
   // When not focused, show selected text; when focused, show search
   const [isFocused, setIsFocused] = useState(false);
 
+  // Sync search with displayText when value or options change
+  useEffect(() => {
+    setSearch(displayText);
+  }, [value, displayText]);
+
   const filtered = useMemo(() => {
     if ((showOnlyOnSearch || minSearchLength !== undefined) && !search.trim()) {
       return [];
@@ -88,7 +93,7 @@ const AutocompleteInput: React.FC<AutocompleteInputProps> = ({
     if (minSearchLength !== undefined && search.trim().length < minSearchLength) {
       return [];
     }
-    if (!search) return options;
+    if (!search || (displayText && search.toLowerCase() === displayText.toLowerCase())) return options;
     const term = search.toLowerCase();
     return options.filter((o) => {
       const labelStr = typeof o.label === "string" ? o.label.toLowerCase() : "";
@@ -96,13 +101,13 @@ const AutocompleteInput: React.FC<AutocompleteInputProps> = ({
       const valStr = (o.value || "").toLowerCase();
       return labelStr.includes(term) || selectedStr.includes(term) || valStr.includes(term);
     });
-  }, [options, search, showOnlyOnSearch, minSearchLength]);
+  }, [options, search, displayText, showOnlyOnSearch, minSearchLength]);
 
   useEffect(() => {
     if (open) {
       isKeyboardNavRef.current = false;
-      if (!search && value) {
-        const idx = filtered.findIndex((o) => o.value === value);
+      if (value) {
+        const idx = filtered.findIndex((o) => String(o.value) === String(value));
         if (idx >= 0 && !filtered[idx]?.disabled) {
           setHighlightIdx(idx);
           return;
@@ -111,7 +116,7 @@ const AutocompleteInput: React.FC<AutocompleteInputProps> = ({
       const firstEnabled = filtered.findIndex((o) => !o.disabled);
       setHighlightIdx(firstEnabled >= 0 ? firstEnabled : 0);
     }
-  }, [open]);
+  }, [open, value, filtered]);
 
   useEffect(() => {
     const firstEnabled = filtered.findIndex((o) => !o.disabled);
@@ -174,7 +179,7 @@ const AutocompleteInput: React.FC<AutocompleteInputProps> = ({
       ) {
         setOpen(false);
         setIsFocused(false);
-        setSearch("");
+        setSearch(displayText);
       }
     };
 
@@ -188,7 +193,7 @@ const AutocompleteInput: React.FC<AutocompleteInputProps> = ({
       ) {
         setOpen(false);
         setIsFocused(false);
-        setSearch("");
+        setSearch(displayText);
       }
     };
 
@@ -196,7 +201,7 @@ const AutocompleteInput: React.FC<AutocompleteInputProps> = ({
       if (e.detail?.source !== inputRef.current) {
         setOpen(false);
         setIsFocused(false);
-        setSearch("");
+        setSearch(displayText);
       }
     };
 
@@ -209,7 +214,7 @@ const AutocompleteInput: React.FC<AutocompleteInputProps> = ({
       document.removeEventListener("focusin", handleFocusOutside);
       window.removeEventListener("sunsea:close-autocompletes" as any, handleGlobalClose);
     };
-  }, [open]);
+  }, [open, displayText]);
 
   // Reposition on scroll/resize
   useEffect(() => {
@@ -227,7 +232,11 @@ const AutocompleteInput: React.FC<AutocompleteInputProps> = ({
     onChange(val);
     setOpen(false);
     setIsFocused(false);
-    setSearch("");
+    const matched = options.find((o) => String(o.value) === String(val));
+    const label = matched
+      ? matched.selectedLabel || (typeof matched.label === "string" ? matched.label : "") || ""
+      : "";
+    setSearch(label);
     if (inline) {
       moveToNextCell();
     }
@@ -282,7 +291,26 @@ const AutocompleteInput: React.FC<AutocompleteInputProps> = ({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
+    // If Backspace or Delete is pressed when a value is currently selected, clear it immediately
+    if (e.key === "Backspace" || e.key === "Delete") {
+      if (value) {
+        e.preventDefault();
+        e.stopPropagation();
+        onChange("");
+        setSearch("");
+        if (!showOnlyOnSearch && minSearchLength === undefined) {
+          updatePosition();
+          setOpen(true);
+        } else {
+          setOpen(false);
+        }
+        return;
+      }
+    }
+
+    // Dropdown is closed
     if (!open) {
+
       if (inline) {
         if (e.key === "Enter") {
           e.preventDefault();
@@ -312,7 +340,6 @@ const AutocompleteInput: React.FC<AutocompleteInputProps> = ({
           e.preventDefault();
           e.stopPropagation();
           setIsFocused(true);
-          setSearch("");
           openDropdown();
           return;
         }
@@ -397,13 +424,15 @@ const AutocompleteInput: React.FC<AutocompleteInputProps> = ({
       }
       setHighlightIdx(last >= 0 ? last : 0);
     } else if (e.key === "Enter" || e.key === "Tab") {
-      e.preventDefault();
-      e.stopPropagation();
-      if (filtered[highlightIdx] && !filtered[highlightIdx].disabled) {
+      if (filtered.length > 0 && filtered[highlightIdx] && !filtered[highlightIdx].disabled) {
+        e.preventDefault();
+        e.stopPropagation();
         select(filtered[highlightIdx].value);
       } else {
         setOpen(false);
-        if (inline) {
+        if (inline && e.key === "Enter") {
+          e.preventDefault();
+          e.stopPropagation();
           moveToNextCell();
         }
       }
@@ -411,7 +440,7 @@ const AutocompleteInput: React.FC<AutocompleteInputProps> = ({
       e.preventDefault();
       e.stopPropagation();
       setOpen(false);
-      setSearch("");
+      setSearch(displayText);
     }
   };
 
@@ -455,43 +484,49 @@ const AutocompleteInput: React.FC<AutocompleteInputProps> = ({
               onClick={() => {
                 if (disabled) return;
                 setIsFocused(true);
-                setSearch("");
+                setSearch(displayText);
                 openDropdown();
-                setTimeout(() => inputRef.current?.focus(), 0);
+                setTimeout(() => {
+                  inputRef.current?.focus();
+                  inputRef.current?.select();
+                }, 0);
               }}
               onFocus={() => {
                 if (disabled) return;
-                // Focus container
               }}
               onKeyDown={(e) => {
                 if (disabled) return;
+                if (e.key === "Backspace" || e.key === "Delete") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onChange("");
+                  setSearch("");
+                  setIsFocused(true);
+                  openDropdown();
+                  setTimeout(() => {
+                    inputRef.current?.focus();
+                  }, 0);
+                  return;
+                }
                 if (e.key === "Enter" || e.key === " " || e.key === "ArrowDown" || e.key === "F2" || (e.altKey && e.key === "ArrowDown")) {
                   e.preventDefault();
                   e.stopPropagation();
                   setIsFocused(true);
-                  setSearch("");
+                  setSearch(displayText);
                   openDropdown();
-                  setTimeout(() => inputRef.current?.focus(), 0);
+                  setTimeout(() => {
+                    inputRef.current?.focus();
+                    inputRef.current?.select();
+                  }, 0);
                 }
               }}
             >
               <span className="truncate">{typeof selectedOption.label === "string" ? selectedOption.label : selectedOption.selectedLabel}</span>
-              <div className="shrink-0 flex items-center gap-1">
-                {selectedOption.info}
-                {canClear && !disabled && (
-                  <span
-                    role="button"
-                    title="Clear selection"
-                    className="text-ink-subtle/70 hover:text-rose-400 p-0.5 rounded transition-colors text-xs font-bold leading-none cursor-pointer"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onChange("");
-                    }}
-                  >
-                    ✕
-                  </span>
-                )}
-              </div>
+              {selectedOption.info && (
+                <div className="shrink-0 flex items-center gap-1">
+                  {selectedOption.info}
+                </div>
+              )}
             </div>
           ) : (
           <input
@@ -505,13 +540,15 @@ const AutocompleteInput: React.FC<AutocompleteInputProps> = ({
             data-autocomplete
             autoComplete="off"
             disabled={disabled}
-            value={isFocused ? search : displayText}
-            placeholder={isFocused ? (displayText || placeholder) : placeholder}
+            value={search}
+            placeholder={placeholder}
             onFocus={() => {
               if (disabled) return;
               setIsFocused(true);
-              setSearch("");
-              if ((!inline || openOnFocus) && !preventOpenOnFocus && !showOnlyOnSearch && minSearchLength === undefined) {
+              setTimeout(() => {
+                try { inputRef.current?.select(); } catch {}
+              }, 0);
+              if (openOnFocus && !preventOpenOnFocus && !showOnlyOnSearch && minSearchLength === undefined) {
                 updatePosition();
                 setOpen(true);
               }
@@ -526,12 +563,12 @@ const AutocompleteInput: React.FC<AutocompleteInputProps> = ({
               }
               setOpen(false);
               setIsFocused(false);
-              setSearch("");
+              setSearch(displayText);
             }}
             onClick={() => {
               if (disabled) return;
               setIsFocused(true);
-              if (!preventOpenOnFocus && (!inline || openOnFocus) && !showOnlyOnSearch && minSearchLength === undefined) {
+              if (!preventOpenOnFocus && !showOnlyOnSearch && minSearchLength === undefined) {
                 updatePosition();
                 setOpen(true);
               }
@@ -540,6 +577,16 @@ const AutocompleteInput: React.FC<AutocompleteInputProps> = ({
               if (disabled) return;
               const val = e.target.value;
               setSearch(val);
+              if (val === "") {
+                onChange("");
+                if (showOnlyOnSearch || minSearchLength !== undefined) {
+                  setOpen(false);
+                } else {
+                  updatePosition();
+                  setOpen(true);
+                }
+                return;
+              }
               const minLen = minSearchLength ?? (showOnlyOnSearch ? 1 : 0);
               if (val.trim().length >= minLen) {
                 updatePosition();

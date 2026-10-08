@@ -756,18 +756,7 @@ const SalesOrderForm: React.FC = () => {
         }));
     }, [employees, selectedRoleId, selectedSourceEmployeeId]);
 
-    // Auto-detect & sync role from selected employee if role is not manually picked
-    useEffect(() => {
-        if (selectedSourceEmployeeId && employees.length > 0) {
-            const emp = employees.find(e => String(e.id) === String(selectedSourceEmployeeId));
-            if (emp) {
-                const empRoleId = getEmployeeRoleId(emp);
-                if (empRoleId && !selectedRoleId) {
-                    setSelectedRoleId(empRoleId);
-                }
-            }
-        }
-    }, [selectedSourceEmployeeId, employees, selectedRoleId]);
+
 
     // ─── Watched fields ──────────────────────────────────────────────
     const selectedCustomerId = watch("customerId");
@@ -1318,7 +1307,7 @@ const SalesOrderForm: React.FC = () => {
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-1">
                         <div className="sm:col-span-2">
                             <Controller name="customerId" control={control} render={({ field }) => (
-                                <AutocompleteInput horizontal label="Customer" name={field.name} value={field.value} options={customerAutocompleteOptions} required onChange={(val) => field.onChange({ target: { name: field.name, value: val } })} placeholder="Type to search customer..." disabled={isEditMode} dataNavDefault={!isEditMode} error={errors.customerId?.message} />
+                                <AutocompleteInput horizontal label="Customer" name={field.name} value={field.value} options={customerAutocompleteOptions} required allowClear onChange={(val) => field.onChange({ target: { name: field.name, value: val } })} placeholder="Type to search customer..." disabled={isEditMode} dataNavDefault={!isEditMode} error={errors.customerId?.message} />
                             )} />
                         </div>
 
@@ -1330,13 +1319,13 @@ const SalesOrderForm: React.FC = () => {
 
                         <div>
                             <Controller name="mobile" control={control} render={({ field }) => (
-                                <AutocompleteInput horizontal label="Mobile" name={field.name} value={field.value ?? ""} options={mobileOptions.map(o => ({ value: o.value, label: o.selectedLabel || o.label }))} onChange={(val) => field.onChange({ target: { name: field.name, value: val } })} placeholder={mobileOptions.length > 0 ? "Select Mobile" : "No mobile numbers"} disabled={!selectedCustomerId} />
+                                <AutocompleteInput horizontal label="Mobile" name={field.name} value={field.value ?? ""} options={mobileOptions.map(o => ({ value: o.value, label: o.selectedLabel || o.label }))} allowClear onChange={(val) => field.onChange({ target: { name: field.name, value: val } })} placeholder={mobileOptions.length > 0 ? "Select Mobile" : "No mobile numbers"} disabled={!selectedCustomerId} />
                             )} />
                         </div>
 
                         <div>
                             <Controller name="orderSource" control={control} render={({ field }) => (
-                                <AutocompleteInput horizontal label="Order Source" name={field.name} value={field.value ?? ""} options={ORDER_SOURCE_OPTIONS} required onChange={(val) => field.onChange({ target: { name: field.name, value: val } })} placeholder="Type to search..." error={errors.orderSource?.message} />
+                                <AutocompleteInput horizontal label="Order Source" name={field.name} value={field.value ?? ""} options={ORDER_SOURCE_OPTIONS} required allowClear onChange={(val) => field.onChange({ target: { name: field.name, value: val } })} placeholder="Type to search..." error={errors.orderSource?.message} />
                             )} />
                         </div>
 
@@ -1350,6 +1339,7 @@ const SalesOrderForm: React.FC = () => {
                                         name="employeeRoleFilter"
                                         value={selectedRoleId}
                                         options={roleOptions}
+                                        allowClear
                                         onChange={(val) => {
                                             setSelectedRoleId(val);
                                             if (val && selectedSourceEmployeeId) {
@@ -1372,8 +1362,9 @@ const SalesOrderForm: React.FC = () => {
                                             value={field.value ?? ""}
                                             options={employeeOptions}
                                             required
+                                            allowClear
                                             onChange={(val) => {
-                                                field.onChange({ target: { name: field.name, value: val } });
+                                                field.onChange({ target: { name: field.name, value: val || null } });
                                                 if (val) {
                                                     const emp = employees.find(e => String(e.id) === String(val));
                                                     if (emp) {
