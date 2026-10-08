@@ -45,6 +45,7 @@ export interface BusyItemsTableProps<T = any> {
   className?: string;
   onAdd?: () => void;
   onRemove?: (index: number) => void;
+  isRowEmpty?: (row: T, index: number) => boolean;
   isRowDeletable?: (row: T, index: number) => boolean;
   rowDeleteDisabledMessage?: string | ((row: T, index: number) => string);
   renderExpandedRow?: (row: T, index: number) => React.ReactNode;
@@ -151,7 +152,7 @@ function isInputAtRightBoundary(input: HTMLInputElement): boolean {
 function BusyItemsTable<T extends Record<string, any>>({
   columns, rows, onChange, emptyRow, visibleRows = 10, maxRows, rowHeight, showTotals, billSundry,
   editable = true, className = "", onAdd, onRemove,
-  isRowDeletable, rowDeleteDisabledMessage,
+  isRowEmpty, isRowDeletable, rowDeleteDisabledMessage,
   renderExpandedRow, expandedIndex, onExpandToggle, expandable = false, canExpand,
   getFieldBeforeTable: propGetFieldBefore, getFieldAfterTable: propGetFieldAfter,
   onNavigateRight: propOnNavigateRight, onNavigateLeft: propOnNavigateLeft,
@@ -662,7 +663,7 @@ function BusyItemsTable<T extends Record<string, any>>({
                   {/* Delete */}
                   {editable && (
                     <div style={{ ...cellStyle, justifyContent: "center", borderRight: "none" }}>
-                      {real && (
+                      {real && (!isRowEmpty || !isRowEmpty(row, i)) && (
                         <DeleteButton
                           onClick={() => doRemove(i)}
                           disabled={isRowDeletable ? !isRowDeletable(row, i) : Boolean((row as any)?.isLocked)}

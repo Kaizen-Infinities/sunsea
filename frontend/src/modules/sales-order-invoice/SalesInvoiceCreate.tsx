@@ -78,7 +78,7 @@ const emptyLine = (): InvoiceLineItem => ({
   id: crypto.randomUUID(),
   itemId: "",
   itemName: "",
-  qty: 1,
+  qty: 0,
   rate: 0,
   weight: 0,
   discountAmount: 0,
@@ -930,8 +930,14 @@ const SalesInvoiceForm: React.FC = () => {
           updated.discountAmount = disc;
           updated.amount = qty * rate;
           // Recalculate weight proportionally when qty changes
-          if (field === "qty" && line.weight > 0) {
-            const weightPerUnit = line.weight / oldQty;
+          if (field === "qty") {
+            let weightPerUnit = 0;
+            if (line.weight > 0 && oldQty > 0) {
+              weightPerUnit = line.weight / oldQty;
+            } else if (updated.itemId) {
+              const sp = salesProducts.find((s: any) => String(s.id) === updated.itemId);
+              weightPerUnit = sp ? computeSalesProductWeightPerUnit(sp) : 0;
+            }
             updated.weight = weightPerUnit * qty;
           }
         } else if (field === "amount") {
@@ -1591,7 +1597,7 @@ const SalesInvoiceForm: React.FC = () => {
                   if (l.id !== row.id) return l;
                   const rate = sp ? computeSalesProductUnitPrice(sp) : 0;
                   const weightPerUnit = sp ? computeSalesProductWeightPerUnit(sp) : 0;
-                  const qty = l.qty || 1;
+                  const qty = l.qty || 0;
                   const amount = qty * rate;
                   return {
                     ...l,
@@ -1626,59 +1632,67 @@ const SalesInvoiceForm: React.FC = () => {
       header: "Qty",
       width: "80px",
       align: "center" as const,
-      render: (row: InvoiceLineItem) => (
-        <div className="flex items-center justify-center w-full h-full relative">
-          <input
-            type="text"
-            inputMode="numeric"
-            value={row.qty === 0 && !row.itemId ? "" : row.qty}
-            disabled={isLocked}
-            onChange={(e) => {
-              const val = e.target.value.replace(/[^0-9]/g, "");
-              updateLine(row.id, "qty", val === "" ? 0 : Number(val));
-            }}
-            className="w-full bg-transparent text-[13px] text-ink text-center outline-none border-none p-0 h-full"
-            placeholder="0"
-          />
-
-        </div>
-      ),
+      render: (row: InvoiceLineItem) => {
+        if (!row.itemId) return null;
+        return (
+          <div className="flex items-center justify-center w-full h-full relative">
+            <input
+              type="text"
+              inputMode="numeric"
+              value={row.qty === 0 ? "" : row.qty}
+              disabled={isLocked}
+              onChange={(e) => {
+                const val = e.target.value.replace(/[^0-9]/g, "");
+                updateLine(row.id, "qty", val === "" ? 0 : Number(val));
+              }}
+              className="w-full bg-transparent text-[13px] text-ink text-center outline-none border-none p-0 h-full"
+              placeholder="0"
+            />
+          </div>
+        );
+      },
     },
     {
       key: "rate",
       header: "Unit Price",
       width: "100px",
       align: "right" as const,
-      render: (row: InvoiceLineItem) => (
-        <DecimalCell
-          value={row.rate}
-          disabled={isLocked}
-          showEmpty={!row.itemId}
-          onChange={(n) => updateLine(row.id, "rate", n)}
-          className="w-full bg-transparent text-[13px] text-ink text-right outline-none border-none p-0 h-full"
-          placeholder="0.00"
-        />
-      ),
+      render: (row: InvoiceLineItem) => {
+        if (!row.itemId) return null;
+        return (
+          <DecimalCell
+            value={row.rate}
+            disabled={isLocked}
+            showEmpty={!row.itemId}
+            onChange={(n) => updateLine(row.id, "rate", n)}
+            className="w-full bg-transparent text-[13px] text-ink text-right outline-none border-none p-0 h-full"
+            placeholder="0.00"
+          />
+        );
+      },
     },
     {
       key: "weight",
       header: "Weight (kg)",
       width: "90px",
       align: "center" as const,
-      render: (row: InvoiceLineItem) => (
-        <input
-          type="text"
-          inputMode="decimal"
-          value={row.weight === 0 && !row.itemId ? "" : row.weight}
-          disabled={isLocked}
-          onChange={(e) => {
-            const val = e.target.value.replace(/[^0-9.]/g, "");
-            updateLine(row.id, "weight", val === "" ? 0 : Number(val));
-          }}
-          className="w-full bg-transparent text-[13px] text-ink text-center outline-none border-none p-0 h-full"
-          placeholder="0"
-        />
-      ),
+      render: (row: InvoiceLineItem) => {
+        if (!row.itemId) return null;
+        return (
+          <input
+            type="text"
+            inputMode="decimal"
+            value={row.weight === 0 && !row.itemId ? "" : row.weight}
+            disabled={isLocked}
+            onChange={(e) => {
+              const val = e.target.value.replace(/[^0-9.]/g, "");
+              updateLine(row.id, "weight", val === "" ? 0 : Number(val));
+            }}
+            className="w-full bg-transparent text-[13px] text-ink text-center outline-none border-none p-0 h-full"
+            placeholder="0"
+          />
+        );
+      },
     },
     {
       key: "total",
@@ -1687,7 +1701,7 @@ const SalesInvoiceForm: React.FC = () => {
       align: "right" as const,
       editable: true,
       render: (row: InvoiceLineItem) => {
-        if (!row.itemId) return <span className="text-[13px] text-ink-subtle">—</span>;
+        if (!row.itemId) return null;
         return (
           <DecimalCell
             value={row.amount}
@@ -2195,7 +2209,15 @@ const SalesInvoiceForm: React.FC = () => {
 
   if (loading) return <CommonLoader text="Loading Invoice Form..." fullScreen={false} />;
 
-  const isStockNotEnough = lines.some((l) => l.itemId && l.qty > (stockMap.get(l.itemId) || 0));
+  const isStockNotEnough = lines.some((l) => {
+    if (!l.itemId || l.qty <= 0) return false;
+    const sp = salesProducts.find((s: any) => String(s.id) === l.itemId);
+    let available = stockMap.get(l.itemId) || 0;
+    if (sp) {
+      available = computeSalesProductLiveStock(sp, stockMap);
+    }
+    return l.qty > available;
+  });
 
   return (
     <div className="w-full">
@@ -2395,6 +2417,7 @@ const SalesInvoiceForm: React.FC = () => {
                     emptyRow={emptyLine()}
                     onAdd={() => setLines((prev) => [...prev, emptyLine()])}
                     onRemove={(i) => setLines((prev) => prev.length > 1 ? prev.filter((_, j) => j !== i) : prev)}
+                    isRowEmpty={(row) => !row.itemId}
                     isRowDeletable={(_row, index) => lines.length > 1}
                     editable={!isLocked}
                     expandable={true}
