@@ -176,6 +176,16 @@ const SelectInput: React.FC<SelectInputProps> = ({
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (!isOpen) {
+      if (e.key === "Backspace" || e.key === "Delete") {
+        if (value) {
+          e.preventDefault();
+          const syntheticEvent = {
+            target: { name, value: "" },
+          } as React.ChangeEvent<HTMLSelectElement>;
+          onChange(syntheticEvent);
+          return;
+        }
+      }
       if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === " ") {
         e.preventDefault();
         updateDropdownPosition();
