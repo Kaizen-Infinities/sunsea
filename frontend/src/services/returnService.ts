@@ -21,6 +21,12 @@ export interface SalesReturn {
   returnDate: string;
   customerId: string;
   salesInvoiceId?: string | null;
+  orgInvNo?: string | null;
+  orgInvDate?: string | null;
+  grRrNo?: string | null;
+  transport?: string | null;
+  vehicleNo?: string | null;
+  billSundry?: { id: string; type: string; rate: string; amount: string }[] | null;
   reason?: string | null;
   subTotal?: number;
   taxAmount?: number;
@@ -42,6 +48,13 @@ export interface SalesReturn {
 export interface CreateSalesReturnDto {
   customerId: string;
   salesInvoiceId?: string;
+  returnDate?: string;
+  orgInvNo?: string;
+  orgInvDate?: string;
+  grRrNo?: string;
+  transport?: string;
+  vehicleNo?: string;
+  billSundry?: { id: string; type: string; rate: string; amount: string }[];
   reason?: string;
   narration?: string;
   companyId: string;
@@ -132,6 +145,14 @@ export const returnService = {
   updateSalesReturn: async (id: string, data: CreateSalesReturnDto): Promise<SalesReturn> => {
     const response = await apiClient.put(`/returns/sales/${id}`, data);
     return response.data?.data;
+  },
+
+  emailSalesReturn: async (id: string, recipientEmail: string, subject?: string, message?: string): Promise<void> => {
+    await apiClient.post(`/returns/sales/${id}/email`, { recipientEmail, subject, message });
+  },
+
+  whatsappSalesReturn: async (id: string, to: string, message?: string): Promise<void> => {
+    await apiClient.post(`/returns/sales/${id}/whatsapp`, { to, message });
   },
 
   fetchPurchaseReturns: async (params?: string | PurchaseReturnQueryParams): Promise<PurchaseReturn[]> => {
