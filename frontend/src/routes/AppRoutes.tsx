@@ -232,6 +232,7 @@ const SalesReturnPage = lazy(() =>
 const SalesReturnCreatePage = lazy(() =>
   import("../modules/accounts/pages/returns/SalesReturnCreatePage").then((m) => ({ default: m.SalesReturnCreatePage }))
 );
+const SalesReturnView = lazy(() => import("../modules/accounts/pages/returns/SalesReturnView"));
 const PurchaseReturnPage = lazy(() =>
   import("../modules/accounts/pages/returns/PurchaseReturnPage").then((m) => ({ default: m.PurchaseReturnPage }))
 );
@@ -693,6 +694,7 @@ const AppRoutes = () => {
               <Route path="/sales-invoices/edit/:id" element={<SalesInvoiceForm />} />
             </Route>
             <Route element={<ProtectedRoute permissionAny={["sales-returns.view", "sales-invoices.view", "sales-orders.view"]} />}>
+              <Route path="/sales-returns/details/:id" element={<SalesReturnView />} />
               <Route path="/sales-returns/create" element={<SalesReturnCreatePage />} />
               <Route path="/sales-returns/edit/:id" element={<SalesReturnCreatePage />} />
               <Route path="/accounts/sales-returns/create" element={<SalesReturnCreatePage />} />

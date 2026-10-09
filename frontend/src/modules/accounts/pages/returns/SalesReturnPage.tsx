@@ -1,18 +1,24 @@
 import { formatDate } from "../../../../utils/dateUtils";
 import React, { useState, useCallback, useMemo, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
-import { FaPlus, FaTimes, FaSort, FaArrowUp, FaArrowDown } from "react-icons/fa";
+import { FaPlus, FaTimes, FaSort, FaArrowUp, FaArrowDown, FaWhatsapp } from "react-icons/fa";
 import { toast } from "react-toastify";
+import { Mail } from "lucide-react";
 
 import { returnService, type SalesReturn } from "../../../../services/returnService";
 import CommonViewModal from "../../../../components/ui/CommonViewModal/CommonViewModal";
+import CommonConfirmModal from "../../../../components/ui/CommonConfirmModal/CommonConfirmModal";
 import StatusBadge from "../../../../components/ui/StatusBadge/Badge";
 import { useCustomerGrades } from "../../../../hooks/useCustomerGrades";
 import { formatStockQty } from "../../../../utils/uomConversion";
 import { useSocketSync } from "../../../../hooks/useSocketSync";
 import { useListCache } from "../../../../hooks/useListCache";
+import { useAppSelector } from "../../../../hooks/reduxHooks";
 import CustomButton from "../../../../components/ui/Button/Button";
 import ViewButton from "../../../../components/ui/viewbutton/ViewButton";
+import EditButton from "../../../../components/ui/EditButton/EditButton";
+import EmailButton from "../../../../components/ui/EmailButton/EmailButton";
+import WhatsappButton from "../../../../components/ui/WhatsappButton/WhatsappButton";
 import SearchInput from "../../../../components/ui/SearchInput/SearchInput";
 import FilterPopover from "../../../../components/ui/FilterPopover/FilterPopover";
 import SelectInput from "../../../../components/form/SelectInput/SelectInput";
@@ -40,7 +46,20 @@ export const SalesReturnPage: React.FC = () => {
   const navigate = useNavigate();
   const tableRef = useRef<HTMLDivElement>(null);
   const { can } = usePermission();
+  const company = useAppSelector((state: any) => state.company.data);
   const [selectedViewReturn, setSelectedViewReturn] = useState<SalesReturn | null>(null);
+
+  // Email modal state
+  const [showEmailModal, setShowEmailModal] = useState(false);
+  const [emailReturn, setEmailReturn] = useState<SalesReturn | null>(null);
+  const [recipientEmail, setRecipientEmail] = useState("");
+  const [sendingEmail, setSendingEmail] = useState(false);
+
+  // WhatsApp modal state
+  const [showWhatsappModal, setShowWhatsappModal] = useState(false);
+  const [whatsappReturn, setWhatsappReturn] = useState<SalesReturn | null>(null);
+  const [recipientPhone, setRecipientPhone] = useState("");
+  const [sendingWhatsapp, setSendingWhatsapp] = useState(false);
 
   const { customerGrades } = useCustomerGrades();
   const [appliedFilters, setAppliedFilters] = useState<FilterState>(DEFAULT_FILTERS);
@@ -183,6 +202,65 @@ export const SalesReturnPage: React.FC = () => {
     },
   });
 
+  // ── Email handlers ──────────────────────────────────────────────────────
+  const handleOpenEmailModal = useCallback((item: SalesReturn) => {
+    const cust = item.customer as any;
+    setEmailReturn(item);
+    setRecipientEmail(cust?.email || "");
+    setShowEmailModal(true);
+  }, []);
+
+  const handleSendEmail = useCallback(async () => {
+    if (!emailReturn) return;
+    setSendingEmail(true);
+    try {
+      await returnService.emailSalesReturn(
+        emailReturn.id,
+        recipientEmail,
+        `Credit Note ${emailReturn.returnNo}`,
+      );
+      toast.success("Email sent successfully!");
+      setShowEmailModal(false);
+      setTimeout(() => tableRef.current?.focus({ preventScroll: true }), 100);
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || "Failed to send email");
+    } finally {
+      setSendingEmail(false);
+    }
+  }, [emailReturn, recipientEmail]);
+
+  // ── WhatsApp handlers ────────────────────────────────────────────────────
+  const handleOpenWhatsappModal = useCallback((item: SalesReturn) => {
+    const cust = item.customer as any;
+    let phone = "";
+    if (cust?.mobile) {
+      if (Array.isArray(cust.mobile) && cust.mobile.length > 0) {
+        phone = cust.mobile[0].number || cust.mobile[0].value || "";
+      } else if (typeof cust.mobile === "string") {
+        phone = cust.mobile;
+      }
+    }
+    setWhatsappReturn(item);
+    setRecipientPhone(phone);
+    setShowWhatsappModal(true);
+  }, []);
+
+  const handleSendWhatsapp = useCallback(async () => {
+    if (!whatsappReturn || !recipientPhone) { toast.error("Recipient phone is required."); return; }
+    setSendingWhatsapp(true);
+    try {
+      const formattedPhone = recipientPhone.replace(/^\+/, "");
+      await returnService.whatsappSalesReturn(whatsappReturn.id, formattedPhone);
+      toast.success("WhatsApp message sent successfully!");
+      setShowWhatsappModal(false);
+      setTimeout(() => tableRef.current?.focus({ preventScroll: true }), 100);
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || "Failed to send WhatsApp message");
+    } finally {
+      setSendingWhatsapp(false);
+    }
+  }, [whatsappReturn, recipientPhone]);
+
   const fetchSalesReturnsForExport = useCallback(async () => {
     try {
       const list = await returnService.fetchSalesReturns({
@@ -318,8 +396,14 @@ export const SalesReturnPage: React.FC = () => {
       header: "ACTIONS",
       align: "center",
       render: (item) => (
-        <div className="flex items-center gap-2">
-          <ViewButton onClick={() => setSelectedViewReturn(item)} />
+        <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+          <ViewButton
+            onClick={() => navigate(`/sales-returns/details/${item.id}`)}
+            title="View Credit Note"
+          />
+          <EditButton onClick={() => navigate(`/sales-returns/edit/${item.id}`)} />
+          <EmailButton onClick={() => handleOpenEmailModal(item)} />
+          <WhatsappButton onClick={() => handleOpenWhatsappModal(item)} />
         </div>
       ),
     },
@@ -572,6 +656,55 @@ export const SalesReturnPage: React.FC = () => {
             </div>
           )
         }
+      />
+
+      {/* ── Email Modal ── */}
+      <CommonConfirmModal
+        show={showEmailModal}
+        onHide={() => {
+          setShowEmailModal(false);
+          setTimeout(() => tableRef.current?.focus({ preventScroll: true }), 100);
+        }}
+        onConfirm={handleSendEmail}
+        title="Send Email"
+        message={`Are you sure you want to send the credit note to ${recipientEmail || "this customer"}?`}
+        warningText="This will generate a PDF and send it to the customer."
+        confirmText="Send Email"
+        loadingText="Sending..."
+        confirmIcon={Mail}
+        confirmVariant="primary"
+        isLoading={sendingEmail}
+      />
+
+      {/* ── WhatsApp Modal ── */}
+      <CommonConfirmModal
+        show={showWhatsappModal}
+        onHide={() => {
+          setShowWhatsappModal(false);
+          setTimeout(() => tableRef.current?.focus({ preventScroll: true }), 100);
+        }}
+        onConfirm={handleSendWhatsapp}
+        title="Send WhatsApp"
+        message={
+          <div className="text-left mt-2 flex flex-col gap-3">
+            <p className="text-sm text-ink-subtle mb-2">Are you sure you want to send the credit note via WhatsApp?</p>
+            <div>
+              <label className="block text-sm font-medium text-ink-muted mb-1">Phone Number (with country code, e.g. 919876543210)</label>
+              <input
+                type="text"
+                className="w-full px-3 py-2 border border-line rounded-lg text-sm"
+                value={recipientPhone}
+                onChange={(e) => setRecipientPhone(e.target.value)}
+              />
+            </div>
+          </div>
+        }
+        warningText="This will generate a PDF and send it to the customer's WhatsApp."
+        confirmText="Send WhatsApp"
+        loadingText="Sending..."
+        confirmIcon={FaWhatsapp}
+        confirmVariant="primary"
+        isLoading={sendingWhatsapp}
       />
     </div>
   );
