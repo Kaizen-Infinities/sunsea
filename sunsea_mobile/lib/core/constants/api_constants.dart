@@ -2,34 +2,9 @@
 class ApiConstants {
   ApiConstants._();
 
-  /// Server IP / Host Configuration:
-  /// - Real Phone (Wi-Fi): Your PC's local IP address (e.g. '192.168.1.18')
-  /// - Real Phone (USB with ADB reverse): 'localhost'
-  /// - Android Emulator: '10.0.2.2'
-  /// - Windows / Web: 'localhost'
-  static String serverIp = '127.0.0.1';
-  static int serverPort = 5000;
-  static String apiVersion = '';
+  static const String _productionBaseUrl = 'https://sunsea.apps.kaizeninfinities.com/api';
 
-  static String get baseUrl {
-    if (apiVersion.isNotEmpty) {
-      return 'http://$serverIp:$serverPort/api/$apiVersion';
-    }
-    return 'http://$serverIp:$serverPort/api';
-  }
-
-  /// Helper to update server host dynamically from the UI
-  static void updateServerConfig({String? ip, int? port, String? version}) {
-    if (ip != null && ip.trim().isNotEmpty) {
-      serverIp = ip.trim();
-    }
-    if (port != null && port > 0) {
-      serverPort = port;
-    }
-    if (version != null && version.trim().isNotEmpty) {
-      apiVersion = version.trim();
-    }
-  }
+  static String get baseUrl => _productionBaseUrl;
 
   // Auth endpoints (Resolves strictly to http://localhost:5000/api/auth/...)
   static const String login = '/auth/login';
@@ -41,7 +16,7 @@ class ApiConstants {
   static const String forceChangePassword = '/auth/force-change-password';
   static const String changePasswordEndpoint = '/auth/change-password';
 
-  /// Full Login API URL (http://localhost:5000/api/auth/login)
+  /// Full Login API URL
   static String get fullLoginUrl => '$baseUrl$login';
 
   // Employee profile endpoints
