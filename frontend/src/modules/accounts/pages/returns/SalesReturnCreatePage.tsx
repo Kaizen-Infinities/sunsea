@@ -14,7 +14,9 @@ import CommonLoader from "../../../../components/ui/Loader/CommonLoader";
 import CommonConfirmModal from "../../../../components/ui/CommonConfirmModal/CommonConfirmModal";
 import CustomButton from "../../../../components/ui/Button/Button";
 import TextArea from "../../../../components/form/TextArea/TextArea";
-import BusyItemsTable, { type BusyColumn } from "../../../../components/form/OrderItemsTable/BusyItemsTable";
+import TextInput from "../../../../components/form/TextInput/TextInput";
+import DatePickerCalendar from "../../../../components/ui/DatePickerCalendar/DatePickerCalendar";
+import BusyItemsTable, { type BusyColumn, type SundryRow, DEFAULT_SUNDRY_OPTIONS } from "../../../../components/form/OrderItemsTable/BusyItemsTable";
 import DecimalCell from "../../../../components/form/DecimalCell/DecimalCell";
 import { formatAmount } from "../../../../utils/pricingUtils";
 
@@ -67,6 +69,8 @@ export const SalesReturnCreatePage: React.FC = () => {
 
   const formRef = useRef<HTMLFormElement>(null);
   const itemsTableRef = useRef<HTMLDivElement>(null);
+  const sundryTableRef = useRef<HTMLDivElement>(null);
+  const subTotalRef = useRef(0);
   const handleFormKeyDown = useFormKeyboardNav(formRef);
 
   const { data: company } = useAppSelector((state) => state.company);
@@ -84,6 +88,20 @@ export const SalesReturnCreatePage: React.FC = () => {
   const [narration, setNarration] = useState<string>("");
   const [lines, setLines] = useState<ReturnLineItem[]>([emptyReturnLine()]);
   const [originalReturnNo, setOriginalReturnNo] = useState<string>("");
+  const [crNoteDate, setCrNoteDate] = useState<string>(new Date().toISOString().split("T")[0]);
+  const [orgInvNo, setOrgInvNo] = useState<string>("");
+  const [orgInvDate, setOrgInvDate] = useState<string>("");
+  const [grRrNo, setGrRrNo] = useState<string>("");
+  const [transport, setTransport] = useState<string>("");
+  const [vehicleNo, setVehicleNo] = useState<string>("");
+  const [sundryRows, setSundryRows] = useState<SundryRow[]>([]);
+
+  // Preview Cr. Note No. for create mode (server will generate the final one)
+  const [previewReturnNo] = useState<string>(() => {
+    const ts = Date.now().toString().slice(-6);
+    const rand = Math.floor(1000 + Math.random() * 9000);
+    return `SRT-${ts}-${rand}`;
+  });
 
   // Validation errors
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -117,6 +135,15 @@ export const SalesReturnCreatePage: React.FC = () => {
           setCustomerId(ret.customerId);
           setNarration(ret.narration || "");
           setOriginalReturnNo(ret.returnNo || "");
+          if (ret.returnDate) setCrNoteDate(ret.returnDate.split("T")[0]);
+          setOrgInvNo(ret.orgInvNo || "");
+          if (ret.orgInvDate) setOrgInvDate(ret.orgInvDate.split("T")[0]);
+          setGrRrNo(ret.grRrNo || "");
+          setTransport(ret.transport || "");
+          setVehicleNo(ret.vehicleNo || "");
+          if (Array.isArray(ret.billSundry) && ret.billSundry.length > 0) {
+            setSundryRows(ret.billSundry as SundryRow[]);
+          }
 
           if (ret.items && ret.items.length > 0) {
             const loadedLines: ReturnLineItem[] = ret.items.map((item: any) => {
@@ -213,7 +240,10 @@ export const SalesReturnCreatePage: React.FC = () => {
         comps.forEach((comp: any) => {
           const prod = comp.componentProduct || allProducts.find((p: any) => String(p.id) === String(comp.componentProductId));
           if (prod) {
-            defaultWeight += Number(prod.weightPerPiece || 0) * Number(comp.quantity || 1);
+            const rawWeight = Number(prod.weightPerPiece || 0);
+            const wUom = (prod.weightUom || "kg").toLowerCase().trim();
+            const weightInKg = wUom === "g" ? rawWeight / 1000 : rawWeight;
+            defaultWeight += weightInKg * Number(comp.quantity || 1);
           }
         });
 
@@ -278,12 +308,15 @@ export const SalesReturnCreatePage: React.FC = () => {
     const comps = sp?.components || [];
     return comps.map((comp: any) => {
       const prod = comp.componentProduct || allProducts.find((p: any) => String(p.id) === String(comp.componentProductId));
+      const rawWeight = Number(prod?.weightPerPiece || 0);
+      const wUom = (prod?.weightUom || "kg").toLowerCase().trim();
+      const weightInKg = wUom === "g" ? rawWeight / 1000 : rawWeight;
       return {
         componentProductId: Number(comp.componentProductId),
         productName: prod?.productName || `Product #${comp.componentProductId}`,
         perUnit: Number(comp.quantity || 1),
         included: true,
-        weightPerPiece: Number(prod?.weightPerPiece || 0),
+        weightPerPiece: weightInKg,
       };
     });
   }, [allProducts]);
@@ -360,6 +393,13 @@ export const SalesReturnCreatePage: React.FC = () => {
     setCustomerId("");
     setLines([emptyReturnLine()]);
     setNarration("");
+    setCrNoteDate(new Date().toISOString().split("T")[0]);
+    setOrgInvNo("");
+    setOrgInvDate("");
+    setGrRrNo("");
+    setTransport("");
+    setVehicleNo("");
+    setSundryRows([]);
     setErrors({});
     focusFirstField();
   }, [focusFirstField]);
@@ -594,6 +634,7 @@ export const SalesReturnCreatePage: React.FC = () => {
         header: "Total",
         width: "120px",
         align: "right" as const,
+        editable: false,
         render: (row: ReturnLineItem) => {
           if (row.amount <= 0) return <span className="text-[13px] text-ink-subtle">—</span>;
           return (
@@ -657,6 +698,131 @@ export const SalesReturnCreatePage: React.FC = () => {
     },
     [getGradeName, recalcWeightAndPrice, updateLine]
   );
+
+  // ── Bill Sundry columns ──
+  const sundryColumns: BusyColumn<SundryRow>[] = useMemo(() => {
+    return [
+      {
+        key: "type",
+        header: "Bill Sundry",
+        width: "1fr",
+        render: (row: SundryRow, _index: number, update: (patch: Partial<SundryRow>) => void) => {
+          const selectedInOtherRows = new Set(
+            sundryRows.filter((_, i) => i !== _index).map((r) => r.type).filter(Boolean)
+          );
+          const opts = [
+            ...(row.type ? [{ value: "", label: "-- None / Remove --" }] : []),
+            ...DEFAULT_SUNDRY_OPTIONS
+              .filter((o) => !selectedInOtherRows.has(o.value))
+              .map((o) => ({ value: o.value, label: o.label })),
+          ];
+          return (
+            <AutocompleteInput
+              inline
+              name={`sundry.${_index}.type`}
+              value={row.type}
+              options={opts}
+              placeholder="Select..."
+              onChange={(val) => {
+                update({ type: val, rate: "", amount: "" });
+              }}
+            />
+          );
+        },
+      },
+      {
+        key: "rate",
+        header: "@",
+        width: "80px",
+        align: "right" as const,
+        render: (row: SundryRow, _index: number, update: (patch: Partial<SundryRow>) => void) => {
+          const hasRate = Boolean(row.type && (row.type.startsWith("BILL_TAX") || row.type.startsWith("DISCOUNT")));
+          if (!hasRate) return null;
+          return (
+            <input
+              type="text"
+              inputMode="decimal"
+              value={row.rate}
+              onChange={(e) => {
+                const rate = e.target.value.replace(/[^0-9.]/g, "");
+                const rateNum = Number(rate) || 0;
+                const calcAmount = ((subTotalRef.current * rateNum) / 100).toFixed(2);
+                update({ rate, amount: calcAmount });
+              }}
+              className="w-full bg-transparent text-[13px] text-ink text-right outline-none border-none p-0 h-full"
+              placeholder="%"
+            />
+          );
+        },
+      },
+      {
+        key: "amount",
+        header: "Amount (₹)",
+        width: "110px",
+        align: "right" as const,
+        render: (row: SundryRow, _index: number, update: (patch: Partial<SundryRow>) => void) => {
+          const isNeg = DEFAULT_SUNDRY_OPTIONS.find((o) => o.value === row.type)?.sign === -1;
+          return (
+            <input
+              type="text"
+              inputMode="decimal"
+              value={row.amount}
+              onChange={(e) => {
+                const amount = e.target.value.replace(/[^0-9.]/g, "");
+                update({ amount, rate: "" });
+              }}
+              className={`w-full bg-transparent text-[13px] text-right outline-none border-none p-0 h-full font-medium ${isNeg ? "text-rose-400" : "text-emerald-400"}`}
+              placeholder="0.00"
+            />
+          );
+        },
+      },
+    ];
+  }, [sundryRows]);
+
+  const sundryEmptyRow: SundryRow = useMemo(() => ({
+    id: `${Date.now()}-${Math.random()}`,
+    type: "",
+    rate: "",
+    amount: "",
+  }), []);
+
+  // ── Line totals (computed here so useEffect and sundry calc can reference them) ──
+  const totalQty = lines.reduce((s, l) => s + (Number(l.quantity) || 0), 0);
+  const totalAmount = lines.reduce((s, l) => s + (Number(l.amount) || 0), 0);
+  subTotalRef.current = totalAmount;
+
+  // ── Sundry total + Grand total ──
+  const sundryTotal = useMemo(() => {
+    return sundryRows.reduce((s, r) => {
+      if (!r.type) return s;
+      const a = Number(r.amount) || 0;
+      const opt = DEFAULT_SUNDRY_OPTIONS.find((o) => o.value === r.type);
+      return s + (opt?.sign === -1 ? -a : a);
+    }, 0);
+  }, [sundryRows]);
+
+  // Auto-recalculate percentage-based sundry amounts when subtotal changes
+  useEffect(() => {
+    setSundryRows((prev) => {
+      let changed = false;
+      const newRows = prev.map((r) => {
+        if (!r.type || !r.rate) return r;
+        if (r.type.startsWith("BILL_TAX") || r.type.startsWith("DISCOUNT")) {
+          const rateNum = Number(r.rate) || 0;
+          if (rateNum > 0) {
+            const calcAmount = ((totalAmount * rateNum) / 100).toFixed(2);
+            if (calcAmount !== r.amount) {
+              changed = true;
+              return { ...r, amount: calcAmount };
+            }
+          }
+        }
+        return r;
+      });
+      return changed ? newRows : prev;
+    });
+  }, [totalAmount]);
 
   const expandedLineIndex = useMemo(() => {
     if (!expandedLineId) return null;
@@ -757,6 +923,13 @@ export const SalesReturnCreatePage: React.FC = () => {
 
     const payload = {
       customerId,
+      returnDate: crNoteDate,
+      orgInvNo: orgInvNo || undefined,
+      orgInvDate: orgInvDate || undefined,
+      grRrNo: grRrNo || undefined,
+      transport: transport || undefined,
+      vehicleNo: vehicleNo || undefined,
+      billSundry: sundryRows.filter((r) => r.type && Number(r.amount) > 0),
       reason: "Sales Return",
       narration,
       companyId: company.id,
@@ -788,9 +961,6 @@ export const SalesReturnCreatePage: React.FC = () => {
     );
   }
 
-  const totalQty = lines.reduce((s, l) => s + (Number(l.quantity) || 0), 0);
-  const totalAmount = lines.reduce((s, l) => s + (Number(l.amount) || 0), 0);
-
   return (
     <div className="max-w-[1150px] xl:mr-auto">
       <div className="bg-card rounded-2xl shadow-sm border border-line overflow-visible">
@@ -821,8 +991,8 @@ export const SalesReturnCreatePage: React.FC = () => {
           noValidate
         >
           <div className="p-6 space-y-4">
-            {/* Customer Select */}
-            <div className="grid grid-cols-1  gap-4">
+            {/* Row 1: Customer */}
+            <div className="grid grid-cols-1 gap-4">
               <div className="w-full">
                 <AutocompleteInput
                   label="Customer"
@@ -846,6 +1016,73 @@ export const SalesReturnCreatePage: React.FC = () => {
               </div>
             </div>
 
+            {/* Row 2: Cr. Note No. | Cr. Note Date | Org. Inv. No. | Org. Inv. Date */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+              {/* Cr. Note No. — read-only display */}
+              <div className="flex flex-col">
+                <span className="text-[11px] font-extrabold uppercase tracking-[0.5px] text-ink-muted mb-2">
+                  Cr. Note No.
+                </span>
+                <div className="h-10 px-4 flex items-center border border-line-soft rounded-[5px] bg-card-2/60 text-sm font-bold">
+                  {isEditMode && originalReturnNo
+                    ? <span className="text-purple-400">{originalReturnNo}</span>
+                    : <span className="text-purple-400">*{previewReturnNo}</span>
+                  }
+                </div>
+              </div>
+
+              <DatePickerCalendar
+                label="Cr. Note Date"
+                name="crNoteDate"
+                value={crNoteDate}
+                required
+                onChange={(e) => setCrNoteDate(e.target.value)}
+              />
+
+              <TextInput
+                label="Org. Inv. No."
+                name="orgInvNo"
+                value={orgInvNo}
+                placeholder="Original invoice no."
+                onChange={(e) => setOrgInvNo(e.target.value)}
+              />
+
+              <DatePickerCalendar
+                label="Org. Inv. Date"
+                name="orgInvDate"
+                value={orgInvDate}
+                placeholder="Select date"
+                onChange={(e) => setOrgInvDate(e.target.value)}
+              />
+            </div>
+
+            {/* Row 3: GR/RR No. | Transport | Vehicle No. */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
+              <TextInput
+                label="GR/RR No."
+                name="grRrNo"
+                value={grRrNo}
+                placeholder="Enter GR/RR no."
+                onChange={(e) => setGrRrNo(e.target.value)}
+              />
+
+              <TextInput
+                label="Transport"
+                name="transport"
+                value={transport}
+                placeholder="Enter transport"
+                onChange={(e) => setTransport(e.target.value)}
+              />
+
+              <TextInput
+                label="Vehicle No."
+                name="vehicleNo"
+                value={vehicleNo}
+                placeholder="Enter vehicle no."
+                onChange={(e) => setVehicleNo(e.target.value)}
+              />
+            </div>
+
             {/* Error message for line items */}
             {errors.lines && (
               <div className="text-red-500 text-xs mb-2 bg-red-500/10 p-2 rounded-md border border-red-500/20">
@@ -853,10 +1090,11 @@ export const SalesReturnCreatePage: React.FC = () => {
               </div>
             )}
 
-            {/* BusyItemsTable for Return Items matching Sales Invoice */}
-            <div ref={itemsTableRef} className="w-full space-y-1.5">
-              <div className="flex justify-between items-center mb-1">
-                <div className="flex items-center gap-3">
+            {/* Invoice Items (65%) + Bill Sundry (35%) */}
+            <div className="flex gap-3">
+              {/* Invoice Items */}
+              <div ref={itemsTableRef} className="w-[65%] space-y-1.5">
+                <div className="flex items-center gap-3 mb-1">
                   <span className="text-sm font-semibold text-ink">Invoice Items</span>
                   {customerHeaderInfo && (
                     <div className="flex items-center gap-2 text-xs">
@@ -877,37 +1115,78 @@ export const SalesReturnCreatePage: React.FC = () => {
                     </div>
                   )}
                 </div>
+                <BusyItemsTable
+                  columns={returnColumns}
+                  rows={lines}
+                  onAdd={() => setLines((prev) => [...prev, emptyReturnLine()])}
+                  onRemove={(i) => setLines((prev) => (prev.length > 1 ? prev.filter((_, j) => j !== i) : prev))}
+                  isRowDeletable={(_row, _index) => lines.length > 1}
+                  editable={!isEditMode}
+                  expandable
+                  canExpand={(row) => Boolean(row.components && row.components.length > 0)}
+                  expandedIndex={expandedLineIndex}
+                  onExpandToggle={(i) => {
+                    const lineId = lines[i]?.id;
+                    setExpandedLineId(expandedLineId === lineId ? null : lineId);
+                  }}
+                  renderExpandedRow={renderExpandedComponents}
+                  showTotals={[
+                    { colKey: "quantity", value: totalQty },
+                    { colKey: "amount", value: `₹${totalAmount.toFixed(2)}` },
+                  ]}
+                  visibleRows={10}
+                  getFieldBeforeTable={() =>
+                    document.querySelector('input[name="customerId"]') as HTMLElement | null
+                  }
+                  getFieldAfterTable={() => {
+                    const st = sundryTableRef.current?.querySelector('input') as HTMLElement | null;
+                    if (st) return st;
+                    const notes = document.querySelector('textarea[name="narration"]') as HTMLElement | null;
+                    if (notes && !notes.hasAttribute("disabled")) return notes;
+                    return document.querySelector('button[type="submit"]') as HTMLElement | null;
+                  }}
+                />
               </div>
 
-              <BusyItemsTable
-                columns={returnColumns}
-                rows={lines}
-                onAdd={() => setLines((prev) => [...prev, emptyReturnLine()])}
-                onRemove={(i) => setLines((prev) => (prev.length > 1 ? prev.filter((_, j) => j !== i) : prev))}
-                editable={!isEditMode && lines.length > 1}
-                expandable
-                canExpand={(row) => Boolean(row.components && row.components.length > 0)}
-                expandedIndex={expandedLineIndex}
-                onExpandToggle={(i) => {
-                  const lineId = lines[i]?.id;
-                  setExpandedLineId(expandedLineId === lineId ? null : lineId);
-                }}
-                renderExpandedRow={renderExpandedComponents}
-                showTotals={[
-                  { colKey: "quantity", value: totalQty },
-                  { colKey: "amount", value: `₹${totalAmount.toFixed(2)}` },
-                ]}
-                visibleRows={10}
-                getFieldBeforeTable={() => {
-                  const cust = document.querySelector('input[name="customerId"]') as HTMLElement | null;
-                  return cust;
-                }}
-                getFieldAfterTable={() => {
-                  const notes = document.querySelector('textarea[name="narration"]') as HTMLElement | null;
-                  if (notes && !notes.hasAttribute("disabled") && !(notes as any).disabled) return notes;
-                  return document.querySelector('button[type="submit"]') as HTMLElement | null;
-                }}
-              />
+              {/* Bill Sundry */}
+              <div ref={sundryTableRef} className="w-[35%]">
+                <div className="flex justify-between items-center mb-1">
+                  <span className="text-sm font-semibold text-ink">Bill Sundry</span>
+                </div>
+                <BusyItemsTable
+                  columns={sundryColumns}
+                  rows={sundryRows}
+                  onChange={setSundryRows}
+                  emptyRow={sundryEmptyRow}
+                  editable={true}
+                  visibleRows={5}
+                  showTotals={[
+                    {
+                      colKey: "amount",
+                      value: sundryTotal !== 0
+                        ? `${sundryTotal > 0 ? "+" : "-"} ₹${Math.abs(sundryTotal).toFixed(2)}`
+                        : "0.00",
+                    },
+                  ]}
+                  getFieldBeforeTable={() => {
+                    const it = itemsTableRef.current;
+                    if (!it) return null;
+                    const cell = it.querySelector(`[data-r="0"][data-c="3"]`) as HTMLElement | null;
+                    return cell?.querySelector("input") as HTMLElement | null;
+                  }}
+                  getFieldAfterTable={() => {
+                    const notes = document.querySelector('textarea[name="narration"]') as HTMLElement | null;
+                    if (notes && !notes.hasAttribute("disabled")) return notes;
+                    return document.querySelector('button[type="submit"]') as HTMLElement | null;
+                  }}
+                />
+                {/* Grand Total */}
+                <div className="flex justify-end mt-2 px-3 py-2 border border-line rounded-md bg-card-2">
+                  <span className="text-base font-bold text-blue-500">
+                    ₹{(totalAmount + sundryTotal).toFixed(2)}
+                  </span>
+                </div>
+              </div>
             </div>
 
             {/* Narration */}

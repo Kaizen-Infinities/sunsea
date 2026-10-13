@@ -1,6 +1,10 @@
 import { Request, Response, NextFunction } from "express";
 import { returnsService } from "./returns.service";
 import { createSalesReturnSchema, createPurchaseReturnSchema } from "./returns.types";
+import { generateCreditNoteHtml } from "../../templates/creditNoteTemplate";
+import { generatePdfFromHtml } from "../../utils/pdfGenerator";
+import { sendEmail } from "../../utils/mailer";
+import companyService from "../company/company.service";
 
 class ReturnsController {
   private parseSortBy(value: unknown): "customer" | "customerName" | "supplier" | "supplierName" | "returnNo" | "returnDate" | "grandTotal" | "createdAt" | undefined {
@@ -85,6 +89,80 @@ class ReturnsController {
       }
 
       return res.status(200).json({ success: true, message: "Sales return updated", data });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async emailSalesReturn(req: Request, res: Response, next: NextFunction) {
+    try {
+      const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+      const { recipientEmail, subject, message } = req.body;
+
+      if (!recipientEmail) {
+        return res.status(400).json({ success: false, message: "Recipient email is required" });
+      }
+
+      const company = await companyService.getCompany();
+      if (!company) {
+        return res.status(500).json({ success: false, message: "Company not found" });
+      }
+
+      const salesReturn = await returnsService.getSalesReturnById(id);
+      if (!salesReturn) {
+        return res.status(404).json({ success: false, message: "Sales return not found" });
+      }
+
+      const htmlContent = generateCreditNoteHtml(salesReturn, company);
+      const pdfBuffer = await generatePdfFromHtml(htmlContent);
+
+      await sendEmail({
+        to: recipientEmail,
+        subject: subject || `Credit Note ${salesReturn.returnNo}`,
+        text: message || `Please find the attached credit note.`,
+        attachments: [
+          {
+            filename: `CreditNote-${salesReturn.returnNo}.pdf`,
+            content: pdfBuffer,
+          },
+        ],
+      });
+
+      return res.status(200).json({ success: true, message: "Email sent successfully!" });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async whatsappSalesReturn(req: Request, res: Response, next: NextFunction) {
+    try {
+      const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+      const { to, message } = req.body;
+
+      if (!to) {
+        return res.status(400).json({ success: false, message: "Recipient phone number is required" });
+      }
+
+      const company = await companyService.getCompany();
+      if (!company) {
+        return res.status(500).json({ success: false, message: "Company not found" });
+      }
+
+      const salesReturn = await returnsService.getSalesReturnById(id);
+      if (!salesReturn) {
+        return res.status(404).json({ success: false, message: "Sales return not found" });
+      }
+
+      const htmlContent = generateCreditNoteHtml(salesReturn, company);
+      const pdfBuffer = await generatePdfFromHtml(htmlContent);
+
+      const filename = `CreditNote-${salesReturn.returnNo}.pdf`;
+
+      const { WhatsappService } = require("../whatsappservice/whatsapp.service");
+      const mediaId = await WhatsappService.uploadMedia(pdfBuffer, filename, "application/pdf");
+      await WhatsappService.sendDocumentMessage(to, mediaId, filename, message || `Credit Note ${salesReturn.returnNo}`);
+
+      return res.status(200).json({ success: true, message: "WhatsApp message sent successfully!" });
     } catch (error) {
       next(error);
     }

@@ -2108,6 +2108,12 @@ model SalesReturn {
   customerId     String            @db.Uuid
   salesInvoiceId String?           @db.Uuid
   reason         String?           @db.VarChar(255)
+  orgInvNo       String?           @db.VarChar(50)
+  orgInvDate     DateTime?         @db.Date
+  grRrNo         String?           @db.VarChar(50)
+  transport      String?           @db.VarChar(100)
+  vehicleNo      String?           @db.VarChar(50)
+  billSundry     Json?             @db.JsonB
   refundMode     String            @default("CREDIT_NOTE") @db.VarChar(20) // CREDIT_NOTE | CASH | BANK
   subTotal       Decimal           @default(0) @db.Decimal(14, 2)
   taxAmount      Decimal           @default(0) @db.Decimal(14, 2)

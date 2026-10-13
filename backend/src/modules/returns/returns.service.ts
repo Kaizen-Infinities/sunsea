@@ -157,16 +157,29 @@ class ReturnsService {
           };
         });
 
-        const grandTotal = subTotal + taxAmount;
+        // Compute sundry adjustment
+        const sundryRows: any[] = (data as any).billSundry || [];
+        const sundryTotal = sundryRows.reduce((s: number, r: any) => {
+          const a = Number(r.amount) || 0;
+          const isNeg = r.type?.includes("MINUS") || r.type?.includes("DISCOUNT_MINUS") || r.type?.includes("BILL_TAX_MINUS");
+          return s + (isNeg ? -a : a);
+        }, 0);
+        const grandTotal = subTotal + taxAmount + sundryTotal;
         const returnNo = this.generateReturnNo("SRT");
 
         // 3. Create SalesReturn + Items
         const salesReturn = await tx.salesReturn.create({
           data: {
             returnNo,
-            returnDate: new Date(),
+            returnDate: data.returnDate ? new Date(data.returnDate) : new Date(),
             customerId: data.customerId,
             salesInvoiceId: data.salesInvoiceId || null,
+            orgInvNo: (data as any).orgInvNo || null,
+            orgInvDate: (data as any).orgInvDate ? new Date((data as any).orgInvDate) : null,
+            grRrNo: (data as any).grRrNo || null,
+            transport: (data as any).transport || null,
+            vehicleNo: (data as any).vehicleNo || null,
+            billSundry: sundryRows.length > 0 ? sundryRows : Prisma.JsonNull,
             reason: data.reason || null,
             subTotal: new Prisma.Decimal(subTotal),
             taxAmount: new Prisma.Decimal(taxAmount),
@@ -205,7 +218,22 @@ class ReturnsService {
     const returnRecord = await prisma.salesReturn.findUnique({
       where: { id },
       include: {
-        customer: { select: { id: true, firmName: true, customerCode: true, customerGrade: true } },
+        customer: {
+          select: {
+            id: true,
+            firmName: true,
+            displayName: true,
+            customerCode: true,
+            gstin: true,
+            mobile: true,
+            customerGrade: { select: { id: true, name: true } },
+            addresses: {
+              select: { id: true, address: true, is_default: true, label: true },
+              orderBy: { is_default: "desc" as const },
+              take: 1,
+            },
+          },
+        },
         salesInvoice: { select: { id: true, invoiceNo: true } },
         items: {
           include: {
@@ -257,13 +285,26 @@ class ReturnsService {
         };
       });
 
-      const grandTotal = subTotal + taxAmount;
+      const sundryRowsUpd: any[] = (data as any).billSundry || [];
+      const sundryTotalUpd = sundryRowsUpd.reduce((s: number, r: any) => {
+        const a = Number(r.amount) || 0;
+        const isNeg = r.type?.includes("MINUS");
+        return s + (isNeg ? -a : a);
+      }, 0);
+      const grandTotal = subTotal + taxAmount + sundryTotalUpd;
 
       const record = await tx.salesReturn.update({
         where: { id },
         data: {
           customerId: data.customerId,
           salesInvoiceId: data.salesInvoiceId || null,
+          returnDate: data.returnDate ? new Date(data.returnDate) : undefined,
+          orgInvNo: (data as any).orgInvNo || null,
+          orgInvDate: (data as any).orgInvDate ? new Date((data as any).orgInvDate) : null,
+          grRrNo: (data as any).grRrNo || null,
+          transport: (data as any).transport || null,
+          vehicleNo: (data as any).vehicleNo || null,
+          billSundry: sundryRowsUpd.length > 0 ? sundryRowsUpd : Prisma.JsonNull,
           reason: data.reason || null,
           subTotal: new Prisma.Decimal(subTotal),
           taxAmount: new Prisma.Decimal(taxAmount),

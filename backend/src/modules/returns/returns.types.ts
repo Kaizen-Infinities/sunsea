@@ -11,9 +11,23 @@ export const salesReturnItemSchema = z.object({
   reason: z.string().optional(),
 });
 
+const sundryRowSchema = z.object({
+  id: z.string(),
+  type: z.string(),
+  rate: z.string().optional(),
+  amount: z.string().optional(),
+});
+
 export const createSalesReturnSchema = z.object({
   customerId: z.string().uuid(),
   salesInvoiceId: z.string().uuid().optional().nullable(),
+  returnDate: z.string().optional().nullable(),
+  orgInvNo: z.string().max(50).optional().nullable(),
+  orgInvDate: z.string().optional().nullable(),
+  grRrNo: z.string().max(50).optional().nullable(),
+  transport: z.string().max(100).optional().nullable(),
+  vehicleNo: z.string().max(50).optional().nullable(),
+  billSundry: z.array(sundryRowSchema).optional().nullable(),
   reason: z.string().max(255).optional(),
   narration: z.string().max(500).optional(),
   companyId: z.string().uuid(),
