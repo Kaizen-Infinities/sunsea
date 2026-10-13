@@ -492,14 +492,16 @@ export const sidebarItems: SidebarItem[] = [
     pathsByPermission: [
       { permission: "sales-reps.view", path: "/sales-reps" },
       { permission: "sales-reps.create", path: "/sales-reps/create" },
-      { permission: "sales-reps.view", path: "/sales-reps/daily-log" },
-      { permission: "sales-reps.view", path: "/sales-reps/reminders" },
+      { permission: "sales-rep-daily-log.view", path: "/sales-reps/daily-log" },
+      { permission: "sales-rep-reminders.view", path: "/sales-reps/reminders" },
     ],
     permissionAny: [
       "sales-reps.view",
       "sales-reps.create",
       "sales-reps.edit",
       "sales-reps.delete",
+      "sales-rep-daily-log.view",
+      "sales-rep-reminders.view",
     ],
     children: [
       {
@@ -509,8 +511,16 @@ export const sidebarItems: SidebarItem[] = [
           { title: "List", path: "/sales-reps", permission: "sales-reps.view" },
         ],
       },
-      { title: "Daily Collection Sheet", path: "/sales-reps/daily-log", permission: "sales-reps.view" },
-      { title: "Follow-up Reminders", path: "/sales-reps/reminders", permission: "sales-reps.view" },
+      {
+        title: "Daily Collection Sheet",
+        path: "/sales-reps/daily-log",
+        permission: "sales-rep-daily-log.view",
+      },
+      {
+        title: "Follow-up Reminders",
+        path: "/sales-reps/reminders",
+        permission: "sales-rep-reminders.view",
+      },
     ],
     activePaths: [
       "/sales-reps",

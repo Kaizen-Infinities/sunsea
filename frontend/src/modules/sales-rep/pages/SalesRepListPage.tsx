@@ -38,6 +38,7 @@ export const SalesRepListPage: React.FC = () => {
   const canEdit = can("sales-reps.edit");
   const canDelete = can("sales-reps.delete");
   const canExport = can("sales-reps.export");
+  const canViewDailyLog = can("sales-rep-daily-log.view");
 
   const [currentPage, setCurrentPage] = useState(1);
   const [searchTerm, setSearchTerm] = useState("");
@@ -472,12 +473,14 @@ export const SalesRepListPage: React.FC = () => {
       align: "center",
       render: (rep) => (
         <div className="flex items-center justify-center gap-1.5" onClick={(e) => e.stopPropagation()}>
-          <IconButton
-            icon={FaClipboardList}
-            variant="info"
-            title="Daily Route & Collection Sheet"
-            onClick={() => navigate(`/sales-reps/${rep.id}/daily-log`)}
-          />
+          {canViewDailyLog && (
+            <IconButton
+              icon={FaClipboardList}
+              variant="info"
+              title="Daily Route & Collection Sheet"
+              onClick={() => navigate(`/sales-reps/${rep.id}/daily-log`)}
+            />
+          )}
           <IconButton
             icon={FaBook}
             variant="warning"

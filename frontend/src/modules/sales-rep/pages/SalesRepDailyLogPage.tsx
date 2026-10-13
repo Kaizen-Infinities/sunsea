@@ -70,7 +70,24 @@ export const SalesRepDailyLogPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
 
   const { can } = usePermission();
-  const canEdit = can("sales-reps.edit");
+  const canCreate = can("sales-rep-daily-log.create");
+  const canEdit = can("sales-rep-daily-log.edit");
+  const canDelete = can("sales-rep-daily-log.delete");
+  const canExport = can("sales-rep-daily-log.export");
+  const canViewReminders = can("sales-rep-reminders.view");
+
+  // Helper to determine whether a specific row can be edited
+  const isRowEditable = useCallback(
+    (row: DailyEntryDraft) => {
+      // Existing server entry requires EDIT permission
+      if (row.id) {
+        return canEdit;
+      }
+      // New unsaved entry requires CREATE permission
+      return canCreate;
+    },
+    [canCreate, canEdit]
+  );
 
   // Active Date (defaults to search param or today)
   const [currentDate, setCurrentDate] = useState<string>(
@@ -87,7 +104,7 @@ export const SalesRepDailyLogPage: React.FC = () => {
   const [loadingCustomers, setLoadingCustomers] = useState(false);
 
   // Entries for the day
-  const [entries, setEntries] = useState<DailyEntryDraft[]>([EMPTY_ROW]);
+  const [entries, setEntries] = useState<DailyEntryDraft[]>([]);
   const [loadingEntries, setLoadingEntries] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -169,22 +186,22 @@ export const SalesRepDailyLogPage: React.FC = () => {
       });
 
       if (serverEntries.length > 0) {
-        setEntries([...serverEntries, { ...EMPTY_ROW }]);
+        setEntries(canCreate ? [...serverEntries, { ...EMPTY_ROW }] : serverEntries);
       } else {
-        setEntries([{ ...EMPTY_ROW }]);
+        setEntries(canCreate ? [{ ...EMPTY_ROW }] : []);
       }
     } catch {
-      setEntries([EMPTY_ROW]);
+      setEntries(canCreate ? [{ ...EMPTY_ROW }] : []);
     } finally {
       setLoadingEntries(false);
     }
-  }, [selectedRepId, currentDate]);
+  }, [selectedRepId, currentDate, canCreate]);
 
   // Active Reminders Count for selected Sales Rep
   const [repRemindersCount, setRepRemindersCount] = useState<number>(0);
 
   const loadRepRemindersCount = useCallback(async () => {
-    if (!selectedRepId) {
+    if (!selectedRepId || !canViewReminders) {
       setRepRemindersCount(0);
       return;
     }
@@ -194,7 +211,7 @@ export const SalesRepDailyLogPage: React.FC = () => {
     } catch {
       setRepRemindersCount(0);
     }
-  }, [selectedRepId]);
+  }, [selectedRepId, canViewReminders]);
 
   useEffect(() => {
     loadRepRemindersCount();
@@ -246,7 +263,7 @@ export const SalesRepDailyLogPage: React.FC = () => {
 
   // Auto-focus keyboard on the active/empty entry row upon loading the sheet
   useEffect(() => {
-    if (loadingEntries || loadingCustomers || entries.length === 0) return;
+    if (loadingEntries || loadingCustomers || entries.length === 0 || !canCreate) return;
 
     const timer = setTimeout(() => {
       // Find the first row ready for input (empty customer)
@@ -262,7 +279,7 @@ export const SalesRepDailyLogPage: React.FC = () => {
     }, 120);
 
     return () => clearTimeout(timer);
-  }, [loadingEntries, loadingCustomers, selectedRepId, currentDate]);
+  }, [loadingEntries, loadingCustomers, selectedRepId, currentDate, canCreate]);
 
   // Customer map for rapid lookup
   const customerMap = useMemo(() => {
@@ -284,6 +301,9 @@ export const SalesRepDailyLogPage: React.FC = () => {
       );
       const baseBal = Number(cust.outstandingAmount || 0) + savedTotalForCustomer;
       const latestBal = baseBal - totalCollectedOnSheet;
+      const isCr = latestBal < 0;
+      const absBal = Math.abs(latestBal);
+      const balStr = `${absBal.toLocaleString("en-IN", { minimumFractionDigits: 2 })}${isCr ? " Cr" : ""}`;
 
       return {
         value: cust.id,
@@ -297,7 +317,7 @@ export const SalesRepDailyLogPage: React.FC = () => {
                 latestBal > 0 ? "text-amber-700 dark:text-amber-400" : "text-emerald-700 dark:text-emerald-400"
               }`}
             >
-              Bal: ₹{latestBal.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+              Bal: ₹{balStr}
             </span>
           </div>
         ),
@@ -393,6 +413,7 @@ export const SalesRepDailyLogPage: React.FC = () => {
 
   // Add Row
   const handleAddRow = () => {
+    if (!canCreate) return;
     setEntries((prev) => [...prev, { ...EMPTY_ROW }]);
   };
 
@@ -400,17 +421,19 @@ export const SalesRepDailyLogPage: React.FC = () => {
     const row = entries[index];
     if (!row) return;
     if (row.id) {
+      if (!canDelete) return;
       setDeleteConfirmIndex(index);
     } else {
+      if (!canCreate) return;
       setEntries((prev) => {
         const next = prev.filter((_, i) => i !== index);
-        return next.length > 0 ? next : [{ ...EMPTY_ROW }];
+        return canCreate && next.length === 0 ? [{ ...EMPTY_ROW }] : next;
       });
     }
   };
 
   const confirmDeleteServerEntry = async () => {
-    if (deleteConfirmIndex === null || !selectedRepId) return;
+    if (!canDelete || deleteConfirmIndex === null || !selectedRepId) return;
     const row = entries[deleteConfirmIndex];
     if (!row.id) return;
     try {
@@ -418,7 +441,7 @@ export const SalesRepDailyLogPage: React.FC = () => {
       toast.success("Entry deleted & customer balance restored successfully");
       setEntries((prev) => {
         const next = prev.filter((_, i) => i !== deleteConfirmIndex);
-        return next.length > 0 ? next : [{ ...EMPTY_ROW }];
+        return canCreate && next.length === 0 ? [{ ...EMPTY_ROW }] : next;
       });
       setDeleteConfirmIndex(null);
       // Refresh allocated customers to restore balance in dropdown
@@ -434,6 +457,10 @@ export const SalesRepDailyLogPage: React.FC = () => {
 
   // Save Day Sheet
   const handleSaveSheet = async () => {
+    if (!canCreate && !canEdit) {
+      toast.error("You do not have permission to save or create entries");
+      return;
+    }
     if (!selectedRepId) {
       toast.error("Please select a Sales Representative");
       return;
@@ -514,6 +541,22 @@ export const SalesRepDailyLogPage: React.FC = () => {
         header: "Customer *",
         width: "2.2fr",
         render: (row, index, update) => {
+          const editable = isRowEditable(row);
+          if (!editable) {
+            if (!row.customerId) {
+              return <span className="text-ink-subtle text-xs px-2">—</span>;
+            }
+            return (
+              <div className="flex flex-col justify-center px-2 py-1">
+                <span className="text-xs font-semibold text-ink truncate">
+                  {row.customerName || "—"}
+                </span>
+                {row.city && (
+                  <span className="text-[10px] text-ink-subtle">{row.city}</span>
+                )}
+              </div>
+            );
+          }
           return (
             <AutocompleteInput
               inline
@@ -534,7 +577,7 @@ export const SalesRepDailyLogPage: React.FC = () => {
                   city: selectedCust?.city || "",
                 });
                 // If selecting customer in the last row, automatically append a blank row so the table grows continuously
-                if (index === entries.length - 1 && cid) {
+                if (canCreate && index === entries.length - 1 && cid) {
                   setEntries((prev) => [...prev, { ...EMPTY_ROW }]);
                 }
               }}
@@ -571,6 +614,12 @@ export const SalesRepDailyLogPage: React.FC = () => {
             );
 
           const rowOpeningOutstanding = customerStartingBal - priorCollectedForCust;
+          const isCr = rowOpeningOutstanding < 0;
+          const absBal = Math.abs(rowOpeningOutstanding);
+          const balStr = `${absBal.toLocaleString("en-IN", {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2,
+          })}${isCr ? " Cr" : ""}`;
 
           return (
             <span
@@ -578,10 +627,7 @@ export const SalesRepDailyLogPage: React.FC = () => {
                 rowOpeningOutstanding > 0 ? "text-amber-700 dark:text-amber-400" : "text-emerald-700 dark:text-emerald-400"
               }`}
             >
-              ₹{rowOpeningOutstanding.toLocaleString("en-IN", {
-                minimumFractionDigits: 2,
-                maximumFractionDigits: 2,
-              })}
+              ₹{balStr}
             </span>
           );
         },
@@ -592,6 +638,14 @@ export const SalesRepDailyLogPage: React.FC = () => {
         width: "135px",
         align: "right",
         render: (row, _index, update) => {
+          const editable = isRowEditable(row);
+          if (!editable) {
+            return (
+              <span className="font-mono text-xs font-bold text-ink pr-2">
+                ₹{Number(row.collectedAmount || 0).toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+              </span>
+            );
+          }
           return (
             <DecimalCell
               value={Number(row.collectedAmount || 0)}
@@ -608,6 +662,14 @@ export const SalesRepDailyLogPage: React.FC = () => {
         header: "Payment Mode",
         width: "160px",
         render: (row, index, update) => {
+          const editable = isRowEditable(row);
+          if (!editable) {
+            return (
+              <span className="text-xs font-medium text-ink px-2">
+                {row.paymentMode || "CASH"}
+              </span>
+            );
+          }
           return (
             <AutocompleteInput
               inline
@@ -631,6 +693,14 @@ export const SalesRepDailyLogPage: React.FC = () => {
         header: "Ref / Chq No",
         width: "140px",
         render: (row, index, update) => {
+          const editable = isRowEditable(row);
+          if (!editable) {
+            return (
+              <span className="text-xs font-mono text-ink px-2">
+                {row.referenceNo || "—"}
+              </span>
+            );
+          }
           const isCash = row.paymentMode === "CASH" || row.paymentMode === "FOLLOWUP_ONLY";
           return (
             <input
@@ -679,7 +749,15 @@ export const SalesRepDailyLogPage: React.FC = () => {
         align: "center",
         render: (row, index, update) => {
           if (!row.customerId) {
-            return <span className="text-ink-subtle text-xs">—</span>;
+            return <span className="text-ink-subtle text-xs px-2">—</span>;
+          }
+          const editable = isRowEditable(row);
+          if (!editable) {
+            return (
+              <span className="text-xs font-mono text-ink px-2">
+                {row.promisedDate ? row.promisedDate.split("T")[0] : "—"}
+              </span>
+            );
           }
           return (
             <div
@@ -723,6 +801,14 @@ export const SalesRepDailyLogPage: React.FC = () => {
         header: "Remarks / Notes",
         width: "2.4fr",
         render: (row, index, update) => {
+          const editable = isRowEditable(row);
+          if (!editable) {
+            return (
+              <span className="text-xs text-ink px-2 truncate block">
+                {row.remarks || "—"}
+              </span>
+            );
+          }
           return (
             <input
               type="text"
@@ -735,7 +821,7 @@ export const SalesRepDailyLogPage: React.FC = () => {
                   e.preventDefault();
                   e.stopPropagation();
                   const nextRowIndex = index + 1;
-                  if (nextRowIndex >= entries.length) {
+                  if (canCreate && nextRowIndex >= entries.length) {
                     setEntries((prev) => [...prev, { ...EMPTY_ROW }]);
                   }
                   setTimeout(() => {
@@ -758,13 +844,13 @@ export const SalesRepDailyLogPage: React.FC = () => {
                   if (prev) prev.focus();
                 }
               }}
-              className="w-full bg-transparent text-[12px] text-ink outline-none border-none p-0"
+              className="w-full bg-transparent text-[12px] text-ink outline-none border-none p-0 placeholder:text-ink-subtle/50"
             />
           );
         },
       },
     ];
-  }, [customerAutocompleteOptions, customerMap, entries.length]);
+  }, [customerAutocompleteOptions, customerMap, entries, isRowEditable, canCreate]);
 
   return (
     <div className="w-full flex-1 flex flex-col min-h-0 sales-rep-daily-compact">
@@ -937,13 +1023,15 @@ export const SalesRepDailyLogPage: React.FC = () => {
               />
             )}
 
-            <CustomButton
-              text={repRemindersCount > 0 ? `Reminders (${repRemindersCount})` : "Reminders"}
-              icon={FaBell}
-              variant="secondary"
-              size="sm"
-              onClick={handleOpenReminders}
-            />
+            {canViewReminders && (
+              <CustomButton
+                text={repRemindersCount > 0 ? `Reminders (${repRemindersCount})` : "Reminders"}
+                icon={FaBell}
+                variant="secondary"
+                size="sm"
+                onClick={handleOpenReminders}
+              />
+            )}
           </div>
         </div>
 
@@ -970,16 +1058,27 @@ export const SalesRepDailyLogPage: React.FC = () => {
             <div className="py-12 flex justify-center">
               <CommonLoader text="Loading daily route entries..." />
             </div>
+          ) : entries.length === 0 ? (
+            <div className="flex-1 flex flex-col items-center justify-center py-16 text-center border border-dashed border-line rounded-xl bg-card/40">
+              <p className="text-sm font-medium text-ink-muted">
+                No route entries logged for this date.
+              </p>
+              {!canCreate && (
+                <p className="text-xs text-ink-subtle mt-1">
+                  You have read-only access (ADD permission is required to create new entries).
+                </p>
+              )}
+            </div>
           ) : (
             <div className="flex-1 min-h-0">
               <BusyItemsTable<DailyEntryDraft>
                 columns={routeColumns}
                 rows={entries}
-                onChange={(newRows) => setEntries(newRows)}
-                emptyRow={EMPTY_ROW}
-                onAdd={handleAddRow}
-                onRemove={handleRemoveRow}
-                editable={true}
+                onChange={canCreate || canEdit ? (newRows) => setEntries(newRows) : undefined}
+                emptyRow={canCreate ? EMPTY_ROW : undefined}
+                onAdd={canCreate ? handleAddRow : undefined}
+                onRemove={canDelete ? handleRemoveRow : undefined}
+                editable={canCreate || canEdit}
                 visibleRows={8}
                 rowHeight={40}
                 showTotals={[
@@ -1076,12 +1175,12 @@ export const SalesRepDailyLogPage: React.FC = () => {
               </div>
             </div>
 
-            {canEdit && (
+            {(canCreate || canEdit) && (
               <CustomButton
                 text={isSubmitting ? "Saving..." : "Save Sheet"}
                 icon={FaCheck}
                 onClick={handleSaveSheet}
-                disabled={isSubmitting || !selectedRepId}
+                disabled={isSubmitting || !selectedRepId || entries.length === 0}
               />
             )}
           </div>

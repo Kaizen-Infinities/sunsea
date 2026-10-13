@@ -4,6 +4,7 @@ import {
   FaExchangeAlt, FaWarehouse, FaChartBar,
   FaCalendarCheck, FaTachometerAlt,
   FaLock, FaKey, FaChevronDown, FaChevronRight,
+  FaUserTie,
 } from "react-icons/fa";
 import { toast } from "react-toastify";
 import SelectInput from "../../../components/form/SelectInput/SelectInput";
@@ -64,6 +65,14 @@ const SECTION_STYLE: Record<string, {
     badgeInactive: "bg-amber-500/15 text-amber-400",
     iconClass: "text-amber-400",
     hex: "#d97706",
+  },
+  "sales-reps": {
+    activeBg: "bg-blue-600",
+    activeShadow: "shadow-blue-600/30",
+    badgeActive: "bg-white/20 text-white",
+    badgeInactive: "bg-blue-500/15 text-blue-400",
+    iconClass: "text-blue-400",
+    hex: "#2563eb",
   },
   production: {
     activeBg: "bg-rose-600",
@@ -162,6 +171,17 @@ const MODULE_GROUPS: ModuleGroup[] = [
       { key: "sales-returns", label: "Sales Return (Cr. Note)" },
       { key: "purchase-returns", label: "Purchase Return (Dr. Note)" },
       { key: "vouchers", label: "Payment / Receipt / Journal / Contra / Expenses" },
+    ],
+  },
+  {
+    id: "sales-reps",
+    groupName: "Sales Reps",
+    icon: <FaUserTie />,
+    colorId: "sales-reps",
+    modules: [
+      { key: "sales-reps", label: "Sales Representatives (Master)" },
+      { key: "sales-rep-daily-log", label: "Daily Route & Collection Sheet" },
+      { key: "sales-rep-reminders", label: "Follow-up Reminders" },
     ],
   },
   {
