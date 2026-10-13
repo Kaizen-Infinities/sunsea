@@ -19,15 +19,15 @@ const SearchInput: React.FC<SearchInputProps> = ({
 }) => {
     return (
         <div
-            className={`relative flex-grow ${fullWidthOnMobileOnly ? "lg:flex-grow-0" : ""
+            className={`relative flex-grow ${fullWidthOnMobileOnly ? "sm:flex-grow-0" : ""
                 } ${className}`}
         >
-            <FaSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-subtle text-sm" />
+            <FaSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-subtle text-xs min-[992px]:text-sm pointer-events-none" />
             <input
                 type="text"
                 data-search-input
-                className={`w-full ${fullWidthOnMobileOnly ? "lg:w-64" : ""
-                    } pl-10 pr-4 py-2 border border-line-soft bg-card-2 text-ink placeholder:text-ink-subtle rounded-lg text-sm
+                className={`w-full ${fullWidthOnMobileOnly ? "sm:w-64" : ""
+                    } pl-8 min-[992px]:pl-10 pr-3 min-[992px]:pr-4 py-1.5 min-[992px]:py-2 border border-line-soft bg-card-2 text-ink placeholder:text-ink-subtle rounded-lg text-xs min-[992px]:text-sm
                     focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent transition-all`}
                 placeholder={placeholder}
                 value={value}

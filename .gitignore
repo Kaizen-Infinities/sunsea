@@ -99,6 +99,12 @@ yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
+# Playwright Test Artifacts
+playwright-report/
+test-results/
+blob-report/
+playwright/.cache/
+
 
 # ============================================================
 # OS & EDITOR
@@ -140,9 +146,38 @@ tmp/
 temp/
 .cache/
 
+# Command & AI Tools
 Command 
 .claude/
 .agent/ 
 
+# Root-only Package & Lint Configuration
+/package.json
+/package-lock.json
+/.lintstagedrc.json
+/.husky/
+
 CLAUDE.md
 SUNSEA_ERP_FLOW.html
+
+
+
+app
+
+# ============================================================
+# DOCKER CONFIGURATION
+# ============================================================
+compose.yaml
+docker-compose*.yml
+.dockerignore
+.env.example
+backend/Dockerfile
+backend/Dockerfile.dev
+backend/.dockerignore
+backend/docker-entrypoint.sh
+backend/docker-entrypoint.dev.sh
+frontend/Dockerfile
+frontend/Dockerfile.dev
+frontend/.dockerignore
+frontend/nginx.conf
+.github/

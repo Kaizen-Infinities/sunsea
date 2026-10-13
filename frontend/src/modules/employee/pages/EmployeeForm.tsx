@@ -661,14 +661,71 @@ const EmployeeForm: React.FC = () => {
     setErrors(e);
     if (Object.keys(e).length > 0) {
       toast.error(Object.values(e)[0]);
+
+      // Switch to the tab where the first error occurred
+      const tab0Fields = ["empCode", "fullName", "aadhaarNumber", "panNumber", "drivingLicense"];
+      const tab1Fields = ["officialMobile", "officialEmail", "departmentId", "roleId", "username", "password"];
+      const tab2Fields = ["monthlySalary", "weeklySalary", "dailySalary", "hourlySalary", "uanNumber", "esiNumber", "bankName", "bankBranch", "accountNumber", "ifscCode", "accountHolderName", "otherAllowance"];
+
+      const firstErrField = Object.keys(e)[0];
+      if (tab0Fields.includes(firstErrField)) {
+        setActiveTab(0);
+      } else if (tab1Fields.includes(firstErrField)) {
+        setActiveTab(1);
+      } else if (tab2Fields.includes(firstErrField)) {
+        setActiveTab(2);
+      }
+
+      setTimeout(() => {
+        const errorInput = tabContentRef.current?.querySelector<HTMLElement>(
+          `[name="${firstErrField}"], input[name="${firstErrField}"]`
+        );
+        errorInput?.focus();
+      }, 100);
+
       return false;
     }
     return true;
   };
 
+  const isSalaryValid = useMemo(() => {
+    const st = (form.salaryType || "").toUpperCase();
+    if (st === "MONTHLY") return Boolean(form.monthlySalary);
+    if (st === "WEEKLY") return Boolean(form.weeklySalary);
+    if (st === "DAILY") return Boolean(form.dailySalary);
+    if (st === "HOURLY") return Boolean(form.hourlySalary);
+    return true;
+  }, [form.salaryType, form.monthlySalary, form.weeklySalary, form.dailySalary, form.hourlySalary]);
+
+  const isBankValid = useMemo(() => {
+    if (form.paymentMode !== "BANK") return true;
+    return Boolean(
+      form.bankName.trim() &&
+      form.bankBranch.trim() &&
+      form.accountNumber.trim() &&
+      form.ifscCode.trim() &&
+      form.accountHolderName.trim()
+    );
+  }, [form.paymentMode, form.bankName, form.bankBranch, form.accountNumber, form.ifscCode, form.accountHolderName]);
+
+  const isFormValid = Boolean(
+    form.empCode.trim() &&
+    form.fullName.trim() &&
+    form.departmentId &&
+    (!form.createLoginAccount || (
+      form.roleId.trim() &&
+      form.username.trim() &&
+      form.username.trim().length >= 3 &&
+      (isEdit || (form.password.trim() && form.password.trim().length >= 8))
+    )) &&
+    isSalaryValid &&
+    isBankValid
+  );
+
   // ── submit
   const handleSubmit = async () => {
-    if (!validate() || isSubmitting) return;
+    if (isSubmitting || isLoading || isSavingDraft) return;
+    if (!validate()) return;
     if (isEdit && !id) return;
     setIsSubmitting(true);
 
@@ -831,7 +888,7 @@ const EmployeeForm: React.FC = () => {
 
   // ── Save Draft (empCode required, other fields optional) ──────────────────
   const handleSaveDraft = async () => {
-    if (isSavingDraft || isSubmitting) return;
+    if (isSavingDraft || isSubmitting || isLoading) return;
     if (!form.empCode.trim()) {
       setErrors((p) => ({ ...p, empCode: "Employee code is required" }));
       toast.error("Employee code is required to save draft");
@@ -1077,38 +1134,11 @@ const EmployeeForm: React.FC = () => {
   const renderTab0 = () => (
     <div>
       <SectionHeader icon={FaUser} title="Basic Information" />
-      <div className="flex gap-6 items-start">
-        <div className="flex-1">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-6 gap-y-3 md:gap-y-4">
-            <TextInput label="Employee Code" name="empCode" value={form.empCode} onChange={handleChange} required error={errors.empCode} placeholder="e.g. EMP001" />
-            <TextInput label="Employee Name" name="fullName" value={form.fullName} onChange={handleChange} required error={errors.fullName} placeholder="Full name" />
-            <SelectInput label="Gender" name="gender" value={form.gender} onChange={handleChange}
-              defaultOptionLabel="Select Gender"
-              options={[{ value: "male", label: "Male" }, { value: "female", label: "Female" }, { value: "other", label: "Other" }]} />
-            <DatePickerCalendar label="Date of Birth" name="dateOfBirth" value={form.dateOfBirth}
-              onChange={handleChange} placeholder="Select DOB" maxDate={new Date()} />
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-6 gap-y-3 md:gap-y-4 mt-3">
-            <TextInput label="Age (years)" name="_age" value={age} onChange={() => {}} disabled placeholder="Auto-calculated" />
-            <SelectInput label="Blood Group" name="bloodGroup" value={form.bloodGroup} onChange={handleChange}
-              defaultOptionLabel="Select Blood Group"
-              options={["A+","A-","B+","B-","O+","O-","AB+","AB-"].map((g) => ({ value: g, label: g }))} />
-            <SelectInput label="Marital Status" name="maritalStatus" value={form.maritalStatus} onChange={handleChange}
-              defaultOptionLabel="Select Status"
-              options={["Single","Married","Divorced","Widowed"].map((s) => ({ value: s.toLowerCase(), label: s }))} />
-            <SelectInput label="Employee Status" name="employeeStatus" value={form.employeeStatus} onChange={handleChange}
-              options={[
-                { value: "active", label: "Active" }, { value: "inactive", label: "Inactive" },
-                { value: "resigned", label: "Resigned" }, { value: "retired", label: "Retired" },
-                { value: "terminated", label: "Terminated" },
-              ]} />
-          </div>
-        </div>
-
-        {/* Right side — Profile Photo */}
-        <div className="flex-shrink-0 flex flex-col items-center gap-2">
+      <div className="flex flex-col min-[992px]:flex-row gap-5 min-[992px]:gap-6 items-center min-[992px]:items-start">
+        {/* Profile Photo: Centered on mobile (<992px), on right side on desktop (>=992px) */}
+        <div className="flex-shrink-0 flex flex-col items-center gap-2 order-first min-[992px]:order-last mx-auto min-[992px]:mx-0 mb-2 min-[992px]:mb-0">
           <div
-            className="w-28 h-28 rounded-full border-2 border-dashed border-line-soft flex items-center justify-center bg-card-2 overflow-hidden cursor-pointer hover:border-primary transition-colors shadow-xs focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-1"
+            className="w-24 h-24 sm:w-28 sm:h-28 rounded-full border-2 border-dashed border-line-soft flex items-center justify-center bg-card-2 overflow-hidden cursor-pointer hover:border-primary transition-colors shadow-xs focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-1"
             onClick={() => photoInputRef.current?.click()}
             tabIndex={0}
             data-nav
@@ -1147,6 +1177,31 @@ const EmployeeForm: React.FC = () => {
             <p className="text-[10px] text-emerald-600">New: {form.photoFile.name}</p>
           )}
           <input ref={photoInputRef} type="file" accept="image/*" className="hidden" onChange={handlePhotoChange} />
+        </div>
+
+        <div className="flex-1 w-full">
+          <div className="grid grid-cols-1 sm:grid-cols-2 min-[992px]:grid-cols-4 gap-x-4 sm:gap-x-6 gap-y-3 md:gap-y-4">
+            <TextInput label="Employee Code" name="empCode" value={form.empCode} onChange={handleChange} required error={errors.empCode} placeholder="e.g. EMP001" />
+            <TextInput label="Employee Name" name="fullName" value={form.fullName} onChange={handleChange} required error={errors.fullName} placeholder="Full name" />
+            <SelectInput label="Gender" name="gender" value={form.gender} onChange={handleChange}
+              defaultOptionLabel="Select Gender"
+              options={[{ value: "male", label: "Male" }, { value: "female", label: "Female" }, { value: "other", label: "Other" }]} />
+            <DatePickerCalendar label="Date of Birth" name="dateOfBirth" value={form.dateOfBirth}
+              onChange={handleChange} placeholder="Select DOB" maxDate={new Date()} />
+            <TextInput label="Age (years)" name="_age" value={age} onChange={() => {}} disabled placeholder="Auto-calculated" />
+            <SelectInput label="Blood Group" name="bloodGroup" value={form.bloodGroup} onChange={handleChange}
+              defaultOptionLabel="Select Blood Group"
+              options={["A+","A-","B+","B-","O+","O-","AB+","AB-"].map((g) => ({ value: g, label: g }))} />
+            <SelectInput label="Marital Status" name="maritalStatus" value={form.maritalStatus} onChange={handleChange}
+              defaultOptionLabel="Select Status"
+              options={["Single","Married","Divorced","Widowed"].map((s) => ({ value: s.toLowerCase(), label: s }))} />
+            <SelectInput label="Employee Status" name="employeeStatus" value={form.employeeStatus} onChange={handleChange}
+              options={[
+                { value: "active", label: "Active" }, { value: "inactive", label: "Inactive" },
+                { value: "resigned", label: "Resigned" }, { value: "retired", label: "Retired" },
+                { value: "terminated", label: "Terminated" },
+              ]} />
+          </div>
         </div>
       </div>
     </div>
@@ -1418,26 +1473,25 @@ const EmployeeForm: React.FC = () => {
     <div className="w-full">
       <div className="bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
         {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 px-5 py-4 border-b border-line">
-          <div className="flex flex-col">
-            <h2 className="text-xl font-bold text-ink flex items-start">
-              {isEdit ? "Edit Employee" : "Create Employee"}
+        <div className="flex items-center justify-between gap-2.5 sm:gap-3 px-3.5 sm:px-5 py-3 sm:py-4 border-b border-line">
+          <div className="flex flex-col min-w-0">
+            <h2 className="text-xs sm:text-sm min-[992px]:text-base font-bold text-ink flex items-center gap-1.5 flex-nowrap truncate">
+              <span className="truncate">{isEdit ? "Edit Employee" : "Create Employee"}</span>
               {isEdit && (form.empCode || form.fullName) && (
-                <span className="text-purple-400 text-sm ml-1.5 mt-0.5 leading-none font-mono">
+                <span className="text-purple-400 text-[11px] sm:text-xs min-[992px]:text-sm leading-none font-mono shrink-0">
                   *{form.empCode}
                 </span>
               )}
             </h2>
             {isEdit && <RecordAuditInfo auditData={auditInfo} title="Employee" />}
           </div>
-          <div className="flex items-center gap-3">
+          <div className="shrink-0 flex items-center gap-2">
             <BackButton />
-          
           </div>
         </div>
 
         {/* Tab navigation */}
-        <div className="px-5 overflow-x-auto border-b border-line">
+        <div className="px-3.5 sm:px-5 overflow-x-auto border-b border-line">
           <div
             className="flex gap-0 min-w-max"
             onKeyDown={(e) => {
@@ -1454,7 +1508,7 @@ const EmployeeForm: React.FC = () => {
                   type="button"
                   onClick={() => setActiveTab(tab.id)}
                   className={`
-                    flex items-center gap-1.5 px-4 py-3 text-[11px] font-semibold uppercase tracking-wide
+                    flex items-center gap-1.5 px-3 sm:px-4 py-2.5 sm:py-3 text-[10px] sm:text-[11px] font-semibold uppercase tracking-wide
                     border-b-2 transition-all duration-200 whitespace-nowrap
                     ${isActive
                       ? "border-primary text-primary bg-primary/5"
@@ -1471,17 +1525,17 @@ const EmployeeForm: React.FC = () => {
         </div>
 
         {/* Tab content */}
-        <div ref={tabContentRef} onKeyDown={handleFormKeyDown} className="px-5 py-3 min-h-[350px]">
+        <div ref={tabContentRef} onKeyDown={handleFormKeyDown} className="px-3.5 sm:px-5 py-3 min-h-[300px]">
           {tabRenderers[activeTab]()}
         </div>
 
         {/* Footer navigation */}
-        <div className="border-t border-line px-5 py-3 flex items-center justify-between">
+        <div className="border-t border-line px-3.5 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-2.5">
           <button
             type="button"
             disabled={activeTab === 0}
             onClick={() => setActiveTab((p) => Math.max(0, p - 1))}
-            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition-all
+            className={`flex items-center gap-2 px-3 sm:px-4 py-1.5 sm:py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all
               ${activeTab === 0
                 ? "text-ink-subtle cursor-not-allowed"
                 : "text-ink-muted hover:bg-card-2 border border-line-soft"
@@ -1490,26 +1544,26 @@ const EmployeeForm: React.FC = () => {
             <FaChevronLeft size={12} /> Previous
           </button>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs text-ink-muted font-medium">
               {activeTab + 1} / {TABS.length}
             </span>
             {(!isEdit || isOriginallyDraft) && (
               <button
                 type="button"
-                disabled={isSavingDraft}
+                disabled={isSavingDraft || isSubmitting || isLoading || !form.empCode.trim()}
                 onClick={handleSaveDraft}
-                className="flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold text-amber-700 bg-amber-50 border border-amber-200 hover:bg-amber-100 transition-colors disabled:opacity-50"
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-amber-700 bg-amber-50 border border-amber-200 hover:bg-amber-100 transition-colors disabled:opacity-50"
               >
                 <FaRegSave size={13} />
                 {isSavingDraft ? "Saving..." : "Save Draft"}
               </button>
             )}
             <CustomButton
-              text={isSubmitting ? "Saving..." : (isEdit ? "Save Changes" : "Save Employee")}
+              text={isSubmitting || isLoading ? (isEdit ? "Saving..." : "Saving...") : (isEdit ? "Save Changes" : "Save Employee")}
               icon={FaSave}
               type="button"
-              disabled={isSubmitting}
+              disabled={isSubmitting || isLoading || isSavingDraft || !isFormValid}
               onClick={handleSubmit}
             />
           </div>
@@ -1520,14 +1574,14 @@ const EmployeeForm: React.FC = () => {
               data-nav
               onClick={() => setActiveTab((p) => Math.min(TABS.length - 1, p + 1))}
               title="Next Tab (Alt + Right Arrow or Alt + N)"
-              className="flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold text-white bg-primary hover:bg-primary/90 focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 shadow-xs transition-all cursor-pointer active:scale-95"
+              className="flex items-center gap-1.5 px-3 sm:px-4 py-1.5 sm:py-2 rounded-lg text-xs font-bold text-white bg-primary hover:bg-primary/90 focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 shadow-xs transition-all cursor-pointer active:scale-95"
             >
               <span>Next</span>
               <span className="text-[9.5px] font-mono font-bold text-white/90 ml-1 px-1.5 py-0.5 rounded bg-white/20 border border-white/25">Alt+Right</span>
               <FaChevronRight size={11} />
             </button>
           ) : (
-            <div className="w-24" />
+            <div className="w-16 hidden sm:block" />
           )}
         </div>
       </div>

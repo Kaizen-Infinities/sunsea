@@ -79,3 +79,20 @@
 :root[data-theme="dark"] .image-upload-placeholder {
   color: var(--color-ink-subtle, #64748B);
 }
+
+@media screen and (max-width: 991px) {
+  .image-upload-wrapper {
+    gap: 10px;
+  }
+  .image-upload-box {
+    width: 80px;
+    height: 80px;
+    min-width: 80px;
+  }
+  .image-upload-label {
+    font-size: 13px;
+  }
+  .image-upload-hint {
+    font-size: 11px;
+  }
+}

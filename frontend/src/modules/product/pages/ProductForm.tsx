@@ -646,9 +646,19 @@ const ProductForm: React.FC = () => {
         return () => window.removeEventListener("keydown", handleEscape, { capture: true });
     }, [handleResume, navigate]);
 
+    const isFormValid = Boolean(
+        formData.productName.trim() &&
+        formData.categoryId &&
+        formData.weightPerPiece.toString().trim() &&
+        formData.openingStockQty.toString().trim() &&
+        formData.openingStockStoreId.toString().trim() &&
+        formData.minimumQty.toString().trim() &&
+        (isEditMode || formData.productCode.trim())
+    );
+
     const handleSubmit = async (e?: React.FormEvent) => {
         if (e?.preventDefault) e.preventDefault();
-        if (isSubmitting) return;
+        if (isSubmitting || isLoadingData) return;
 
         if (!validateForm()) return;
 
@@ -1052,22 +1062,29 @@ const ProductForm: React.FC = () => {
             <div className="bg-card rounded-xl shadow-xs border border-line-soft overflow-visible">
 
                 {/* ── Page Header ── */}
-                <div className="px-5 py-3 border-b border-line-soft flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-                    <div className="flex flex-col">
-                        <h2 className="text-base font-bold text-ink">{isEditMode ? "Edit Product" : "Create Product"}</h2>
+                <div className="px-3.5 sm:px-5 py-3 border-b border-line-soft flex items-center justify-between gap-2.5 sm:gap-3">
+                    <div className="flex flex-col min-w-0">
+                        <h2 className="text-xs sm:text-sm min-[992px]:text-base font-bold text-ink flex items-center gap-1.5 flex-nowrap truncate">
+                            <span className="truncate">{isEditMode ? "Edit Product" : "Create Product"}</span>
+                            {formData.productCode && (
+                                <span className="text-purple-400 text-[11px] sm:text-xs min-[992px]:text-sm leading-none font-mono shrink-0">*{formData.productCode}</span>
+                            )}
+                        </h2>
                         {isEditMode && <RecordAuditInfo auditData={auditInfo} title="Product" />}
                     </div>
-                    <BackButton
-                        text="Back to List"
-                        onClick={() => {
-                            if (isDirty) {
-                                lastFocusedRef.current = document.activeElement as HTMLElement;
-                                setSaveConfirmOpen(true);
-                            } else {
-                                navigate("/products");
-                            }
-                        }}
-                    />
+                    <div className="shrink-0">
+                        <BackButton
+                            text="Back to List"
+                            onClick={() => {
+                                if (isDirty) {
+                                    lastFocusedRef.current = document.activeElement as HTMLElement;
+                                    setSaveConfirmOpen(true);
+                                } else {
+                                    navigate("/products");
+                                }
+                            }}
+                        />
+                    </div>
                 </div>
 
                 <form ref={formRef} onSubmit={handleSubmit} onKeyDown={handleFormKeyDown} className="px-5 py-3 space-y-3" noValidate>
@@ -1078,7 +1095,6 @@ const ProductForm: React.FC = () => {
                             <h3 className="text-xs font-bold text-ink uppercase tracking-wide">Basic Product Details</h3>
                         </div>
                         <div className="grid grid-cols-4 gap-x-4 gap-y-1.5">
-                            <TextInput label="Product Code" name="productCode" value={formData.productCode} placeholder="e.g. PRD-001" required onChange={handleChange} disabled />
                             <TextInput label="Product Name" name="productName" value={formData.productName} placeholder="e.g. Plastic Bucket 20L" required onChange={handleChange} error={errors.productName} />
                             <SelectInput label="Category" name="categoryId" value={formData.categoryId} options={categoryOptions} defaultOptionLabel="-- Select Category --" required onChange={handleChange} error={errors.categoryId} disabled={isEditMode} />
                             <SelectInput label="Product Type" name="productType" value={formData.productType} options={[{ value: "PRODUCTION", label: "Production" }, { value: "SALES_PRODUCTION", label: "Sales Production" }]} required onChange={handleChange} error={errors.productType} />
@@ -1246,10 +1262,10 @@ const ProductForm: React.FC = () => {
                             <CustomButton text="Clear" icon={FaEraser} onClick={handleClear} variant="secondary" disabled={isSubmitting} />
                         )}
                         <CustomButton
-                            text={isSubmitting ? "Saving..." : (isEditMode ? "Save Changes" : "Save Product")}
+                            text={isSubmitting || isLoadingData ? (isEditMode ? "Saving..." : "Saving...") : (isEditMode ? "Save Changes" : "Save Product")}
                             icon={FaSave}
                             type="submit"
-                            disabled={isSubmitting}
+                            disabled={isSubmitting || isLoadingData || !isFormValid}
                         />
                     </div>
                 </form>

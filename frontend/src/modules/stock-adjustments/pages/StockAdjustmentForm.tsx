@@ -1133,16 +1133,18 @@ const StockAdjustmentForm: React.FC = () => {
     <div className="w-full mx-auto">
       <div className="max-w-[1300px] xl:mr-auto bg-card rounded-2xl shadow-sm border border-line overflow-visible">
         {/* Page Header */}
-        <div className="px-5 py-3 border-b border-line">
-          <div className="flex items-center justify-between gap-3">
-            <h2 className="text-base font-bold text-ink">
-              {isEditMode ? "Edit Stock Adjustment" : "New Stock Adjustment"}
+        <div className="flex items-center justify-between gap-2.5 sm:gap-3 px-3.5 sm:px-6 py-3 sm:py-4 border-b border-line">
+          <div className="flex flex-col min-w-0">
+            <h2 className="text-xs sm:text-sm min-[992px]:text-base font-bold text-ink flex items-center gap-1.5 flex-nowrap truncate">
+              <span className="truncate">{isEditMode ? "Edit Stock Adjustment" : "New Stock Adjustment"}</span>
             </h2>
+          </div>
+          <div className="shrink-0">
             <BackButton text="Back" onClick={handleExit} />
           </div>
         </div>
 
-        <form ref={formRef} onSubmit={(e) => e.preventDefault()} onKeyDown={handleFormKeyDown} className="px-5 py-4 space-y-4" noValidate>
+        <form ref={formRef} onSubmit={(e) => e.preventDefault()} onKeyDown={handleFormKeyDown} className="px-3.5 sm:px-6 py-3 sm:py-4 space-y-4" noValidate>
           {/* Section 1: Adjustment Information */}
           <div className="mb-4">
             
@@ -1296,7 +1298,7 @@ const StockAdjustmentForm: React.FC = () => {
           )}
 
           {/* Form Actions */}
-          <div className="flex items-center justify-between pt-4 mt-4 border-t border-line">
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-4 mt-4 border-t border-line">
             <div>
               {!isPMI && validItemsCount > 0 && (
                 <CustomButton
@@ -1308,7 +1310,7 @@ const StockAdjustmentForm: React.FC = () => {
                 />
               )}
             </div>
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
               <CustomButton
                 text="Cancel"
                 icon={FaEraser}

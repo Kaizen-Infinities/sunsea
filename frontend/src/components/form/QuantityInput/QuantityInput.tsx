@@ -88,17 +88,17 @@ const QuantityInput: React.FC<QuantityInputProps> = ({
   const primaryUom = uomList.length > 0 ? uomList[0] : "";
 
   return (
-    <div className={`w-full group ${horizontal ? "flex items-start gap-3" : (!hideLabel ? "mb-4" : "")}`}>
+    <div className={`w-full group ${horizontal ? "flex items-start gap-3" : (!hideLabel ? "mb-3 min-[992px]:mb-4" : "")}`}>
       {!hideLabel && (
         <label
           className={`
             flex items-center gap-[6px]
-            text-xs font-extrabold uppercase
+            text-[11px] min-[992px]:text-xs font-extrabold uppercase
             tracking-[0.5px]
             transition-colors duration-250
             ${error ? "text-red-400" : "text-ink"}
             group-focus-within:text-primary
-            ${horizontal ? "shrink-0 w-[140px] mb-0 pt-[10px]" : "mb-2"}
+            ${horizontal ? "shrink-0 w-[140px] mb-0 pt-[8px]" : "mb-1.5 min-[992px]:mb-2"}
           `}
         >
           <span>{label}</span>
@@ -108,7 +108,7 @@ const QuantityInput: React.FC<QuantityInputProps> = ({
         </label>
       )}
 
-      <div className={`flex relative rounded-md h-10 border border-line-soft focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20 overflow-hidden transition-all bg-card-2 ${horizontal ? "flex-1" : ""}`}>
+      <div className={`flex relative rounded-md h-8.5 min-[992px]:h-10 border border-line-soft focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20 overflow-hidden transition-all bg-card-2 ${horizontal ? "flex-1" : ""}`}>
         <input
           name={name}
           data-nav
@@ -118,7 +118,7 @@ const QuantityInput: React.FC<QuantityInputProps> = ({
           disabled={disabled || !primaryUom}
           placeholder="0.00"
           step={step || "any"}
-          className={`flex-1 min-w-0 bg-transparent px-2 py-2 text-sm font-semibold text-ink placeholder:text-ink-subtle placeholder:font-normal focus:outline-none border-r border-line-soft h-full [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none ${disabled ? "bg-card-2/50 opacity-60 cursor-not-allowed text-ink-subtle" : ""}`}
+          className={`flex-1 min-w-0 bg-transparent px-2.5 py-1 text-xs min-[992px]:text-sm font-semibold text-ink placeholder:text-ink-subtle placeholder:font-normal focus:outline-none border-r border-line-soft h-full [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none ${disabled ? "bg-card-2/50 opacity-60 cursor-not-allowed text-ink-subtle" : ""}`}
         />
         {uomList.length > 1 ? (
           <select

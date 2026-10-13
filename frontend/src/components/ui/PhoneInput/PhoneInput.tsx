@@ -95,7 +95,7 @@ export const SinglePhoneField: React.FC<SinglePhoneFieldProps> = ({
             <div className="flex items-center gap-2">
                 <div className={`
                     relative flex-1 flex items-center gap-2
-                    h-10 px-4 border rounded-[10px] bg-card-2
+                    h-8.5 min-[992px]:h-10 px-3 min-[992px]:px-4 border rounded-[8px] min-[992px]:rounded-[10px] bg-card-2
                     transition-all duration-250
                     ${error
                         ? "border-red-500 focus-within:border-red-500 focus-within:ring-4 focus-within:ring-red-500/15"
@@ -103,7 +103,7 @@ export const SinglePhoneField: React.FC<SinglePhoneFieldProps> = ({
                     }
                 `}>
                     {/* Country Code with Flag */}
-                    <div className="flex items-center gap-1.5 shrink-0 select-none text-[15px] font-semibold text-ink-subtle border-r border-line-soft pr-2">
+                    <div className="flex items-center gap-1.5 shrink-0 select-none text-xs min-[992px]:text-[15px] font-semibold text-ink-subtle border-r border-line-soft pr-2">
                         {/* <span className="text-base">🇮🇳</span> */}
                         <span>+91</span>
                     </div>
@@ -119,7 +119,7 @@ export const SinglePhoneField: React.FC<SinglePhoneFieldProps> = ({
                         value={displayValue}
                         onChange={handleInputChange}
                         onBlur={onBlur}
-                        className="flex-1 h-full border-none outline-none bg-transparent text-[15px] font-semibold text-ink placeholder:text-ink-subtle/60 p-0"
+                        className="flex-1 h-full border-none outline-none bg-transparent text-xs min-[992px]:text-[15px] font-semibold text-ink placeholder:text-ink-subtle/60 p-0"
                     />
                 </div>
 
@@ -130,13 +130,13 @@ export const SinglePhoneField: React.FC<SinglePhoneFieldProps> = ({
                         aria-label="Remove phone number"
                         className="
                             flex items-center justify-center
-                            w-9 h-9 rounded-[10px] shrink-0
+                            w-7.5 h-7.5 min-[992px]:w-9 min-[992px]:h-9 rounded-[8px] min-[992px]:rounded-[10px] shrink-0
                             border border-line-soft text-ink-subtle
                             hover:border-red-400 hover:text-red-500 hover:bg-red-500/10
                             transition-colors duration-200
                         "
                     >
-                        <X size={16} />
+                        <X size={14} />
                     </button>
                 )}
             </div>
@@ -454,7 +454,7 @@ const IndiaPhoneInput: React.FC<IndiaPhoneInputProps> = (props) => {
         return (
             <div className={`group w-full ${multiHorizontal ? "flex items-center gap-3" : ""}`} ref={wrapperRef}>
                 {label && (
-                    <label className={`flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-[0.5px] transition-colors duration-250 ${displayError ? 'text-red-500' : 'text-ink'} group-focus-within:text-primary ${multiHorizontal ? "shrink-0 w-[140px] mb-0" : "mb-2"}`}>
+                    <label className={`flex items-center gap-1.5 text-[11px] min-[992px]:text-xs font-extrabold uppercase tracking-[0.5px] transition-colors duration-250 ${displayError ? 'text-red-500' : 'text-ink'} group-focus-within:text-primary ${multiHorizontal ? "shrink-0 w-[140px] mb-0" : "mb-1.5 min-[992px]:mb-2"}`}>
                         <span>{label}</span>
                         {required && <span className="text-[#e53935] ml-0.5">*</span>}
                     </label>
@@ -469,22 +469,23 @@ const IndiaPhoneInput: React.FC<IndiaPhoneInputProps> = (props) => {
                         onClick={() => setIsOpen((prev) => !prev)}
                         onKeyDown={handleTriggerKeyDown}
                         className={`
-                            w-full min-h-10 pl-4 pr-3 py-1.5
+                            w-full min-h-8.5 min-[992px]:min-h-10 pl-3 min-[992px]:pl-4 pr-3 py-1 min-[992px]:py-1.5
                             flex items-center justify-between gap-2
-                            border rounded-md bg-card-2
-                            text-[15px] font-semibold text-ink text-left
+                            border rounded-[5px] bg-card-2
+                            text-xs min-[992px]:text-[15px] font-semibold text-ink text-left
+                            outline-none
                             transition-all duration-250
                             ${displayError
                                 ? 'border-red-500 focus:border-red-500 focus:ring-4 focus:ring-red-500/15'
                                 : isOpen
                                     ? 'border-primary ring-4 ring-primary/15'
-                                    : 'border-line-soft hover:border-line-soft/80'
+                                    : 'border-line-soft hover:border-line-soft/80 focus:border-primary focus:ring-4 focus:ring-primary/15'
                             }
                         `}
                     >
                         <div className="flex items-center gap-1.5 flex-1 text-left overflow-hidden">
                             {entries.length === 0 && (
-                                <span className="text-[15px] font-medium text-[#9ca3af]">
+                                <span className="text-xs min-[992px]:text-[15px] font-medium text-[#9ca3af]">
                                     {placeholder || 'Add mobile numbers'}
                                 </span>
                             )}
@@ -497,7 +498,7 @@ const IndiaPhoneInput: React.FC<IndiaPhoneInputProps> = (props) => {
                                     .replace('Alternative Number', 'Alt')
                                     .replace('WhatsApp Number', 'WA');
                                 return (
-                                    <span className="inline-flex items-center gap-1 shrink-0 pl-2.5 pr-1.5 py-1 rounded-full bg-primary/10 text-primary text-[13px] font-semibold">
+                                    <span className="inline-flex items-center gap-1 shrink-0 pl-2 min-[992px]:pl-2.5 pr-1 min-[992px]:pr-1.5 py-0.5 min-[992px]:py-1 rounded-full bg-primary/10 text-primary text-[11px] min-[992px]:text-[13px] font-semibold">
                                         <span className="font-bold">{shortLabel}:</span>
                                         <span>+91 {shortNum}</span>
                                         <span
@@ -505,15 +506,15 @@ const IndiaPhoneInput: React.FC<IndiaPhoneInputProps> = (props) => {
                                             tabIndex={0}
                                             onClick={(e) => { e.stopPropagation(); handleRemove(0); }}
                                             aria-label={`Remove ${entry.label}`}
-                                            className="flex items-center justify-center w-4 h-4 rounded-full shrink-0 hover:bg-primary/20 transition-colors cursor-pointer"
+                                            className="flex items-center justify-center w-3.5 h-3.5 min-[992px]:w-4 min-[992px]:h-4 rounded-full shrink-0 hover:bg-primary/20 transition-colors cursor-pointer"
                                         >
-                                            <X size={11} />
+                                            <X size={10} />
                                         </span>
                                     </span>
                                 );
                             })()}
                             {entries.length > 1 && (
-                                <span className="inline-flex items-center shrink-0 px-2 py-1 rounded-full bg-slate-100 text-slate-600 text-[12px] font-semibold">
+                                <span className="inline-flex items-center shrink-0 px-1.5 min-[992px]:px-2 py-0.5 min-[992px]:py-1 rounded-full bg-slate-100 text-slate-600 text-[10px] min-[992px]:text-[12px] font-semibold">
                                     +{entries.length - 1} more
                                 </span>
                             )}
@@ -675,12 +676,12 @@ const IndiaPhoneInput: React.FC<IndiaPhoneInputProps> = (props) => {
                     htmlFor={name}
                     className={`
                         flex items-center gap-[6px]
-                        text-xs font-extrabold uppercase
+                        text-[11px] min-[992px]:text-xs font-extrabold uppercase
                         tracking-[0.5px]
                         transition-colors duration-250
                         ${displayError ? "text-red-500" : "text-ink"}
                         group-focus-within:text-primary
-                        ${singleHorizontal ? "shrink-0 w-[140px] mb-0" : "mb-2"}
+                        ${singleHorizontal ? "shrink-0 w-[140px] mb-0" : "mb-1.5 min-[992px]:mb-2"}
                     `}
                 >
                     <span>{label}</span>

@@ -196,7 +196,7 @@ const MachineForm: React.FC = () => {
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
-        if (isSubmitting) return;
+        if (isSubmitting || loading) return;
 
         const payload = {
             ...formData,
@@ -341,30 +341,21 @@ const MachineForm: React.FC = () => {
         <>
             <div className="max-w-[1024px] xl:mr-auto">
                 <div className="bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
-                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 px-5 py-4 border-b border-line">
-                        <div className="flex flex-col">
-                            <h2 className="text-xl font-bold text-ink flex items-start">
-                                {isEdit ? "Edit Machine" : "Create Machine"}
-                                {isEdit && <span className="text-purple-400 text-sm ml-1.5 mt-0.5 leading-none font-mono">*{formData.machineId}</span>}
+                    <div className="flex items-center justify-between gap-2.5 sm:gap-3 px-3.5 sm:px-5 py-3 sm:py-4 border-b border-line">
+                        <div className="flex flex-col min-w-0">
+                            <h2 className="text-xs sm:text-sm min-[992px]:text-base font-bold text-ink flex items-center gap-1.5 flex-nowrap truncate">
+                                <span className="truncate">{isEdit ? "Edit Machine" : "Create Machine"}</span>
+                                {formData.machineId && <span className="text-purple-400 text-[11px] sm:text-xs min-[992px]:text-sm font-mono leading-none shrink-0">*{formData.machineId}</span>}
                             </h2>
                             {isEdit && <RecordAuditInfo auditData={auditInfo} title="Machine" />}
                         </div>
-                        <BackButton text="Back to List" onClick={() => navigate(-1)} />
+                        <div className="shrink-0">
+                            <BackButton text="Back to List" onClick={() => navigate(-1)} />
+                        </div>
                     </div>
 
-                    <form ref={formRef} onSubmit={handleSubmit} onKeyDown={handleFormKeyDown} className="p-5 lg:p-6 space-y-4" noValidate>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 md:gap-x-10 lg:gap-x-16 xl:gap-x-24 gap-y-3 md:gap-y-4 lg:gap-y-5">
-                            <TextInput
-                                label="Machine ID"
-                                name="machineId"
-                                value={formData.machineId}
-                                placeholder="e.g. MAC-01"
-                                required
-                                horizontal
-                                disabled={isEdit}
-                                error={errors.machineId}
-                                onChange={handleChange}
-                            />
+                    <form ref={formRef} onSubmit={handleSubmit} onKeyDown={handleFormKeyDown} className="p-3.5 sm:p-5 lg:p-6 space-y-3.5 sm:space-y-4" noValidate>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 md:gap-x-8 lg:gap-x-12 gap-y-2.5 md:gap-y-4">
                             <TextInput
                                 label="Machine Name"
                                 name="machineName"
@@ -373,6 +364,16 @@ const MachineForm: React.FC = () => {
                                 required
                                 horizontal
                                 error={errors.machineName}
+                                onChange={handleChange}
+                            />
+                            <TextInput
+                                label="Target Temp (°C)"
+                                name="targetTemperature"
+                                type="number"
+                                value={formData.targetTemperature}
+                                placeholder="e.g. 220"
+                                horizontal
+                                error={errors.targetTemperature}
                                 onChange={handleChange}
                             />
                             <SelectInput
@@ -385,7 +386,6 @@ const MachineForm: React.FC = () => {
                                     { label: 'Grinding', value: 'GRINDING' },
                                     { label: 'Mixing', value: 'MIXING' },
                                     { label: 'Printing', value: 'PRINTING' },
-
                                 ]}
                                 required
                                 horizontal
@@ -436,17 +436,7 @@ const MachineForm: React.FC = () => {
                                 error={errors.operatorId}
                                 onChange={handleChange}
                             />
-                            <TextInput
-                                label="Target Temp (°C)"
-                                name="targetTemperature"
-                                type="number"
-                                value={formData.targetTemperature}
-                                placeholder="e.g. 220"
-                                horizontal
-                                error={errors.targetTemperature}
-                                onChange={handleChange}
-                            />
-                            <SelectInput
+                            {/* <SelectInput
                                 label="Active Status"
                                 name="isActive"
                                 value={formData.isActive ? "true" : "false"}
@@ -458,11 +448,11 @@ const MachineForm: React.FC = () => {
                                 horizontal
                                 error={errors.isActive}
                                 onChange={handleChange}
-                            />
+                            /> */}
                         </div>
                     </form>
 
-                    <div className="flex justify-end gap-3 px-5 py-4 border-t border-line">
+                    <div className="flex flex-wrap items-center justify-end gap-2.5 px-3.5 sm:px-5 py-3 sm:py-4 border-t border-line">
                         {!isEdit && (
                             <CustomButton
                                 text="Clear"
@@ -473,10 +463,10 @@ const MachineForm: React.FC = () => {
                             />
                         )}
                         <CustomButton
-                            text={isSubmitting ? (isEdit ? "Updating..." : "Saving...") : (isEdit ? "Update Machine" : "Save Machine")}
+                            text={isSubmitting || loading ? (isEdit ? "Updating..." : "Saving...") : (isEdit ? "Update Machine" : "Save Machine")}
                             icon={FaSave}
                             type="submit"
-                            disabled={isSubmitting}
+                            disabled={isSubmitting || loading || !formData.machineId?.trim() || !formData.machineName?.trim() || !formData.technologyType?.trim() || !formData.machineType?.trim()}
                             onClick={handleSubmit}
                         />
                     </div>

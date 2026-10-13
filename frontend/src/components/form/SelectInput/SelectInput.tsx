@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback } from "react";
 import { createPortal } from "react-dom";
-import { FaChevronDown } from "react-icons/fa";
+import { FaChevronDown, FaTimes } from "react-icons/fa";
 
 interface Option {
   label: string | React.ReactNode;
@@ -140,12 +140,8 @@ const SelectInput: React.FC<SelectInputProps> = ({
 
     onChange(event);
     setIsOpen(false);
+    setSearchTerm("");
   };
-
-  const selectedOption = options.find((o) => String(o.value) === String(value ?? ""));
-  const displayLabel = selectedOption
-    ? (selectedOption.selectedLabel || selectedOption.label)
-    : defaultOptionLabel || "Select an option";
 
   const toPlainText = (v: any): string => {
     if (v === null || v === undefined) return "";
@@ -162,6 +158,12 @@ const SelectInput: React.FC<SelectInputProps> = ({
     return "";
   };
 
+  const selectedOption = options.find((o) => String(o.value) === String(value ?? ""));
+  const selectedText = selectedOption
+    ? toPlainText(selectedOption.selectedLabel || selectedOption.label)
+    : "";
+  const placeholderText = toPlainText(defaultOptionLabel || "Select an option");
+
   const filteredOptions = searchable
     ? options.filter((opt) => toPlainText(opt.selectedLabel || opt.label).toLowerCase().includes(searchTerm.toLowerCase()))
     : options;
@@ -177,19 +179,28 @@ const SelectInput: React.FC<SelectInputProps> = ({
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (!isOpen) {
       if (e.key === "Backspace" || e.key === "Delete") {
+        e.preventDefault();
         if (value) {
-          e.preventDefault();
           const syntheticEvent = {
             target: { name, value: "" },
           } as React.ChangeEvent<HTMLSelectElement>;
           onChange(syntheticEvent);
-          return;
         }
+        return;
       }
-      if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === " ") {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === " " || e.key === "Enter") {
         e.preventDefault();
         updateDropdownPosition();
         setIsOpen(true);
+        setSearchTerm("");
+        return;
+      }
+      if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        updateDropdownPosition();
+        setIsOpen(true);
+        setSearchTerm(e.key);
+        return;
       }
       return;
     }
@@ -218,6 +229,15 @@ const SelectInput: React.FC<SelectInputProps> = ({
           if (!opt.disabled) handleSelect(opt.value, opt.disabled);
         }
         break;
+      case "Backspace":
+        if (searchTerm === "" && value) {
+          e.preventDefault();
+          const syntheticEvent = {
+            target: { name, value: "" },
+          } as React.ChangeEvent<HTMLSelectElement>;
+          onChange(syntheticEvent);
+        }
+        break;
       case "Tab":
         // Close immediately on Tab; let focus move naturally (no preventDefault)
         setIsOpen(false);
@@ -226,6 +246,7 @@ const SelectInput: React.FC<SelectInputProps> = ({
       case "Escape":
         e.preventDefault();
         setIsOpen(false);
+        setSearchTerm("");
         break;
     }
   };
@@ -276,8 +297,8 @@ const SelectInput: React.FC<SelectInputProps> = ({
               ref={triggerRef}
               disabled={disabled}
               data-nav
-              value={isOpen ? searchTerm : toPlainText(displayLabel)}
-              placeholder={toPlainText(displayLabel)}
+              value={isOpen ? searchTerm : selectedText}
+              placeholder={isOpen ? (selectedText || placeholderText) : placeholderText}
               onChange={(e) => {
                 setSearchTerm(e.target.value);
                 if (!isOpen) {
@@ -289,6 +310,7 @@ const SelectInput: React.FC<SelectInputProps> = ({
                 if (!disabled && !isOpen) {
                   updateDropdownPosition();
                   setIsOpen(true);
+                  setSearchTerm("");
                 }
               }}
               onBlur={() => {
@@ -300,12 +322,13 @@ const SelectInput: React.FC<SelectInputProps> = ({
               }}
               onKeyDown={handleKeyDown}
               className={`
-                w-full h-8 sm:h-10 pl-3 sm:pl-4 ${selectedOption?.badge && !isOpen ? "pr-24 sm:pr-28" : "pr-8 sm:pr-10"}
+                w-full h-10 pl-3 sm:pl-4 ${selectedOption?.badge && !isOpen ? "pr-24 sm:pr-28" : selectedOption && !disabled ? "pr-14 sm:pr-16" : "pr-8 sm:pr-10"}
                 border rounded-md outline-none
                 text-xs sm:text-[15px] font-semibold flex items-center justify-between
                 transition-all duration-250 text-left
                 [&:-webkit-autofill]:shadow-[inset_0_0_0px_1000px_var(--color-card-2)] [&:-webkit-autofill]:[-webkit-text-fill-color:var(--color-ink)]
-                ${selectedOption ? "text-ink" : "text-ink-subtle font-normal"}
+                placeholder:text-ink-subtle/80 placeholder:font-normal
+                ${selectedOption || (isOpen && searchTerm) ? "text-ink" : "text-ink-subtle font-normal"}
                 ${error
                   ? "border-red-500 bg-card-2 focus:border-red-500 focus:ring-4 focus:ring-red-500/15"
                   : "border-line-soft bg-card-2 hover:border-line-soft/80 focus:border-primary focus:ring-4 focus:ring-primary/15"
@@ -328,11 +351,11 @@ const SelectInput: React.FC<SelectInputProps> = ({
               }}
               onKeyDown={handleKeyDown}
               className={`
-                w-full h-8 sm:h-10 pl-3 sm:pl-4 ${selectedOption?.badge && !isOpen ? "pr-24 sm:pr-28" : "pr-8 sm:pr-10"}
+                w-full h-10 pl-3 sm:pl-4 ${selectedOption?.badge && !isOpen ? "pr-24 sm:pr-28" : selectedOption && !disabled ? "pr-14 sm:pr-16" : "pr-8 sm:pr-10"}
                 border rounded-md outline-none
                 text-xs sm:text-[15px] font-semibold flex items-center justify-between
                 transition-all duration-250 text-left
-                ${selectedOption ? "text-ink" : "text-ink-subtle"}
+                ${selectedOption ? "text-ink" : "text-ink-subtle font-normal"}
                 ${error
                   ? "border-red-500 bg-card-2 focus:border-red-500 focus:ring-4 focus:ring-red-500/15"
                   : "border-line-soft bg-card-2 hover:border-line-soft/80 focus:border-primary focus:ring-4 focus:ring-primary/15"
@@ -341,19 +364,51 @@ const SelectInput: React.FC<SelectInputProps> = ({
                 ${disabled ? "bg-card-2/60 cursor-not-allowed text-ink font-semibold opacity-85" : ""}
               `}
             >
-              <span className="truncate">{displayLabel}</span>
+              <span className="truncate">{selectedOption ? (selectedOption.selectedLabel || selectedOption.label) : placeholderText}</span>
             </button>
           )}
 
-          {selectedOption?.badge && !isOpen && (
-            <div className="absolute right-7 sm:right-9 top-1/2 -translate-y-1/2 pointer-events-none flex items-center z-10">
-              {selectedOption.badge}
-            </div>
-          )}
-
-          <span className="absolute right-2.5 sm:right-4 top-1/2 -translate-y-1/2 text-ink-subtle pointer-events-none">
-            <FaChevronDown className={`text-[10px] sm:text-xs transition-transform duration-200 ${isOpen ? "rotate-180" : ""}`} />
-          </span>
+          <div className="absolute right-2.5 sm:right-3.5 top-1/2 -translate-y-1/2 flex items-center gap-1.5 text-ink-subtle">
+            {selectedOption?.badge && !isOpen && (
+              <div className="pointer-events-none flex items-center z-10 mr-1">
+                {selectedOption.badge}
+              </div>
+            )}
+            {selectedOption && !disabled && (
+              <button
+                type="button"
+                tabIndex={-1}
+                aria-label="Clear selection"
+                title="Clear"
+                className="hover:text-red-400 text-ink-subtle p-0.5 rounded transition-colors cursor-pointer"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  handleSelect("");
+                }}
+              >
+                <FaTimes className="text-[10px] sm:text-xs" />
+              </button>
+            )}
+            <span
+              className="cursor-pointer p-0.5 flex items-center justify-center text-ink-subtle"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (disabled) return;
+                if (!isOpen) {
+                  updateDropdownPosition();
+                  setIsOpen(true);
+                  if (triggerRef.current) triggerRef.current.focus();
+                } else {
+                  setIsOpen(false);
+                  setSearchTerm("");
+                }
+              }}
+            >
+              <FaChevronDown className={`text-[10px] sm:text-xs transition-transform duration-200 ${isOpen ? "rotate-180" : ""}`} />
+            </span>
+          </div>
 
           {/* Custom Dropdown Menu (portal to avoid overflow clipping) */}
           {isOpen && createPortal(
@@ -361,7 +416,10 @@ const SelectInput: React.FC<SelectInputProps> = ({
               <div ref={listRef} className="overflow-y-auto min-h-0 flex-1">
                 {defaultOptionLabel && !searchTerm && (
                   <div
-                    onClick={() => handleSelect("")}
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      handleSelect("");
+                    }}
                     className={`
                       px-4 py-2.5 text-sm cursor-pointer
                       transition-colors duration-150
@@ -379,7 +437,10 @@ const SelectInput: React.FC<SelectInputProps> = ({
                   filteredOptions.map((option, index) => (
                     <div
                       key={index}
-                      onClick={() => handleSelect(option.value, option.disabled)}
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        handleSelect(option.value, option.disabled);
+                      }}
                       className={`
                         px-4 py-2.5 text-sm
                         transition-colors duration-150

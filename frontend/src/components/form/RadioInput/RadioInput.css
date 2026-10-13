@@ -69,3 +69,24 @@
   border-color: #334155;
   background-color: #1C2536;
 }
+
+@media screen and (max-width: 991px) {
+  .radio-group {
+    margin-bottom: 12px;
+  }
+  .radio-label {
+    font-size: 11px;
+    margin-bottom: 8px;
+  }
+  .radio-options {
+    gap: 16px;
+  }
+  .custom-radio .form-check-input {
+    width: 15px;
+    height: 15px;
+  }
+  .custom-radio .form-check-label {
+    font-size: 12px;
+    margin-left: 4px;
+  }
+}

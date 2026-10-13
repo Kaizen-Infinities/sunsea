@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import Logo from "../../../assets/images/sun-sea.webp";
 import {
@@ -21,6 +21,7 @@ import { logoutUser } from "../../../features/auth/authSlice";
 import TextInput from "../../../components/form/TextInput/TextInput";
 import Button from "../../../components/ui/Button/Button";
 import authService from "../../../services/authService";
+import { useFormKeyboardNav } from "../../../hooks/useFormKeyboardNav";
 
 const ForcePasswordReset: React.FC = () => {
     const dispatch = useAppDispatch();
@@ -58,6 +59,32 @@ const ForcePasswordReset: React.FC = () => {
     const [validationError, setValidationError] = useState("");
     const [serverError, setServerError] = useState("");
     const [loading, setLoading] = useState(false);
+
+    // Form ref for keyboard navigation
+    const formRef = useRef<HTMLFormElement>(null);
+    const handleFormNav = useFormKeyboardNav(formRef);
+
+    // Auto-focus first input on mount
+    useEffect(() => {
+        const timer = setTimeout(() => {
+            const first = formRef.current?.querySelector<HTMLElement>('input[name="newPassword"]');
+            first?.focus();
+        }, 250);
+        return () => clearTimeout(timer);
+    }, []);
+
+    // Company logo resolution from API with robust fallback to /loaderimage.png and Logo
+    const logoSrc = company?.logoUrl?.trim() ? company.logoUrl : "/loaderimage.png";
+    const companyDisplayName = company?.companyName && company.companyName !== "Default Company" ? company.companyName : "Sun Sea ERP";
+
+    const handleLogoError = (e: React.SyntheticEvent<HTMLImageElement>) => {
+        const target = e.currentTarget;
+        if (!target.src.endsWith("/loaderimage.png")) {
+            target.src = "/loaderimage.png";
+        } else {
+            target.src = Logo;
+        }
+    };
 
     // Password validation rules
     const hasMinLength = newPassword.length >= 8;
@@ -120,13 +147,26 @@ const ForcePasswordReset: React.FC = () => {
         }
     };
 
+    const handleKeyDown = (e: React.KeyboardEvent<HTMLFormElement>) => {
+        const target = e.target as HTMLElement;
+        const isConfirm = target?.getAttribute("name") === "confirmPassword" || (target as HTMLInputElement)?.name === "confirmPassword";
+
+        if (e.key === "Enter" && isConfirm) {
+            e.preventDefault();
+            handleForceResetPassword(e);
+            return;
+        }
+
+        handleFormNav(e);
+    };
+
     return (
-        <div className="min-h-screen flex flex-col lg:flex-row bg-slate-50">
-            {/* ── LEFT BRANDING PANEL ── */}
+        <div className="min-h-screen flex flex-col min-[992px]:flex-row bg-slate-50 min-[992px]:bg-white">
+            {/* ── DESKTOP BRANDING PANEL (>= 992px) ── */}
             <div
-                className="hidden lg:flex lg:w-1/2 xl:w-[55%] min-h-screen flex-col justify-center relative overflow-hidden"
+                className="hidden min-[992px]:flex min-[992px]:w-1/2 xl:w-[55%] min-h-screen flex-col justify-between relative overflow-hidden"
                 style={{
-                    background: "linear-gradient(135deg, #1a3a8f 0%, #1e4db7 45%, #1565c0 100%)",
+                    background: "linear-gradient(135deg, #102a71 0%, #1a42a7 45%, #1565c0 100%)",
                 }}
             >
                 {/* Decorative circles */}
@@ -156,41 +196,84 @@ const ForcePasswordReset: React.FC = () => {
                     }}
                 />
 
+                {/* Diagonal stripes */}
+                <div
+                    className="absolute pointer-events-none inset-0"
+                    style={{
+                        background:
+                            "repeating-linear-gradient(120deg, transparent, transparent 120px, rgba(255,255,255,0.018) 120px, rgba(255,255,255,0.018) 240px)",
+                    }}
+                />
+
                 {/* Content */}
-                <div className="relative z-10 flex flex-col h-full px-12 xl:px-16">
-                    <div className="flex-1 flex flex-col justify-center">
-                        <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-blue-500/20 text-blue-200 text-xs font-semibold w-fit mb-6 border border-blue-400/20">
-                            <FaShieldAlt className="text-blue-300" />
-                            Account Security Setup
+                <div className="relative z-10 flex flex-col h-full justify-between p-10 xl:p-14">
+                    {/* Top Company Brand */}
+                    <div className="flex items-center gap-3.5">
+                        <div className="w-13 h-13 rounded-2xl bg-white/10 backdrop-blur-md p-2 flex items-center justify-center border border-white/20 shadow-lg shrink-0">
+                            <img
+                                src={logoSrc}
+                                alt={companyDisplayName}
+                                onError={handleLogoError}
+                                className="w-full h-full object-contain filter drop-shadow"
+                            />
+                        </div>
+                        <div>
+                            <h2 className="text-white font-extrabold text-xl tracking-tight leading-tight">
+                                {companyDisplayName}
+                            </h2>
+                            <p className="text-blue-200 text-xs font-semibold tracking-wide opacity-80 uppercase">
+                                Account Security Setup
+                            </p>
+                        </div>
+                    </div>
+
+                    {/* Middle Info */}
+                    <div className="my-auto py-8">
+                        <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/10 border border-white/15 text-blue-100 text-xs font-semibold mb-6 backdrop-blur-sm">
+                            <FaShieldAlt className="text-cyan-300" />
+                            <span>First-Time Security Policy</span>
                         </div>
 
-                        <h1 className="text-4xl xl:text-5xl font-black text-white leading-[1.1] mb-5 tracking-tight">
+                        <h1 className="text-4xl xl:text-5xl font-black text-white leading-[1.12] mb-5 tracking-tight">
                             Set Your New<br />Password
                         </h1>
 
-                        <p className="text-blue-100 text-base leading-relaxed max-w-[500px] opacity-80">
+                        <p className="text-blue-100 text-base leading-relaxed max-w-[500px] opacity-85">
                             For security purposes, this account requires a personalized password update on initial login. Once configured, you will use your new password to access all system features.
                         </p>
                     </div>
 
-                    <p className="text-blue-200 text-xs opacity-50 pb-10">
-                        © {new Date().getFullYear()} {company?.companyName || "SunSea"} ERP. All rights reserved.
-                    </p>
+                    <div className="pt-6 border-t border-white/10 flex items-center justify-between text-blue-200 text-xs opacity-60">
+                        <span>© {new Date().getFullYear()} {companyDisplayName}.</span>
+                        <span>Security Center</span>
+                    </div>
                 </div>
             </div>
 
-            {/* ── RIGHT ACTION PANEL ── */}
-            <div className="flex-1 flex flex-col justify-center items-center min-h-screen bg-white px-6 sm:px-10 lg:px-12 xl:px-16 py-10">
-                {/* Mobile Logo */}
-                <div className="lg:hidden mb-6 flex flex-col items-center">
-                    <img
-                        src={company?.logoUrl || Logo}
-                        alt="SunSea"
-                        className="h-12 object-contain"
-                    />
-                </div>
+            {/* ── RIGHT ACTION PANEL (Responsive Card on <= 991px) ── */}
+            <div className="flex-1 flex flex-col justify-center items-center min-h-screen px-4 py-8 sm:px-6 md:px-10 min-[992px]:px-12 xl:px-16 relative">
+                {/* Ambient glow decoration for tablet / mobile view (<= 991px) */}
+                <div className="min-[992px]:hidden absolute top-0 left-1/2 -translate-x-1/2 w-full max-w-[500px] h-[280px] bg-gradient-to-b from-blue-600/10 via-blue-500/5 to-transparent pointer-events-none blur-2xl" />
 
-                <div className="w-full max-w-[420px]">
+                {/* The Card on <= 991px / Container on >= 992px */}
+                <div className="w-full max-w-[430px] sm:max-w-[460px] min-[992px]:max-w-[420px] bg-white min-[992px]:bg-transparent rounded-3xl min-[992px]:rounded-none shadow-xl shadow-slate-200/70 min-[992px]:shadow-none border border-slate-200/80 min-[992px]:border-none p-6 sm:p-9 min-[992px]:p-0 relative z-10 transition-all">
+                    {/* Mobile & Tablet Header Brand (<= 991px only) */}
+                    <div className="min-[992px]:hidden flex flex-col items-center text-center mb-6">
+                        <div className="w-20 h-20 rounded-2xl bg-white shadow-md shadow-blue-500/10 border border-slate-100 p-2.5 flex items-center justify-center mb-3 group hover:scale-105 transition-transform duration-200">
+                            <img
+                                src={logoSrc}
+                                alt={companyDisplayName}
+                                onError={handleLogoError}
+                                className="w-full h-full object-contain"
+                            />
+                        </div>
+
+                        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-50 border border-blue-100/90 text-[11px] font-extrabold text-blue-700 uppercase tracking-wider mb-2">
+                            <span className="w-1.5 h-1.5 rounded-full bg-blue-600 animate-pulse" />
+                            {companyDisplayName}
+                        </div>
+                    </div>
+
                     {/* Header */}
                     <div className="mb-6">
                         <div className="w-12 h-12 rounded-2xl bg-amber-500/10 text-amber-600 flex items-center justify-center text-xl mb-4 border border-amber-500/20">
@@ -229,7 +312,7 @@ const ForcePasswordReset: React.FC = () => {
                     )}
 
                     {/* Form */}
-                    <form onSubmit={handleForceResetPassword} className="space-y-4" noValidate>
+                    <form ref={formRef} onSubmit={handleForceResetPassword} onKeyDown={handleKeyDown} className="space-y-4" noValidate>
                         {/* New Password */}
                         <TextInput
                             label="New Password"
@@ -238,6 +321,7 @@ const ForcePasswordReset: React.FC = () => {
                             value={newPassword}
                             placeholder="Enter new password"
                             required
+                            autoFocus
                             icon={<FaLock />}
                             disabled={loading}
                             autoComplete="new-password"
@@ -255,7 +339,7 @@ const ForcePasswordReset: React.FC = () => {
                                     onClick={() => setShowPassword((prev) => !prev)}
                                     disabled={loading}
                                     tabIndex={-1}
-                                    className="text-slate-400 hover:text-slate-600 focus:outline-none transition-colors"
+                                    className="text-slate-400 hover:text-slate-600 focus:outline-none transition-colors cursor-pointer"
                                     title={showPassword ? "Hide password" : "Show password"}
                                 >
                                     {showPassword ? <FaEyeSlash size={16} /> : <FaEye size={16} />}
@@ -318,7 +402,7 @@ const ForcePasswordReset: React.FC = () => {
                                     onClick={() => setShowConfirmPassword((prev) => !prev)}
                                     disabled={loading}
                                     tabIndex={-1}
-                                    className="text-slate-400 hover:text-slate-600 focus:outline-none transition-colors"
+                                    className="text-slate-400 hover:text-slate-600 focus:outline-none transition-colors cursor-pointer"
                                     title={showConfirmPassword ? "Hide password" : "Show password"}
                                 >
                                     {showConfirmPassword ? <FaEyeSlash size={16} /> : <FaEye size={16} />}
@@ -343,7 +427,7 @@ const ForcePasswordReset: React.FC = () => {
                                 variant="primary"
                                 width="100%"
                                 disabled={loading || !isPasswordValid || !passwordsMatch}
-                                className="!bg-gradient-to-r !from-blue-700 !to-blue-500 hover:!from-blue-800 hover:!to-blue-600 !shadow-md !shadow-blue-500/20 disabled:opacity-50"
+                                className="!bg-gradient-to-r !from-blue-700 !to-blue-500 hover:!from-blue-800 hover:!to-blue-600 !shadow-md !shadow-blue-500/20 disabled:opacity-50 cursor-pointer font-bold tracking-wide"
                             />
                         </div>
 

@@ -79,19 +79,19 @@ const TextInput: React.FC<TextInputProps> = ({
           htmlFor={name}
           className={`
             flex items-center gap-[6px]
-            text-[12px] font-extrabold uppercase
+            text-[11px] min-[992px]:text-[12px] font-extrabold uppercase
             tracking-[0.5px]
             transition-colors duration-250
             ${error ? "text-red-400" : "text-ink"}
             group-focus-within:text-primary
-            ${horizontal ? "shrink-0 w-[140px] mb-0 pt-[10px]" : "mb-2"}
+            ${horizontal ? "shrink-0 w-[140px] mb-0 pt-[10px]" : "mb-1.5 min-[992px]:mb-2"}
             ${labelClassName}
           `}
         >
           {icon && (
             <span
               className={`
-                flex items-center text-sm
+                flex items-center text-xs min-[992px]:text-sm
                 transition-colors duration-250
                 ${error ? "text-red-400" : "text-primary"}
                 group-focus-within:text-primary
@@ -122,7 +122,7 @@ const TextInput: React.FC<TextInputProps> = ({
               rows={rows}
               data-nav
               className={`
-                w-full min-h-[35px] px-4 py-[5px] text-sm font-semibold
+                w-full min-h-[32px] min-[992px]:min-h-[35px] px-3 min-[992px]:px-4 py-1.5 min-[992px]:py-[5px] text-xs min-[992px]:text-sm font-semibold
                 border rounded-[5px] outline-none
                 transition-all duration-250
                 placeholder:text-ink-subtle/80 placeholder:font-normal
@@ -154,9 +154,9 @@ const TextInput: React.FC<TextInputProps> = ({
               autoComplete="off"
               data-nav
               className={`
-                w-full h-10 px-4
+                w-full h-10 px-3 min-[992px]:px-4
                 border rounded-[5px] outline-none
-                text-sm font-semibold leading-normal
+                text-xs min-[992px]:text-sm font-semibold leading-normal
                 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none
                 transition-all duration-250
                 placeholder:text-ink-subtle/80 placeholder:font-normal

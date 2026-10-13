@@ -333,7 +333,11 @@ const HorizontalNav = () => {
 
   /** Focus a top-level nav item by index */
   const focusNav = useCallback((idx: number) => {
-    navItemRefs.current[idx]?.focus();
+    const el = navItemRefs.current[idx];
+    if (el) {
+      el.focus();
+      el.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    }
   }, []);
 
   /** Focus first item inside dropdown tree */
@@ -346,6 +350,29 @@ const HorizontalNav = () => {
       }
     }, 60);
   }, []);
+
+  /** Open menu by its index in filteredSidebarItems */
+  const openMenuByIndex = useCallback(
+    (navIdx: number) => {
+      if (navIdx < 0 || navIdx >= filteredSidebarItems.length) return;
+      const menu = filteredSidebarItems[navIdx];
+      const el = navItemRefs.current[navIdx];
+      if (menu.children && menu.children.length > 0) {
+        if (el) {
+          const rect = el.getBoundingClientRect();
+          setMenuRect({ left: calculateLeft(rect.left), bottom: rect.bottom });
+        }
+        activeNavIdxRef.current = navIdx;
+        setActiveMenuId(menu.title);
+        setActiveSubMenuId(null);
+        focusFirstDropItem();
+      } else {
+        navigate(resolveMenuPath(menu));
+        closeAll();
+      }
+    },
+    [filteredSidebarItems, calculateLeft, focusFirstDropItem, navigate, resolveMenuPath, closeAll]
+  );
 
   /** Open/toggle menu programmatically (e.g. from global shortcut Ctrl+A / Ctrl+T / Ctrl+D / Ctrl+Y / Alt+T or ShortcutPanel) */
   const openMenuByTitle = useCallback((title: string, forceOpen: boolean = false) => {
@@ -386,6 +413,131 @@ const HorizontalNav = () => {
     return () => window.removeEventListener("nav-open-menu", handleNavEvent);
   }, [openMenuByTitle]);
 
+  // ── Global Keyboard Shortcuts: Alt + ArrowRight / Alt + ArrowLeft & Down Arrow to open ──
+  useEffect(() => {
+    const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const inField =
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable);
+
+      const total = filteredSidebarItems.length;
+      if (total === 0) return;
+
+      const isAltRight = e.altKey && !e.ctrlKey && !e.shiftKey && (e.key === "ArrowRight" || e.code === "ArrowRight");
+      const isAltLeft  = e.altKey && !e.ctrlKey && !e.shiftKey && (e.key === "ArrowLeft" || e.code === "ArrowLeft");
+      const isAltDown  = e.altKey && !e.ctrlKey && !e.shiftKey && (e.key === "ArrowDown" || e.code === "ArrowDown");
+
+      const isHeaderFocused =
+        document.activeElement &&
+        navContainerRef.current?.contains(document.activeElement);
+
+      // 1. Alt + ArrowRight: Next Menu in Header
+      if (isAltRight) {
+        e.preventDefault();
+        e.stopPropagation();
+
+        let currentIdx = activeNavIdxRef.current;
+        if (currentIdx < 0 || currentIdx >= total) {
+          const activeIndex = filteredSidebarItems.findIndex((m) => isMenuActive(m));
+          currentIdx = activeIndex !== -1 ? activeIndex : 0;
+        }
+
+        const nextIdx = (currentIdx + 1) % total;
+        activeNavIdxRef.current = nextIdx;
+        const nextMenu = filteredSidebarItems[nextIdx];
+
+        const el = navItemRefs.current[nextIdx];
+        if (el) {
+          el.focus();
+          el.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+
+          // If dropdown was already open, switch to the next menu's dropdown
+          if (activeMenuIdRef.current) {
+            if (nextMenu.children?.length) {
+              const rect = el.getBoundingClientRect();
+              setMenuRect({ left: calculateLeft(rect.left), bottom: rect.bottom });
+              setActiveSubMenuId(null);
+              setActiveMenuId(nextMenu.title);
+              focusFirstDropItem();
+            } else {
+              closeAll();
+              navigate(resolveMenuPath(nextMenu));
+            }
+          }
+        }
+        return;
+      }
+
+      // 2. Alt + ArrowLeft: Previous Menu in Header
+      if (isAltLeft) {
+        e.preventDefault();
+        e.stopPropagation();
+
+        let currentIdx = activeNavIdxRef.current;
+        if (currentIdx < 0 || currentIdx >= total) {
+          const activeIndex = filteredSidebarItems.findIndex((m) => isMenuActive(m));
+          currentIdx = activeIndex !== -1 ? activeIndex : 0;
+        }
+
+        const prevIdx = (currentIdx - 1 + total) % total;
+        activeNavIdxRef.current = prevIdx;
+        const prevMenu = filteredSidebarItems[prevIdx];
+
+        const el = navItemRefs.current[prevIdx];
+        if (el) {
+          el.focus();
+          el.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+
+          // If dropdown was already open, switch to the previous menu's dropdown
+          if (activeMenuIdRef.current) {
+            if (prevMenu.children?.length) {
+              const rect = el.getBoundingClientRect();
+              setMenuRect({ left: calculateLeft(rect.left), bottom: rect.bottom });
+              setActiveSubMenuId(null);
+              setActiveMenuId(prevMenu.title);
+              focusFirstDropItem();
+            } else {
+              closeAll();
+              navigate(resolveMenuPath(prevMenu));
+            }
+          }
+        }
+        return;
+      }
+
+      // 3. Down Arrow on Header (or Alt + ArrowDown anywhere): Open Dropdown
+      const isPlainDown = !e.altKey && !e.ctrlKey && !e.shiftKey && (e.key === "ArrowDown" || e.code === "ArrowDown");
+
+      if (((isPlainDown && isHeaderFocused) || isAltDown) && !activeMenuIdRef.current && !inField) {
+        let currentIdx = activeNavIdxRef.current;
+        if (currentIdx < 0 || currentIdx >= total) {
+          const activeIndex = filteredSidebarItems.findIndex((m) => isMenuActive(m));
+          currentIdx = activeIndex !== -1 ? activeIndex : 0;
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        openMenuByIndex(currentIdx);
+        return;
+      }
+    };
+
+    window.addEventListener("keydown", handleGlobalKeyDown, true);
+    return () => window.removeEventListener("keydown", handleGlobalKeyDown, true);
+  }, [
+    filteredSidebarItems,
+    isMenuActive,
+    calculateLeft,
+    focusFirstDropItem,
+    closeAll,
+    navigate,
+    resolveMenuPath,
+    openMenuByIndex,
+  ]);
+
   /** Keyboard handler on top-level nav items */
   const handleNavKeyDown = useCallback(
     (e: React.KeyboardEvent, navIdx: number, menu: (typeof filteredSidebarItems)[0]) => {
@@ -411,6 +563,7 @@ const HorizontalNav = () => {
               navigate(resolveMenuPath(nextMenu));
             }
           }
+          activeNavIdxRef.current = nextIdx;
           focusNav(nextIdx);
           break;
         }
@@ -433,6 +586,7 @@ const HorizontalNav = () => {
               navigate(resolveMenuPath(prevMenu));
             }
           }
+          activeNavIdxRef.current = prevIdx;
           focusNav(prevIdx);
           break;
         }
@@ -695,11 +849,12 @@ const HorizontalNav = () => {
                 }
               }
             }}
-            className={`w-full cursor-pointer px-2.5 py-1.5 rounded-lg flex items-center justify-between transition-all duration-150 outline-none focus:ring-1 focus:ring-teal-500 group/parent ${
+            className={`w-full cursor-pointer px-2.5 py-1.5 rounded-lg flex items-center justify-between transition-all duration-150 outline-none !outline-none focus:outline-none focus-visible:outline-none focus:ring-0 focus-visible:ring-0 focus:bg-slate-100 dark:focus:bg-card-2 group/parent ${
               isExpanded
                 ? "bg-teal-50 dark:bg-card-2 text-teal-800 dark:text-teal-300 font-bold border border-teal-200/80 dark:border-teal-800/50"
                 : "text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-card-2 hover:text-teal-700 dark:hover:text-white font-bold"
             } ${depth === 0 ? "text-[14px] font-bold" : "text-[13px] font-bold"}`}
+            style={{ outline: "none" }}
           >
             <div className="flex items-center gap-2 min-w-0">
               <span className="tracking-tight truncate">{item.title}</span>
@@ -745,11 +900,12 @@ const HorizontalNav = () => {
             onClick={() => {
               closeAll();
             }}
-            className={`px-2.5 py-1.5 rounded-lg flex items-center justify-between no-underline transition-all duration-150 outline-none focus:ring-1 focus:ring-teal-500 group/link ${
+            className={`px-2.5 py-1.5 rounded-lg flex items-center justify-between no-underline transition-all duration-150 outline-none !outline-none focus:outline-none focus-visible:outline-none focus:ring-0 focus-visible:ring-0 focus:bg-slate-100 dark:focus:bg-card-2 group/link ${
               active
                 ? "bg-teal-600 text-white font-bold shadow-xs"
                 : "text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-card-2 hover:text-teal-700 dark:hover:text-white"
             } ${depth === 0 ? "font-bold text-[14px]" : "font-semibold text-[13px]"}`}
+            style={{ outline: "none" }}
           >
             <div className="flex items-center gap-2 min-w-0">
               {/* Small arrow indicator only for nested leaf items (depth > 0) */}
@@ -786,7 +942,7 @@ const HorizontalNav = () => {
   };
 
   return (
-    <div className="w-full bg-white dark:bg-slate-900/95 backdrop-blur-md text-slate-800 dark:text-white shadow-xs border-b border-slate-200/90 dark:border-slate-800/80 relative z-40 hidden min-[992px]:flex items-center justify-between px-3.5 py-1.5 transition-colors duration-200">
+    <div className="horizontal-navbar w-full bg-white dark:bg-slate-900/95 backdrop-blur-md text-slate-800 dark:text-white shadow-xs border-b border-slate-200/90 dark:border-slate-800/80 relative z-40 hidden min-[992px]:flex items-center justify-between px-3.5 py-1.5 transition-colors duration-200">
       
       {/* ── MIDDLE: Navigation Items ── */}
       <div className="flex-1 overflow-x-auto no-scrollbar" ref={navContainerRef}>
@@ -797,7 +953,7 @@ const HorizontalNav = () => {
             const hasChildren = !!menu.children && menu.children.length > 0;
             const isOpen = activeMenuId === menu.title;
 
-            const navItemClass = `cursor-pointer px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all duration-200 outline-none focus-visible:ring-2 focus-visible:ring-teal-500 focus-visible:ring-offset-1 focus-visible:ring-offset-white dark:focus-visible:ring-offset-slate-900 ${
+            const navItemClass = `cursor-pointer px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all duration-200 outline-none !outline-none focus:outline-none focus-visible:outline-none focus:ring-0 focus-visible:ring-0 !shadow-none focus:bg-slate-100 dark:focus:bg-white/15 select-none ${
               menuActive
                 ? "bg-teal-600 text-white font-bold shadow-xs"
                 : isOpen
@@ -831,6 +987,7 @@ const HorizontalNav = () => {
                     onClick={(e) => handleMenuClick(e, menu.title, navIdx)}
                     onKeyDown={(e) => handleNavKeyDown(e, navIdx, menu)}
                     className={navItemClass}
+                    style={{ outline: "none", boxShadow: "none" }}
                   >
                     <span className="text-[13.5px] whitespace-nowrap select-none tracking-tight">{menu.title}</span>
                     <FaChevronDown className={`text-[9px] transition-transform duration-200 ${isOpen ? "rotate-180" : ""} ${menuActive ? "text-white" : isOpen ? "text-teal-700 dark:text-white" : "text-slate-500 dark:text-slate-400"}`} />
@@ -843,6 +1000,7 @@ const HorizontalNav = () => {
                     title={menu.title}
                     onKeyDown={(e) => handleNavKeyDown(e, navIdx, menu)}
                     className={`${navItemClass} no-underline`}
+                    style={{ outline: "none", boxShadow: "none" }}
                   >
                     <span className="text-[13.5px] whitespace-nowrap select-none tracking-tight">{menu.title}</span>
                   </NavLink>

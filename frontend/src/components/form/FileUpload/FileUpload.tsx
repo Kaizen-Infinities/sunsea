@@ -21,7 +21,7 @@ const FileUpload: React.FC<FileUploadProps> = ({
   const inputId = id || name;
   return (
     <div className="flex flex-col gap-1 w-full ">
-      <label htmlFor={inputId} className="flex items-center gap-2 text-xs font-semibold text-ink-muted uppercase">
+      <label htmlFor={inputId} className="flex items-center gap-2 text-[11px] min-[992px]:text-xs font-semibold text-ink-muted uppercase">
         <span>{label}</span>
         {required && <span className="text-red-500">*</span>}
       </label>
@@ -32,10 +32,10 @@ const FileUpload: React.FC<FileUploadProps> = ({
           id={inputId}
           name={name}
           onChange={onChange}
-          className={`block w-full flex-1 text-sm text-ink-muted
-            file:mr-4 file:py-2.5 file:px-4 h-[40px]
+          className={`block w-full flex-1 text-xs min-[992px]:text-sm text-ink-muted
+            file:mr-3 min-[992px]:file:mr-4 file:py-1.5 min-[992px]:file:py-2.5 file:px-3 min-[992px]:file:px-4 h-8.5 min-[992px]:h-[40px]
             file:rounded-l-md file:border-0
-            file:text-sm file:font-semibold
+            file:text-xs min-[992px]:file:text-sm file:font-semibold
             file:bg-primary file:text-white
             hover:file:bg-primary/90
             focus:outline-none cursor-pointer

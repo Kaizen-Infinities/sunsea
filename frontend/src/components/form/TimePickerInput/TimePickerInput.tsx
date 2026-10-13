@@ -280,17 +280,17 @@ const TimePickerInput: React.FC<TimePickerInputProps> = ({
   };
 
   return (
-    <div className={`group ${horizontal ? "flex items-center gap-3" : ""}`} ref={containerRef}>
+    <div className={`group ${horizontal ? "flex items-start gap-3" : "flex flex-col"} w-full`} ref={containerRef}>
       {label && (
         <label
           className={`
             flex items-center gap-[6px]
-            text-xs font-bold uppercase
+            text-[11px] min-[992px]:text-xs font-bold uppercase
             tracking-[0.5px]
             transition-colors duration-250
             ${error ? "text-red-500" : "text-ink-muted"}
             group-focus-within:text-primary
-            ${horizontal ? "shrink-0 w-[140px] mb-0" : "mb-2"}
+            ${horizontal ? "shrink-0 w-[140px] mb-0 pt-[10px]" : "mb-1.5 min-[992px]:mb-2"}
           `}
         >
           <span>{label}</span>
@@ -298,7 +298,9 @@ const TimePickerInput: React.FC<TimePickerInputProps> = ({
         </label>
       )}
 
-      <div className={`relative ${horizontal ? "flex-1" : ""}`}>
+      {/* Wrap trigger + error together so error always sits below the input */}
+      <div className={`flex flex-col ${horizontal ? "flex-1" : ""}`}>
+        <div className="relative">
         <div
           ref={triggerRef}
           data-nav
@@ -308,9 +310,9 @@ const TimePickerInput: React.FC<TimePickerInputProps> = ({
           aria-haspopup="dialog"
           aria-label={label || "Time Picker"}
           className={`
-            w-full h-10 px-4 flex items-center justify-between
-            border rounded-[10px] outline-none cursor-pointer
-            text-[15px] font-medium
+            w-full h-8.5 min-[992px]:h-10 px-3 min-[992px]:px-4 flex items-center justify-between
+            border rounded-[8px] min-[992px]:rounded-[10px] outline-none cursor-pointer
+            text-xs min-[992px]:text-[15px] font-medium
             transition-all duration-250
             ${error
               ? "border-red-500 bg-card-2 focus:border-red-500 focus:ring-4 focus:ring-red-500/15"
@@ -330,7 +332,7 @@ const TimePickerInput: React.FC<TimePickerInputProps> = ({
           <span className={`truncate ${!displayValue ? "text-ink-subtle" : ""}`}>
             {displayValue || "hh:mm AM/PM"}
           </span>
-          <FaRegClock className={`flex-shrink-0 transition-colors ${isOpen ? "text-primary" : "text-ink-subtle"}`} />
+          <FaRegClock className={`flex-shrink-0 text-xs min-[992px]:text-sm transition-colors ${isOpen ? "text-primary" : "text-ink-subtle"}`} />
         </div>
 
         {isOpen && !disabled && ReactDOM.createPortal(
@@ -470,11 +472,8 @@ const TimePickerInput: React.FC<TimePickerInputProps> = ({
               </div>
             </div>
 
-            {/* Helper & Done Button */}
-            <div className="p-2.5 bg-card border-t border-line-soft flex items-center justify-between gap-2">
-              <div className="text-[10px] text-ink-subtle font-medium leading-tight">
-                <span className="text-primary font-bold">← →</span> Switch • <span className="text-primary font-bold">↑ ↓</span> Adjust
-              </div>
+            {/* Done Button */}
+            <div className="p-2.5 bg-card border-t border-line-soft flex items-center justify-end">
               <button
                 type="button"
                 className="px-4 py-1.5 bg-primary hover:bg-primary/90 text-white font-bold rounded-lg transition-colors text-xs shadow-xs"
@@ -489,13 +488,14 @@ const TimePickerInput: React.FC<TimePickerInputProps> = ({
           </div>,
           document.body
         )}
-      </div>
-
-      {error && (
-        <div className="text-[#dc3545] text-sm font-medium mt-1">
-          {error}
         </div>
-      )}
+
+        {error && (
+          <div className="text-[#dc3545] text-xs min-[992px]:text-sm font-medium mt-1">
+            {error}
+          </div>
+        )}
+      </div>
     </div>
   );
 };

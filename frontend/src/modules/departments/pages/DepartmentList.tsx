@@ -65,22 +65,25 @@ const DepartmentList: React.FC = () => {
 
     const [formData, setFormData] = useState({
         id: "",
+        code: "",
         name: "",
         description: "",
     });
 
     const [originalFormData, setOriginalFormData] = useState({
         id: "",
+        code: "",
         name: "",
         description: "",
     });
 
     const isDirty = useMemo(() => {
+        if (!showFormModal) return false;
         return (
             formData.name.trim() !== originalFormData.name.trim() ||
             formData.description.trim() !== originalFormData.description.trim()
         );
-    }, [formData, originalFormData]);
+    }, [showFormModal, formData, originalFormData]);
 
     const isDirtyRef = useRef(isDirty);
     useEffect(() => { isDirtyRef.current = isDirty; }, [isDirty]);
@@ -162,7 +165,31 @@ const DepartmentList: React.FC = () => {
 
     const handleOpenAdd = () => {
         setEditMode(false);
-        const initialData = { id: "", name: "", description: "" };
+
+        // Generate sequential code (e.g., DEPT_001)
+        const deptCodes = departments
+            .map((d: any) => d.code)
+            .filter((code: string) => code && code.startsWith("DEPT_"));
+
+        let nextNumber = 1;
+        if (deptCodes.length > 0) {
+            const numbers = deptCodes.map((code: string) => {
+                const parts = code.split("_");
+                return parts.length > 1 ? parseInt(parts[1], 10) : 0;
+            }).filter((num: number) => !isNaN(num));
+
+            if (numbers.length > 0) {
+                nextNumber = Math.max(...numbers) + 1;
+            }
+        } else if (departments.length > 0) {
+            const ids = departments.map((d: any) => Number(d.id)).filter((n: number) => !isNaN(n));
+            nextNumber = ids.length > 0 ? Math.max(...ids) + 1 : 1;
+        } else if (total) {
+            nextNumber = total + 1;
+        }
+        const nextCode = `DEPT_${nextNumber.toString().padStart(3, '0')}`;
+
+        const initialData = { id: "", code: nextCode, name: "", description: "" };
         setFormData(initialData);
         setOriginalFormData(initialData);
         setFormErrors({});
@@ -184,6 +211,7 @@ const DepartmentList: React.FC = () => {
         setEditMode(true);
         const editData = {
             id: String(dept.id),
+            code: dept.code || `DEPT_${String(dept.id).padStart(3, '0')}`,
             name: dept.name || "",
             description: dept.description || "",
         };
@@ -398,7 +426,7 @@ const DepartmentList: React.FC = () => {
     }, [formData, departments]);
 
     const submitForm = useCallback(async () => {
-        if (!validateForm() || isSubmitting) {
+        if (!validateForm() || isSubmitting || loading) {
             return;
         }
         setIsSubmitting(true);
@@ -418,7 +446,7 @@ const DepartmentList: React.FC = () => {
         } finally {
             setIsSubmitting(false);
         }
-    }, [validateForm, isSubmitting, editMode, formData, editDepartment, addDepartment, handleForceCloseFormModal]);
+    }, [validateForm, isSubmitting, loading, editMode, formData, editDepartment, addDepartment, handleForceCloseFormModal]);
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -462,10 +490,16 @@ const DepartmentList: React.FC = () => {
     }, [showFormModal, saveConfirmOpen, submitForm]);
 
     const columns: DataTableColumn<any>[] = [
-        { header: "#", render: (_, index) => startIndex + index + 1, width: "60px", align: "center" },
+        {
+            header: "#",
+            render: (_, index) => <span className="text-ink-subtle font-mono text-xs">{String(startIndex + index + 1).padStart(2, '0')}</span>,
+            width: "50px",
+            align: "center"
+        },
         {
             header: "DEPARTMENT NAME",
             accessor: "name",
+            width: "minmax(160px, 1.2fr)",
             headerNode: (
                 <button
                     type="button"
@@ -508,17 +542,20 @@ const DepartmentList: React.FC = () => {
                 </button>
             ),
             render: (dept) => (
-                <span className="block max-w-[200px] truncate font-medium text-ink" title={dept.name}>{dept.name}</span>
+                <span className="block truncate font-medium text-ink" title={dept.name}>{dept.name}</span>
             ),
         },
         {
             header: "Description",
+            accessor: "description",
+            width: "minmax(180px, 2fr)",
             render: (dept) => (
-                <span className="block max-w-[200px] truncate text-ink-muted" title={dept.description || "N/A"}>{dept.description || "—"}</span>
+                <span className="block truncate text-ink-muted" title={dept.description || "N/A"}>{dept.description || "—"}</span>
             ),
         },
         {
             header: "Actions",
+            width: "120px",
             render: (dept) => (
                 <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
                     {canViewDepartment && <ViewButton onClick={() => handleOpenView(dept)} />}
@@ -535,36 +572,46 @@ const DepartmentList: React.FC = () => {
             <div className="">
                 <div className="max-w-[1024px] xl:mr-auto bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
                     {/* Page Header */}
-                    <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 p-6 border-b border-line">
-                        <div>
-                            <h2 className="text-2xl font-bold text-ink flex items-center gap-2">
+                    <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 px-3.5 sm:px-5 py-3 border-b border-line">
+                        <div className="w-full sm:w-auto flex items-center justify-between">
+                            <h2 className="text-sm min-[992px]:text-base font-bold text-ink flex items-center gap-2">
                                 Department Management
-                                <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-800 text-white shadow-xs dark:bg-slate-800/90 dark:text-slate-200 dark:border dark:border-slate-700/60">
+                                <span className="px-2 min-[992px]:px-2.5 py-0.5 rounded-full text-[11px] min-[992px]:text-xs font-bold bg-slate-800 text-white shadow-xs dark:bg-slate-800/90 dark:text-slate-200 dark:border dark:border-slate-700/60">
                                     {total || 0}
                                 </span>
                             </h2>
                         </div>
-                        <div className="flex items-center gap-3 w-full md:w-auto">
-                            <SearchInput
-                                value={searchTerm}
-                                onChange={handleSearch}
-                                placeholder="Search departments..."
-                            />
-                            {canExportDepartment && (
-                                <ExportCSVButton
-                                    fetchData={fetchDepartmentsForExport}
-                                    columns={csvColumns}
-                                    filename={csvFilename}
-                                    text="Export"
+                        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full sm:w-auto">
+                            <div className="w-full sm:w-64 min-w-0">
+                                <SearchInput
+                                    value={searchTerm}
+                                    onChange={handleSearch}
+                                    placeholder="Search departments..."
+                                    className="w-full"
+                                    fullWidthOnMobileOnly={false}
                                 />
-                            )}
-                            {canCreateDepartment && (
-                                <CustomButton
-                                    text="Add Department"
-                                    icon={FaPlus}
-                                    onClick={handleOpenAdd}
-                                />
-                            )}
+                            </div>
+                            <div className="flex items-center gap-2 w-full sm:w-auto">
+                                {canExportDepartment && (
+                                    <ExportCSVButton
+                                        fetchData={fetchDepartmentsForExport}
+                                        columns={csvColumns}
+                                        filename={csvFilename}
+                                        text="Export"
+                                        width="auto"
+                                        className="flex-1 sm:flex-none justify-center whitespace-nowrap"
+                                    />
+                                )}
+                                {canCreateDepartment && (
+                                    <CustomButton
+                                        text="Add Department"
+                                        icon={FaPlus}
+                                        onClick={handleOpenAdd}
+                                        width="auto"
+                                        className="flex-1 sm:flex-none justify-center whitespace-nowrap"
+                                    />
+                                )}
+                            </div>
                         </div>
                     </div>
 
@@ -608,8 +655,8 @@ const DepartmentList: React.FC = () => {
                         <div className="flex flex-col">
                             <div className="flex items-center gap-1.5">
                                 <span>{editMode ? "Edit Department" : "Add New Department"}</span>
-                                {editMode && formData.name && (
-                                    <span className="text-purple-400 text-sm leading-none font-mono">*{formData.name}</span>
+                                {formData.code && (
+                                    <span className="text-purple-400 text-sm leading-none font-mono">*{formData.code}</span>
                                 )}
                             </div>
                             {editMode && <RecordAuditInfo auditData={auditInfo} title="Department" />}
@@ -617,14 +664,17 @@ const DepartmentList: React.FC = () => {
                     }
                     overflowVisible={true}
                     footer={
-                        <div className="flex items-center justify-end gap-2 w-full">
+                        <div className="flex items-center justify-end gap-2 w-full flex-wrap sm:flex-nowrap">
                             <CustomButton
                                 text="Clear"
                                 icon={FaEraser}
                                 variant="secondary"
+                                width="auto"
+                                className="flex-1 sm:flex-none justify-center"
                                 onClick={() => {
                                     setFormData({
                                         id: formData.id,
+                                        code: formData.code,
                                         name: "",
                                         description: "",
                                     });
@@ -638,8 +688,10 @@ const DepartmentList: React.FC = () => {
                             <CustomButton
                                 text={isSubmitting ? (editMode ? "Updating..." : "Saving...") : (editMode ? "Update" : "Save")}
                                 icon={FaSave}
+                                width="auto"
+                                className="flex-1 sm:flex-none justify-center"
                                 onClick={submitForm}
-                                disabled={loading || isSubmitting}
+                                disabled={loading || isSubmitting || !formData.name.trim()}
                             />
                         </div>
                     }

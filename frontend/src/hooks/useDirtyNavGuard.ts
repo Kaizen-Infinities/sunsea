@@ -100,10 +100,11 @@ export function useDirtyNavGuard(
       if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
       const anchor = (e.target as HTMLElement | null)?.closest("a[href]") as HTMLAnchorElement | null;
       if (!anchor) return;
-      // Cross-origin or explicit target=_blank etc. — let it go.
+      // Downloads, blob URLs, data URIs, cross-origin, or explicit target=_blank etc. — let it go.
+      if (anchor.hasAttribute("download")) return;
       if (anchor.target && anchor.target !== "" && anchor.target !== "_self") return;
       const href = anchor.getAttribute("href") || "";
-      if (!href || href.startsWith("mailto:") || href.startsWith("tel:") || href.startsWith("javascript:")) return;
+      if (!href || href.startsWith("blob:") || href.startsWith("data:") || href.startsWith("mailto:") || href.startsWith("tel:") || href.startsWith("javascript:")) return;
       // Resolve to a full URL so origin check works with relative hrefs.
       let dest: URL;
       try {
@@ -111,6 +112,7 @@ export function useDirtyNavGuard(
       } catch {
         return;
       }
+      if (dest.protocol !== "http:" && dest.protocol !== "https:") return;
       if (dest.origin !== window.location.origin) return;
       // Same URL (fragment link etc.) — no navigation happening.
       if (dest.pathname + dest.search === window.location.pathname + window.location.search) return;

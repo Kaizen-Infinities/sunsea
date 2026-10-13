@@ -920,3 +920,44 @@ input.no-spinner,
     -moz-appearance: textfield !important;
     appearance: textfield !important;
 }
+
+/* ==========================================================
+   Horizontal Navbar Focus Outline & Border Radius Reset
+   Removes browser focus rings / outline curves on all items
+========================================================== */
+.horizontal-navbar,
+.horizontal-navbar * {
+    -webkit-tap-highlight-color: transparent !important;
+}
+
+.horizontal-navbar [role="button"],
+.horizontal-navbar a,
+.horizontal-navbar div,
+.horizontal-navbar li,
+.horizontal-navbar button {
+    outline: none !important;
+    outline-offset: 0 !important;
+    -webkit-focus-ring-color: transparent !important;
+}
+
+.horizontal-navbar [role="button"]:focus,
+.horizontal-navbar [role="button"]:focus-visible,
+.horizontal-navbar a:focus,
+.horizontal-navbar a:focus-visible,
+.horizontal-navbar div:focus,
+.horizontal-navbar div:focus-visible,
+.horizontal-navbar li:focus,
+.horizontal-navbar li:focus-visible,
+.horizontal-navbar button:focus,
+.horizontal-navbar button:focus-visible,
+.horizontal-navbar *:focus,
+.horizontal-navbar *:focus-visible {
+    outline: none !important;
+    outline-offset: 0 !important;
+    box-shadow: none !important;
+    --tw-ring-shadow: 0 0 #0000 !important;
+    --tw-ring-offset-shadow: 0 0 #0000 !important;
+    --tw-shadow: 0 0 #0000 !important;
+    --tw-ring-color: transparent !important;
+    -webkit-focus-ring-color: transparent !important;
+}

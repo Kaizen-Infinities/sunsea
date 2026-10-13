@@ -84,10 +84,24 @@ export function useFormShortcuts({ onSave, onDelete, autoFocusField }: FormShort
       onDeleteRef.current?.();
     };
 
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "F2") {
+        e.preventDefault();
+        e.stopPropagation();
+        handleSave();
+      } else if (e.key === "F8") {
+        e.preventDefault();
+        e.stopPropagation();
+        handleDelete();
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
     window.addEventListener(FKEY_EVENTS.SAVE,   handleSave);
     window.addEventListener(FKEY_EVENTS.DELETE, handleDelete);
 
     return () => {
+      window.removeEventListener("keydown", handleKeyDown);
       window.removeEventListener(FKEY_EVENTS.SAVE,   handleSave);
       window.removeEventListener(FKEY_EVENTS.DELETE, handleDelete);
     };

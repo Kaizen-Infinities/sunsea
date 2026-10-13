@@ -41,7 +41,7 @@ const CommonModal: React.FC<CommonModalProps> = ({ show, onHide, title, children
 
     return (
         <div
-            className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/60 backdrop-blur-md animate-in fade-in duration-200"
+            className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-md animate-in fade-in duration-200"
             onClick={onHide}
         >
             <div
@@ -51,24 +51,24 @@ const CommonModal: React.FC<CommonModalProps> = ({ show, onHide, title, children
                 onClick={(e) => e.stopPropagation()}
             >
                 {/* Header */}
-                <div className="px-6 py-4 border-b border-line-soft flex justify-between items-center">
-                    <h3 className="text-base font-bold text-ink m-0">{title}</h3>
+                <div className="px-4 sm:px-6 py-3 sm:py-4 border-b border-line-soft flex justify-between items-center gap-2">
+                    <h3 className="text-base font-bold text-ink m-0 truncate">{title}</h3>
                     <button
                         onClick={onHide}
-                        className="w-8 h-8 flex items-center justify-center text-ink-subtle hover:text-ink transition-all p-1 rounded-lg hover:bg-card-2 border border-transparent hover:border-line-soft cursor-pointer"
+                        className="w-8 h-8 shrink-0 flex items-center justify-center text-ink-subtle hover:text-ink transition-all p-1 rounded-lg hover:bg-card-2 border border-transparent hover:border-line-soft cursor-pointer"
                     >
                         <X size={16} />
                     </button>
                 </div>
 
                 {/* Body */}
-                <div className={`flex-1 px-6 py-5 min-h-0 ${overflowVisible ? 'overflow-visible' : 'overflow-y-auto'}`}>
+                <div className={`flex-1 px-4 sm:px-6 py-4 sm:py-5 min-h-0 ${overflowVisible ? 'overflow-visible' : 'overflow-y-auto'}`}>
                     {children}
                 </div>
 
                 {/* Footer */}
                 {footer && (
-                    <div className="px-6 py-3.5 border-t border-line-soft bg-card-2/50 flex justify-end gap-2.5 rounded-b-2xl">
+                    <div className="px-4 sm:px-6 py-3 sm:py-3.5 border-t border-line-soft bg-card-2/50 flex justify-end gap-2 sm:gap-2.5 rounded-b-2xl">
                         {footer}
                     </div>
                 )}

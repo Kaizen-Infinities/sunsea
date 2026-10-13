@@ -43,3 +43,15 @@
   box-shadow:
     0 8px 18px rgba(239, 68, 68, 0.18);
 }
+
+@media screen and (max-width: 991px) {
+  .delete-btn {
+    width: 25px;
+    height: 25px;
+    font-size: 11px;
+    border-radius: 6px;
+  }
+  .delete-btn-icon {
+    font-size: 14px;
+  }
+}

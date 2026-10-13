@@ -254,6 +254,14 @@ const WastageStoreForm: React.FC = () => {
         return () => window.removeEventListener("keydown", handleEscape, { capture: true });
     }, [handleResume, navigate]);
 
+    const isFormValid = Boolean(
+        formData.rawMaterialId?.trim() &&
+        formData.materialName?.trim() &&
+        formData.storeId?.trim() &&
+        formData.baseUom?.trim() &&
+        formData.onHandQty?.trim()
+    );
+
     const handleSubmit = async (e?: React.FormEvent) => {
         if (e?.preventDefault) e.preventDefault();
 
@@ -335,45 +343,45 @@ const WastageStoreForm: React.FC = () => {
     return (
         <div className="w-full max-w-[1024px] xl:mr-auto h-full flex flex-col">
             <div className="bg-card rounded-xl shadow-xs border border-line-soft flex flex-col flex-1 h-full">
-                <div className="px-6 py-4 border-b border-line-soft flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-                    <div className="flex flex-col">
-                        <h2 className="text-xl font-bold text-ink">
-                            {isEditMode ? "Edit Wastage Product" : "Create Wastage Product"}
+                <div className="px-3.5 sm:px-6 py-3 sm:py-4 border-b border-line-soft flex items-center justify-between gap-2.5 sm:gap-4">
+                    <div className="flex flex-col min-w-0">
+                        <h2 className="text-xs sm:text-sm min-[992px]:text-base font-bold text-ink flex items-center gap-1.5 flex-nowrap truncate">
+                            <span className="truncate">{isEditMode ? "Edit Wastage Product" : "Create Wastage Product"}</span>
+                            {formData.rawMaterialId && (
+                                <span className="text-purple-400 text-[11px] sm:text-xs min-[992px]:text-sm leading-none font-mono shrink-0">*{formData.rawMaterialId}</span>
+                            )}
                         </h2>
                         {isEditMode && <RecordAuditInfo auditData={auditInfo} title="Wastage Product" />}
                     </div>
-                    <BackButton
-                        text="Back to List"
-                        onClick={() => {
-                            if (isDirty) {
-                                lastFocusedRef.current = document.activeElement as HTMLElement;
-                                setSaveConfirmOpen(true);
-                            } else {
-                                navigate("/wastage-store");
-                            }
-                        }}
-                    />
+                    <div className="shrink-0">
+                        <BackButton
+                            text="Back to List"
+                            onClick={() => {
+                                if (isDirty) {
+                                    lastFocusedRef.current = document.activeElement as HTMLElement;
+                                    setSaveConfirmOpen(true);
+                                } else {
+                                    navigate("/wastage-store");
+                                }
+                            }}
+                        />
+                    </div>
                 </div>
 
                 <form ref={formRef} onSubmit={handleSubmit} onKeyDown={handleFormKeyDown} className="flex flex-col flex-1" noValidate>
                     <div className="px-6 py-4 flex-1 overflow-y-auto">
                         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                            {/* Row 1: Wastage ID | Material Name | Category */}
-                            <TextInput
-                                label="Wastage ID"
-                                name="rawMaterialId"
-                                value={formData.rawMaterialId}
-                                readOnly
-                                disabled
-                            />
-                            <TextInput
-                                label="Material Name"
-                                name="materialName"
-                                value={formData.materialName}
-                                onChange={handleChange}
-                                error={errors.materialName}
-                                required
-                            />
+                            {/* Row 1: Material Name | Category */}
+                            <div className="md:col-span-2">
+                                <TextInput
+                                    label="Material Name"
+                                    name="materialName"
+                                    value={formData.materialName}
+                                    onChange={handleChange}
+                                    error={errors.materialName}
+                                    required
+                                />
+                            </div>
                             <SelectInput
                                 label="Category"
                                 name="categoryId"
@@ -468,7 +476,7 @@ const WastageStoreForm: React.FC = () => {
                             type="submit"
                             text={isSubmitting ? (isEditMode ? "Updating..." : "Saving...") : (isEditMode ? "Update Product" : "Save Product")}
                             icon={FaSave}
-                            disabled={isSubmitting}
+                            disabled={isSubmitting || !isFormValid}
                         />
                     </div>
                 </form>

@@ -140,9 +140,9 @@ const FinishedStockList: React.FC<FinishedStockListProps> = ({ storeId: propStor
         <div>
             <div className="max-w-[1024px] xl:mr-auto bg-card rounded-2xl shadow-sm border border-line overflow-visible">
                 {/* Page Header */}
-                <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-3 px-5 py-3 border-b border-line">
-                    <div>
-                        <h2 className="text-base font-bold text-ink flex items-center gap-2">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 px-3.5 sm:px-6 py-3 sm:py-4 border-b border-line">
+                    <div className="flex items-center justify-between gap-2.5 w-full lg:w-auto">
+                        <h2 className="text-sm min-[992px]:text-base font-bold text-ink flex items-center gap-2">
                             Finished Goods Stock
                             <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-800 text-white shadow-xs dark:bg-slate-800/90 dark:text-slate-200 dark:border dark:border-slate-700/60">
                                 {total ?? 0}
@@ -150,8 +150,8 @@ const FinishedStockList: React.FC<FinishedStockListProps> = ({ storeId: propStor
                         </h2>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
-                        <div className="relative w-full md:w-56">
+                    <div className="flex items-center gap-2 w-full lg:w-auto">
+                        <div className="relative flex-1 lg:w-56 min-w-0">
                             <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-subtle" size={15} />
                             <input
                                 type="text"
@@ -189,6 +189,7 @@ const FinishedStockList: React.FC<FinishedStockListProps> = ({ storeId: propStor
                                 data={data || []}
                                 columns={exportColumns}
                                 filename="finished_goods_stock.csv"
+                                className="shrink-0 whitespace-nowrap"
                             />
                         )}
                     </div>
@@ -232,14 +233,23 @@ const FinishedStockList: React.FC<FinishedStockListProps> = ({ storeId: propStor
                             render: (item) => {
                                 const onHand = Number(item.onHandQty) || 0;
                                 const minQty = Number((item.product as any)?.minimumQty) || 0;
+                                const reorderLevel = Number((item.product as any)?.reorderLevel || (item as any)?.reorderLevel || 0);
+
+                                let stockColorClass = "text-emerald-600 dark:text-emerald-400";
+                                if (onHand <= minQty) {
+                                    stockColorClass = "text-rose-600 dark:text-rose-400";
+                                } else if (reorderLevel > 0 && onHand <= reorderLevel) {
+                                    stockColorClass = "text-amber-600 dark:text-amber-400";
+                                }
+
                                 return (
                                     <div className="flex flex-col">
-                                        <span className={`font-semibold ${onHand <= minQty || onHand <= 0 ? "text-red-600" : "text-ink"}`}>
+                                        <span className={`font-semibold ${stockColorClass}`}>
                                             {item.onHandQty} {formatUom(item.product?.uom?.uomCode)}
                                         </span>
                                         <span className="text-xs text-ink-subtle mt-1">Min: {minQty} | Max: {(item.product as any)?.maximumQty || "0"}</span>
                                     </div>
-                                )
+                                );
                             }
                         },
                         {

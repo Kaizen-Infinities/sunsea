@@ -235,22 +235,39 @@ const CategoryList: React.FC = () => {
     <div>
       <div className="max-w-[1024px] xl:mr-auto bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
         {/* Header */}
-        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-3 px-5 py-3 border-b border-line">
-          <div>
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 px-5 py-3 border-b border-line">
+          <div className="flex items-center justify-between gap-2.5 w-full lg:w-auto">
             <h2 className="text-base font-bold text-ink flex items-center gap-2">
-              Categories
+              Categories management 
               <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-800 text-white shadow-xs dark:bg-slate-800/90 dark:text-slate-200 dark:border dark:border-slate-700/60">
                 {total ?? categories.length}
               </span>
             </h2>
+
+            {/* Mobile / Tablet (<lg) Quick Create Button */}
+            {canCreate && (
+              <div className="lg:hidden shrink-0">
+                <CustomButton
+                  text="Add Category"
+                  icon={FaPlus}
+                  onClick={() => navigate("/categories/create")}
+                  className="whitespace-nowrap"
+                />
+              </div>
+            )}
           </div>
-          <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
+
+          <div className="flex items-center gap-2 w-full lg:w-auto">
             {/* Search */}
-            <SearchInput
-              value={searchTerm}
-              onChange={handleSearch}
-              placeholder="Search by code or name..."
-            />
+            <div className="flex-1 lg:w-60 min-w-0">
+              <SearchInput
+                value={searchTerm}
+                onChange={handleSearch}
+                placeholder="Search by code or name..."
+                className="w-full"
+                fullWidthOnMobileOnly={false}
+              />
+            </div>
 
             {/* Filter Popover */}
             <FilterPopover
@@ -309,15 +326,20 @@ const CategoryList: React.FC = () => {
                 columns={csvColumns}
                 filename={csvFilename}
                 text="Export"
+                className="shrink-0 whitespace-nowrap"
               />
             )}
 
+            {/* Desktop (>=lg) Create Button */}
             {canCreate && (
-              <CustomButton
-                text="Add Category"
-                icon={FaPlus}
-                onClick={() => navigate("/categories/create")}
-              />
+              <div className="hidden lg:block shrink-0">
+                <CustomButton
+                  text="Add Category"
+                  icon={FaPlus}
+                  onClick={() => navigate("/categories/create")}
+                  className="whitespace-nowrap"
+                />
+              </div>
             )}
           </div>
         </div>

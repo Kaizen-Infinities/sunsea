@@ -38,7 +38,7 @@ const BackButton: React.FC<BackButtonProps> = ({
       text={text}
       icon={FaArrowLeft}
       onClick={handleBack}
-      className={className}
+      className={`whitespace-nowrap shrink-0 text-xs sm:text-sm ${className}`}
     />
   );
 };

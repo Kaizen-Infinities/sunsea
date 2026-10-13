@@ -128,6 +128,16 @@ export function useFormKeyboardNav(
       const idx = fields.indexOf(active);
       if (idx === -1) return;
 
+      // If active element is a button, let Enter trigger its native click/submit action
+      if (
+        key === "Enter" &&
+        (active instanceof HTMLButtonElement ||
+          active.getAttribute("role") === "button" ||
+          (active instanceof HTMLInputElement && (active.type === "button" || active.type === "submit")))
+      ) {
+        return;
+      }
+
       // For textarea: allow regular Enter or Shift+Enter for newlines unless explicitly desired
       if (active instanceof HTMLTextAreaElement && key === "Enter" && !e.ctrlKey) {
         return;
@@ -199,7 +209,7 @@ export function useFormKeyboardNav(
         }
         target.focus();
         // Select existing text in text inputs so the user can overwrite it immediately
-        if (target instanceof HTMLInputElement && target.type !== "button") {
+        if (target instanceof HTMLInputElement && !["button", "submit", "checkbox", "radio"].includes(target.type)) {
           setTimeout(() => {
             try {
               target.select();

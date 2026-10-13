@@ -26,13 +26,13 @@ const TextArea: React.FC<TextAreaProps> = ({
   onChange,
 }) => {
   return (
-    <div className="mb-[18px] group">
+    <div className="mb-3 min-[992px]:mb-[18px] group">
       {label && (
         <label
           htmlFor={name}
           className={`
-            flex items-center gap-[6px] mb-2
-            text-xs font-extrabold uppercase
+            flex items-center gap-[6px] mb-1.5 min-[992px]:mb-2
+            text-[11px] min-[992px]:text-xs font-extrabold uppercase
             tracking-[0.5px]
             transition-colors duration-200
             ${error ? "text-red-400" : "text-ink"}
@@ -42,7 +42,7 @@ const TextArea: React.FC<TextAreaProps> = ({
           {icon && (
             <span
               className={`
-                flex items-center text-sm
+                flex items-center text-xs min-[992px]:text-sm
                 transition-colors duration-200
                 ${error ? "text-red-400" : "text-primary"}
                 group-focus-within:text-primary
@@ -69,8 +69,8 @@ const TextArea: React.FC<TextAreaProps> = ({
           disabled={disabled}
           rows={rows}
           className={`
-            w-full min-h-[35px] px-4 py-[5px] text-[15px] font-semibold
-            border rounded-[10px] outline-none
+            w-full min-h-[32px] px-3 min-[992px]:px-4 py-1.5 min-[992px]:py-[5px] text-xs min-[992px]:text-[15px] font-semibold
+            border rounded-[8px] outline-none
             transition-all duration-200
             placeholder:text-ink-subtle/80 placeholder:font-normal
             text-ink
