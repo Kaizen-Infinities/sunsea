@@ -38,6 +38,7 @@ interface AddressFormProps {
     cityLabel?: string;
     pincodeLabel?: string;
     addressLabel?: string;
+    onPincodeKeyDown?: (e: React.KeyboardEvent<HTMLInputElement>) => void;
 }
 
 const AddressForm: React.FC<AddressFormProps> = ({
@@ -64,6 +65,7 @@ const AddressForm: React.FC<AddressFormProps> = ({
     cityLabel = "City",
     pincodeLabel = "Pincode",
     addressLabel = "Address Line",
+    onPincodeKeyDown,
 }) => {
     return (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-6 gap-3 w-full [&_.mb-\[18px\]]:!mb-0 [&_.select-input-group]:!mb-0">
@@ -111,6 +113,7 @@ const AddressForm: React.FC<AddressFormProps> = ({
                     required={required}
                     error={pincodeError}
                     disabled={disabled}
+                    onKeyDown={onPincodeKeyDown}
                 />
             </div>
         </div>

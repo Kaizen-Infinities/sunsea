@@ -95,8 +95,54 @@ class MachineService {
       }),
     ]);
 
+    const operatorIds = Array.from(new Set(data.map((m: any) => m.operatorId).filter(Boolean))) as string[];
+    const operatorMap = new Map<string, any>();
+
+    if (operatorIds.length > 0) {
+      const numericIds = operatorIds
+        .map((id) => {
+          try {
+            return BigInt(id);
+          } catch {
+            return null;
+          }
+        })
+        .filter((id): id is bigint => id !== null);
+
+      const emps = await prisma.employee.findMany({
+        where: {
+          OR: [
+            { id: { in: numericIds } },
+            { empCode: { in: operatorIds } },
+          ],
+        },
+        include: {
+          role: true,
+          user: { include: { role: true } },
+          department: true,
+        },
+      });
+
+      emps.forEach((emp) => {
+        const empData = {
+          id: String(emp.id),
+          empCode: emp.empCode,
+          fullName: emp.fullName || "",
+          roleName: emp.role?.name || emp.user?.role?.name || "",
+          departmentName: emp.department?.name || "",
+        };
+        operatorMap.set(String(emp.id), empData);
+        operatorMap.set(emp.empCode, empData);
+      });
+    }
+
+    const enrichedData = data.map((m: any) => ({
+      ...m,
+      operator: m.operatorId ? operatorMap.get(String(m.operatorId)) || null : null,
+    }));
+
     return {
-      data,
+      data: enrichedData,
       total,
       page,
       limit,
@@ -180,8 +226,37 @@ class MachineService {
       );
     }
 
+    let operator = null;
+    if (machine.operatorId) {
+      let emp = null;
+      try {
+        emp = await prisma.employee.findUnique({
+          where: { id: BigInt(machine.operatorId) },
+          include: { role: true, user: { include: { role: true } }, department: true },
+        });
+      } catch {
+        emp = null;
+      }
+      if (!emp) {
+        emp = await prisma.employee.findUnique({
+          where: { empCode: machine.operatorId },
+          include: { role: true, user: { include: { role: true } }, department: true },
+        });
+      }
+      if (emp) {
+        operator = {
+          id: String(emp.id),
+          empCode: emp.empCode,
+          fullName: emp.fullName || "",
+          roleName: emp.role?.name || emp.user?.role?.name || "",
+          departmentName: emp.department?.name || "",
+        };
+      }
+    }
+
     return {
       ...machine,
+      operator,
       createdUserName,
       createdUserRole,
       editHistory: enrichedEditHistory,

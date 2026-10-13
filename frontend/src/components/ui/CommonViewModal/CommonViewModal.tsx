@@ -46,7 +46,7 @@ const CommonViewModal: React.FC<CommonViewModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 sm:p-6">
+    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-6">
       <div
         className="absolute inset-0 bg-black/60 backdrop-blur-md transition-opacity"
         onClick={onHide}
@@ -59,21 +59,21 @@ const CommonViewModal: React.FC<CommonViewModalProps> = ({
         aria-modal="true"
       >
         {/* Header with title info */}
-        <div className="px-6 py-5 border-b border-line-soft">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
+        <div className="px-4 sm:px-6 py-3.5 sm:py-5 border-b border-line-soft">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-3 min-w-0">
               {avatarText && (
                 <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-accent to-emerald-500 flex items-center justify-center text-white font-bold text-sm shadow-lg shrink-0">
                   {avatarText}
                 </div>
               )}
-              <div>
+              <div className="min-w-0">
                 <div className="flex items-center gap-2.5">
-                  <h3 className="text-base font-bold text-ink">{headerTitle || modalTitle}</h3>
+                  <h3 className="text-base font-bold text-ink truncate">{headerTitle || modalTitle}</h3>
                   {statusNode && <div className="shrink-0">{statusNode}</div>}
                 </div>
                 {headerSubtitle && (
-                  <p className="text-xs text-ink-muted mt-0.5">{headerSubtitle}</p>
+                  <p className="text-xs text-ink-muted mt-0.5 truncate">{headerSubtitle}</p>
                 )}
                 {modalTitle && headerTitle && (
                   <p className="text-[10px] text-ink-subtle uppercase tracking-widest font-bold mt-0.5">{modalTitle}</p>
@@ -82,7 +82,7 @@ const CommonViewModal: React.FC<CommonViewModalProps> = ({
             </div>
             <button
               onClick={onHide}
-              className="w-8 h-8 flex items-center justify-center text-ink-subtle hover:text-ink transition-all rounded-lg hover:bg-card-2 border border-transparent hover:border-line-soft cursor-pointer"
+              className="w-8 h-8 shrink-0 flex items-center justify-center text-ink-subtle hover:text-ink transition-all rounded-lg hover:bg-card-2 border border-transparent hover:border-line-soft cursor-pointer"
             >
               <X size={16} />
             </button>
@@ -94,27 +94,27 @@ const CommonViewModal: React.FC<CommonViewModalProps> = ({
           {sections.map((section, sIdx) => (
             <div key={sIdx}>
               {section.title && (
-                <div className="px-6 py-2.5 bg-card-2/50 border-b border-line-soft/50">
+                <div className="px-4 sm:px-6 py-2 bg-card-2/50 border-b border-line-soft/50">
                   <span className="text-[10px] font-extrabold text-ink-subtle uppercase tracking-[2px]">{section.title}</span>
                 </div>
               )}
               <div className="divide-y divide-line-soft/40">
                 {section.fields.map((field, fIdx) => (
-                  <div key={fIdx} className={`flex items-center px-6 py-3 hover:bg-card-2/30 transition-colors ${field.xs === 12 ? 'col-span-full' : ''}`}>
-                    <span className="text-xs text-ink-subtle w-[160px] shrink-0">{field.label}</span>
-                    <span className="text-sm font-semibold text-ink">{field.value || "-"}</span>
+                  <div key={fIdx} className={`flex flex-col sm:flex-row sm:items-center px-4 sm:px-6 py-2.5 sm:py-3 hover:bg-card-2/30 transition-colors gap-0.5 sm:gap-0 ${field.xs === 12 ? 'col-span-full' : ''}`}>
+                    <span className="text-xs text-ink-subtle sm:w-[160px] shrink-0">{field.label}</span>
+                    <span className="text-sm font-semibold text-ink break-words min-w-0">{field.value || "-"}</span>
                   </div>
                 ))}
               </div>
             </div>
           ))}
 
-          {customContent && <div className="px-6 py-4">{customContent}</div>}
+          {customContent && <div className="px-4 sm:px-6 py-4">{customContent}</div>}
         </div>
 
         {/* Footer */}
         {footer && (
-          <div className="px-6 py-3.5 border-t border-line-soft bg-card-2/50 flex items-center justify-end gap-2.5 rounded-b-2xl">
+          <div className="px-4 sm:px-6 py-3 sm:py-3.5 border-t border-line-soft bg-card-2/50 flex items-center justify-end gap-2 sm:gap-2.5 rounded-b-2xl">
             {footer}
           </div>
         )}

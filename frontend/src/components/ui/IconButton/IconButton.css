@@ -118,3 +118,20 @@
   color: #818cf8;
   border: 1px solid rgba(99, 102, 241, 0.3);
 }
+
+@media screen and (max-width: 991px) {
+  .icon-btn-md {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+  }
+  .icon-btn-sm {
+    width: 25px;
+    height: 25px;
+    border-radius: 6px;
+  }
+  .icon-btn-icon,
+  .icon-btn-sm .icon-btn-icon {
+    font-size: 12px;
+  }
+}

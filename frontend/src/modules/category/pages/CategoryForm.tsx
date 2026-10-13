@@ -62,7 +62,7 @@ const initialFormState: FormData = {
   code: "",
   name: "",
   description: "",
-  type: "",
+  type: "PRODUCT",
   isActive: true,
 };
 
@@ -111,8 +111,8 @@ const CategoryForm: React.FC = () => {
       .fetchById(Number(idParam))
       .then((data: any) => {
         setFormData({
-          code: data.code ?? "",
-          name: data.name ?? "",
+          code: data.code ?? data.categoryCode ?? "",
+          name: data.name ?? data.categoryName ?? "",
           description: data.description ?? "",
           type: data.type ?? "",
           isActive: data.isActive ?? true,
@@ -132,16 +132,21 @@ const CategoryForm: React.FC = () => {
 
   // ── Auto-generate code in create mode when type changes ───────────────────
   useEffect(() => {
-    if (isEditMode || !formData.type) return;
+    if (isEditMode) return;
+    const targetType = formData.type || "PRODUCT";
 
     setIsFetchingCode(true);
     categoryService
-      .fetchNextCode(formData.type)
+      .fetchNextCode(targetType)
       .then((nextCode) => {
-        if (nextCode) setFormData((prev) => ({ ...prev, code: nextCode }));
+        if (nextCode) {
+          setFormData((prev) => ({
+            ...prev,
+            code: nextCode,
+            type: prev.type || "PRODUCT",
+          }));
+        }
       })
-
-
       .catch(() => { })
       .finally(() => setIsFetchingCode(false));
   }, [formData.type, isEditMode]);
@@ -171,9 +176,34 @@ const CategoryForm: React.FC = () => {
     setIsDirty(true);
   };
 
+  const focusFirstField = useCallback(() => {
+    setTimeout(() => {
+      if (!formRef.current) return;
+      const firstNavEl = formRef.current.querySelector<HTMLElement>(
+        "[data-nav]:not([disabled]):not([type='hidden'])"
+      );
+      if (firstNavEl) {
+        firstNavEl.focus();
+        if (firstNavEl instanceof HTMLInputElement && !["button", "submit", "checkbox"].includes(firstNavEl.type)) {
+          firstNavEl.select();
+        }
+      }
+    }, 100);
+  }, []);
+
   const handleClear = () => {
-    setFormData({ ...initialFormState, code: formData.code, type: formData.type });
+    const defaultType = "PRODUCT";
+    setFormData({ ...initialFormState, type: defaultType, code: "" });
     setErrors({});
+    setIsFetchingCode(true);
+    categoryService
+      .fetchNextCode(defaultType)
+      .then((nextCode) => {
+        if (nextCode) setFormData((prev) => ({ ...prev, code: nextCode }));
+      })
+      .catch(() => {})
+      .finally(() => setIsFetchingCode(false));
+    focusFirstField();
   };
 
   const validate = (): boolean => {
@@ -223,9 +253,15 @@ const CategoryForm: React.FC = () => {
     navigate("/categories");
   }, [navigate]);
 
+  const isFormValid = Boolean(
+    formData.type &&
+    formData.name.trim() &&
+    (isEditMode || formData.code)
+  );
+
   const handleSubmit = async (e?: React.FormEvent) => {
     if (e?.preventDefault) e.preventDefault();
-    if (isSubmitting) return;
+    if (isSubmitting || isFetchingData) return;
     if (!validate()) return;
 
     setIsSubmitting(true);
@@ -273,11 +309,17 @@ const CategoryForm: React.FC = () => {
         invalidateCacheByPrefix("categories");
         toast.success("Category created successfully!");
         setIsDirty(false);
-        setFormData(initialFormState);
+        setFormData({ ...initialFormState, type: "PRODUCT", code: "" });
         setErrors({});
-        setTimeout(() => {
-          formRef.current?.querySelector<HTMLElement>("select[name='type'], input[name='name']")?.focus();
-        }, 0);
+        setIsFetchingCode(true);
+        categoryService
+          .fetchNextCode("PRODUCT")
+          .then((nextCode) => {
+            if (nextCode) setFormData((prev) => ({ ...prev, code: nextCode }));
+          })
+          .catch(() => {})
+          .finally(() => setIsFetchingCode(false));
+        focusFirstField();
       }
     } catch (err: any) {
       toast.error(err || "Failed to save category");
@@ -288,10 +330,11 @@ const CategoryForm: React.FC = () => {
 
   const handleSaveFromModal = useCallback(async () => {
     setSaveConfirmOpen(false);
-    setTimeout(() => {
-      handleSubmitRef.current();
+    setTimeout(async () => {
+      await handleSubmitRef.current();
+      focusFirstField();
     }, 50);
-  }, []);
+  }, [focusFirstField]);
 
   // Sync handleSubmit ref so shortcuts always call latest version
   handleSubmitRef.current = () => handleSubmit();
@@ -330,24 +373,31 @@ const CategoryForm: React.FC = () => {
     <div>
       <div className="max-w-[1024px] xl:mr-auto bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
         {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 px-5 py-4 border-b border-line">
-          <div className="flex flex-col">
-            <h2 className="text-xl font-bold text-ink">
-              {isEditMode ? "Edit Category" : "Create Category"}
+        <div className="flex items-center justify-between gap-2.5 sm:gap-3 px-3.5 sm:px-5 py-3 sm:py-4 border-b border-line">
+          <div className="flex flex-col min-w-0">
+            <h2 className="text-xs sm:text-sm min-[992px]:text-base font-bold text-ink flex items-center gap-1.5 flex-nowrap truncate">
+              <span className="truncate">{isEditMode ? "Edit Category" : "Create Category"}</span>
+              {(formData.code || isFetchingCode) && (
+                <span className="text-purple-400 text-[11px] sm:text-xs min-[992px]:text-sm leading-none font-mono shrink-0">
+                  *{isFetchingCode && !formData.code ? "Generating..." : formData.code}
+                </span>
+              )}
             </h2>
             {isEditMode && <RecordAuditInfo auditData={auditInfo} title="Category" />}
           </div>
-          <BackButton
-            text="Back to List"
-            onClick={() => {
-              if (isDirty) {
-                lastFocusedRef.current = document.activeElement as HTMLElement;
-                setSaveConfirmOpen(true);
-              } else {
-                navigate("/categories");
-              }
-            }}
-          />
+          <div className="shrink-0">
+            <BackButton
+              text="Back to List"
+              onClick={() => {
+                if (isDirty) {
+                  lastFocusedRef.current = document.activeElement as HTMLElement;
+                  setSaveConfirmOpen(true);
+                } else {
+                  navigate("/categories");
+                }
+              }}
+            />
+          </div>
         </div>
 
         <form ref={formRef} onSubmit={handleSubmit} onKeyDown={handleFormKeyDown} className="p-5 lg:p-6 space-y-4" noValidate>
@@ -364,18 +414,6 @@ const CategoryForm: React.FC = () => {
               onChange={handleSelectChange}
               error={errors.type}
               disabled={isEditMode}
-            />
-
-            {/* Code — auto-generated, read-only */}
-            <TextInput
-              label="Category Code"
-              name="code"
-              value={isFetchingCode ? "Generating..." : formData.code}
-              placeholder="Auto-generated"
-              required
-              horizontal
-              onChange={() => { }}
-              disabled
             />
 
             {/* Name */}
@@ -416,26 +454,28 @@ const CategoryForm: React.FC = () => {
               />
             </div>
           </div>
-        </form>
 
-        <div className="flex justify-end gap-3 px-5 py-4 border-t border-line">
-          {!isEditMode && (
+          <div className="flex justify-end gap-3 px-5 py-4 border-t border-line -mx-5 -mb-4 lg:-mx-6 mt-4">
+            {!isEditMode && (
+              <CustomButton
+                text="Clear"
+                icon={FaEraser}
+                variant="secondary"
+                onClick={handleClear}
+                disabled={isSubmitting}
+                data-nav
+              />
+            )}
             <CustomButton
-              text="Clear"
-              icon={FaEraser}
-              variant="secondary"
-              onClick={handleClear}
-              disabled={isSubmitting}
+              text={isSubmitting || isFetchingData ? (isEditMode ? "Updating..." : "Saving...") : (isEditMode ? "Update Category" : "Save Category")}
+              icon={FaSave}
+              type="submit"
+              disabled={isSubmitting || isFetchingData || !isFormValid}
+              onClick={handleSubmit}
+              data-nav
             />
-          )}
-          <CustomButton
-            text={isSubmitting ? (isEditMode ? "Updating..." : "Saving...") : (isEditMode ? "Update Category" : "Save Category")}
-            icon={FaSave}
-            type="submit"
-            disabled={isSubmitting}
-            onClick={handleSubmit}
-          />
-        </div>
+          </div>
+        </form>
       </div>
 
       <CommonConfirmModal

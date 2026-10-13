@@ -276,21 +276,36 @@ const SalesProductList: React.FC = () => {
     return (
         <div>
             <div className="max-w-[1200px] xl:mr-auto bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
-                <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 p-6 border-b border-line">
-                    <div>
-                        <h2 className="text-2xl font-bold text-ink flex items-center gap-2">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 px-3.5 sm:px-6 py-3 sm:py-4 border-b border-line">
+                    <div className="flex items-center justify-between gap-2.5 w-full lg:w-auto">
+                        <h2 className="text-sm min-[992px]:text-base font-bold text-ink flex items-center gap-2">
                             Sales Product
                             <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-800 text-white shadow-xs dark:bg-slate-800/90 dark:text-slate-200 dark:border dark:border-slate-700/60">
                                 {total ?? salesProducts.length}
                             </span>
                         </h2>
+
+                        {/* Mobile / Tablet (<lg) Quick Create Button */}
+                        {can("sales_products.create") && (
+                            <div className="lg:hidden shrink-0">
+                                <CustomButton
+                                    text="Add Sales Product"
+                                    icon={FaPlus}
+                                    onClick={handleOpenAdd}
+                                    className="whitespace-nowrap"
+                                />
+                            </div>
+                        )}
                     </div>
-                    <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
-                        <div className="w-full md:w-64">
+
+                    <div className="flex items-center gap-2 w-full lg:w-auto">
+                        <div className="flex-1 lg:w-60 min-w-0">
                             <SearchInput
                                 value={searchTerm}
                                 onChange={handleSearch}
                                 placeholder="Search by sales product..."
+                                className="w-full"
+                                fullWidthOnMobileOnly={false}
                             />
                         </div>
 
@@ -330,10 +345,20 @@ const SalesProductList: React.FC = () => {
                                 columns={csvColumns}
                                 filename={csvFilename}
                                 text="Export"
+                                className="shrink-0 whitespace-nowrap"
                             />
                         )}
+
+                        {/* Desktop (>=lg) Create Button */}
                         {can("sales_products.create") && (
-                            <CustomButton text="Add Sales Product" icon={FaPlus} onClick={handleOpenAdd} />
+                            <div className="hidden lg:block shrink-0">
+                                <CustomButton
+                                    text="Add Sales Product"
+                                    icon={FaPlus}
+                                    onClick={handleOpenAdd}
+                                    className="whitespace-nowrap"
+                                />
+                            </div>
                         )}
                     </div>
                 </div>

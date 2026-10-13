@@ -221,7 +221,7 @@ export default function CreatableSelectInput({
       {/* Label */}
       {label && (
         <label
-          className={`flex items-center gap-1.5 mb-2 text-xs font-bold uppercase tracking-[0.5px] transition-colors duration-250 ${
+          className={`flex items-center gap-1.5 mb-1.5 min-[992px]:mb-2 text-[11px] min-[992px]:text-xs font-bold uppercase tracking-[0.5px] transition-colors duration-250 ${
             error ? 'text-red-400' : 'text-ink-subtle font-extrabold'
           } group-focus-within:text-primary`}
         >
@@ -255,6 +255,11 @@ export default function CreatableSelectInput({
           onKeyDown={(e) => {
             if (e.key === 'Escape') { closeDropdown(); return; }
             if (e.key === 'Tab') { closeDropdown(); return; }
+            if (e.key === 'Backspace' && !inputText && value) {
+              e.preventDefault();
+              onChange(null);
+              return;
+            }
             if (e.key === 'ArrowDown') {
               e.preventDefault();
               if (!isOpen) { openDropdown(); return; }
@@ -288,9 +293,9 @@ export default function CreatableSelectInput({
             }
           }}
           className={`
-            w-full h-10 pl-4 pr-10
-            border rounded-xl outline-none
-            text-[15px] font-bold text-ink
+            w-full h-10 pl-3 min-[992px]:pl-4 pr-9 min-[992px]:pr-10
+            border rounded-lg outline-none
+            text-xs min-[992px]:text-[15px] font-bold text-ink
             transition-all duration-250
             placeholder:text-ink-subtle/80 placeholder:font-medium
             ${

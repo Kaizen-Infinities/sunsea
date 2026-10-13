@@ -425,7 +425,7 @@ const MultiSelect: React.FC<MultiSelectProps> = ({
             <div className="relative w-full" ref={ref}>
                 <div className="flex items-start gap-2">
                     {label && (
-                        <label className="shrink-0 w-[140px] text-[12px] font-extrabold uppercase tracking-[0.5px] text-ink pt-2.5">
+                        <label className="shrink-0 w-[140px] text-[11px] min-[992px]:text-[12px] font-extrabold uppercase tracking-[0.5px] text-ink pt-2 min-[992px]:pt-2.5">
                             {label}{required && <span className="text-red-500 ml-1">*</span>}
                         </label>
                     )}
@@ -435,12 +435,12 @@ const MultiSelect: React.FC<MultiSelectProps> = ({
                             data-dropdown-open={open ? "true" : "false"}
                             role="combobox"
                             aria-expanded={open}
-                            className={`flex items-center justify-between w-full h-10 px-3 bg-card-2 border rounded-md outline-none ${error ? 'border-red-500 focus:ring-4 focus:ring-red-500/15' : 'border-line-soft focus:border-primary focus:ring-4 focus:ring-primary/15'} cursor-pointer ${open ? 'ring-4 ring-primary/15 border-primary' : 'hover:border-line-soft/80'}`}
+                            className={`flex items-center justify-between w-full h-8.5 min-[992px]:h-10 px-2.5 min-[992px]:px-3 bg-card-2 border rounded-md outline-none ${error ? 'border-red-500 focus:ring-4 focus:ring-red-500/15' : 'border-line-soft focus:border-primary focus:ring-4 focus:ring-primary/15'} cursor-pointer ${open ? 'ring-4 ring-primary/15 border-primary' : 'hover:border-line-soft/80'}`}
                             onClick={toggleOpen}
                         >
                             {renderTagsAndInput()}
                             <div className="text-ink-subtle pl-2 shrink-0">
-                                {open ? <FaChevronUp size={12} /> : <FaChevronDown size={12} />}
+                                {open ? <FaChevronUp size={11} /> : <FaChevronDown size={11} />}
                             </div>
                         </div>
                         {open && renderDropdownContent()}
@@ -454,7 +454,7 @@ const MultiSelect: React.FC<MultiSelectProps> = ({
     return (
         <div className="relative w-full" ref={ref}>
             {label && (
-                <label className="block text-xs font-extrabold text-ink uppercase tracking-[0.5px] mb-2">
+                <label className="block text-[11px] min-[992px]:text-xs font-extrabold text-ink uppercase tracking-[0.5px] mb-1.5 min-[992px]:mb-2">
                     {label}
                     {required && <span className="text-red-500 ml-1">*</span>}
                 </label>
@@ -465,12 +465,12 @@ const MultiSelect: React.FC<MultiSelectProps> = ({
                 data-dropdown-open={open ? "true" : "false"}
                 role="combobox"
                 aria-expanded={open}
-                className={`flex items-center justify-between w-full h-10 px-3 bg-card-2 border rounded-md outline-none ${error ? 'border-red-500 focus:ring-4 focus:ring-red-500/15' : 'border-line-soft focus:border-primary focus:ring-4 focus:ring-primary/15'} cursor-pointer ${open ? 'ring-4 ring-primary/15 border-primary' : 'hover:border-line-soft/80'}`}
+                className={`flex items-center justify-between w-full h-8.5 min-[992px]:h-10 px-2.5 min-[992px]:px-3 bg-card-2 border rounded-md outline-none ${error ? 'border-red-500 focus:ring-4 focus:ring-red-500/15' : 'border-line-soft focus:border-primary focus:ring-4 focus:ring-primary/15'} cursor-pointer ${open ? 'ring-4 ring-primary/15 border-primary' : 'hover:border-line-soft/80'}`}
                 onClick={toggleOpen}
             >
                 {renderTagsAndInput()}
                 <div className="text-ink-subtle pl-2 shrink-0">
-                    {open ? <FaChevronUp size={12} /> : <FaChevronDown size={12} />}
+                    {open ? <FaChevronUp size={11} /> : <FaChevronDown size={11} />}
                 </div>
             </div>
 

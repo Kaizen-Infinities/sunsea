@@ -276,28 +276,38 @@ const CustomerListPage: React.FC = () => {
     <div>
       <div className="max-w-[1300px] xl:mr-auto bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
 
-        {/* Header */}
-        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 p-6 border-b border-line">
-          <h2 className="text-2xl font-bold text-ink flex items-center gap-2">
-            Customer Management
-            <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-800 text-white shadow-xs dark:bg-slate-800/90 dark:text-slate-200 dark:border dark:border-slate-700/60">
-              {total ?? 0}
-            </span>
-          </h2>
+        {/* Header: Split in 3 Grids (1. Header, 2. Search, 3. Group Buttons) */}
+        <div className="grid grid-cols-1 min-[992px]:grid-cols-[auto_1fr_auto] items-center gap-3 px-3.5 sm:px-6 py-3 sm:py-4 border-b border-line">
+          {/* 1. Header Grid */}
+          <div className="flex items-center justify-between gap-2.5 w-full min-[992px]:w-auto">
+            <h2 className="text-sm min-[992px]:text-base font-bold text-ink flex items-center gap-2 whitespace-nowrap">
+              Customer Management12121
+              <span className="px-2 min-[992px]:px-2.5 py-0.5 rounded-full text-[11px] min-[992px]:text-xs font-bold bg-slate-800 text-white shadow-xs dark:bg-slate-800/90 dark:text-slate-200 dark:border dark:border-slate-700/60">
+                {total ?? 0}
+              </span>
+            </h2>
+          </div>
 
-          <div className="flex flex-wrap items-center gap-3 relative w-full md:w-auto">
+          {/* 2. Search Grid */}
+          <div className="w-full min-[992px]:max-w-md min-[992px]:mx-auto min-w-0">
             <SearchInput
               value={searchTerm}
               onChange={handleSearch}
               placeholder="Search customer..."
+              className="w-full"
+              fullWidthOnMobileOnly={false}
             />
+          </div>
 
+          {/* 3. Group Buttons Grid */}
+          <div className="grid grid-cols-3 gap-2 w-full min-[992px]:flex min-[992px]:items-center min-[992px]:justify-end min-[992px]:gap-2 min-[992px]:w-auto shrink-0">
             <FilterPopover
               activeFilterCount={activeFilterCount}
               hasActiveFilters={hasActiveFilters}
               onOpen={handleFilterOpen}
               onApply={handleApplyFilters}
               onClear={handleClearFilters}
+              className="w-full min-[992px]:w-auto"
             >
               <div className="space-y-3">
                 {/* Customer Grade */}
@@ -365,6 +375,7 @@ const CustomerListPage: React.FC = () => {
                 columns={csvColumns}
                 filename={csvFilename}
                 text="Export"
+                className="!w-full min-[992px]:!w-auto justify-center shrink-0 whitespace-nowrap"
               />
             )}
 
@@ -373,6 +384,7 @@ const CustomerListPage: React.FC = () => {
                 text="Add Customer"
                 icon={FaPlus}
                 onClick={() => navigate("/customers/create")}
+                className="!w-full min-[992px]:!w-auto justify-center shrink-0 whitespace-nowrap text-center"
               />
             )}
           </div>
@@ -380,7 +392,7 @@ const CustomerListPage: React.FC = () => {
 
         {/* Active filter chips */}
         {hasActiveFilters && (
-          <div className="flex items-center gap-2 px-6 py-2 border-b border-line flex-wrap">
+          <div className="flex items-center gap-2 px-3.5 sm:px-6 py-2 border-b border-line flex-wrap">
             <span className="text-xs text-ink-subtle">Active filters:</span>
 
             {appliedFilters.status && (

@@ -329,9 +329,19 @@ const RawMaterialForm: React.FC = () => {
         return () => window.removeEventListener("keydown", handleEscape, { capture: true });
     }, [handleResume, navigate]);
 
+    const isFormValid = Boolean(
+        formData.rawMaterialId?.trim() &&
+        formData.materialName?.trim() &&
+        formData.storeId?.trim() &&
+        formData.baseUom?.trim() &&
+        formData.minimumStock?.trim() &&
+        formData.reorderLevel?.trim() &&
+        formData.rate?.trim()
+    );
+
     const handleSubmit = async (e?: React.FormEvent) => {
         if (e?.preventDefault) e.preventDefault();
-        if (isSubmitting) return;
+        if (isSubmitting || isLoadingData) return;
 
         try {
             rawMaterialSchema.parse(formData);
@@ -436,40 +446,36 @@ const RawMaterialForm: React.FC = () => {
     return (
         <div className="w-full max-w-[1024px] xl:mr-auto h-full flex flex-col">
             <div className="bg-card rounded-xl shadow-xs border border-line-soft flex flex-col flex-1 h-full">
-                <div className="px-6 py-4 border-b border-line-soft flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-                    <div className="flex flex-col">
-                        <h2 className="text-xl font-bold text-ink">
-                            {isEditMode ? "Edit Raw Material" : "Create Raw Material"}
+                <div className="px-3.5 sm:px-6 py-3 sm:py-4 border-b border-line-soft flex items-center justify-between gap-2.5 sm:gap-4">
+                    <div className="flex flex-col min-w-0">
+                        <h2 className="text-xs sm:text-sm min-[992px]:text-base font-bold text-ink flex items-center gap-1.5 flex-nowrap truncate">
+                            <span className="truncate">{isEditMode ? "Edit Raw Material" : "Create Raw Material"}</span>
+                            {formData.rawMaterialId && (
+                                <span className="text-purple-400 text-[11px] sm:text-xs min-[992px]:text-sm leading-none font-mono shrink-0">*{formData.rawMaterialId}</span>
+                            )}
                         </h2>
                         {isEditMode && <RecordAuditInfo auditData={auditInfo} title="Raw Material" />}
                     </div>
-                    <BackButton
-                        text="Back to List"
-                        onClick={() => {
-                            if (isDirty) {
-                                lastFocusedRef.current = document.activeElement as HTMLElement;
-                                setSaveConfirmOpen(true);
-                            } else {
-                                navigate("/raw-materials");
-                            }
-                        }}
-                    />
+                    <div className="shrink-0">
+                        <BackButton
+                            text="Back to List"
+                            onClick={() => {
+                                if (isDirty) {
+                                    lastFocusedRef.current = document.activeElement as HTMLElement;
+                                    setSaveConfirmOpen(true);
+                                } else {
+                                    navigate("/raw-materials");
+                                }
+                            }}
+                        />
+                    </div>
                 </div>
 
                 <form ref={formRef} onSubmit={handleSubmit} onKeyDown={handleFormKeyDown} className="flex flex-col flex-1" noValidate>
                     <div className="px-6 py-4 flex-1 overflow-y-auto">
                         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                            {/* Row 1: ID (narrow) | Material Name (wide) */}
-                            <TextInput
-                                label="Raw Material ID"
-                                name="rawMaterialId"
-                                value={formData.rawMaterialId}
-                                disabled={true}
-                                required
-                                error={errors.rawMaterialId}
-                                onChange={handleChange}
-                            />
-                            <div className="md:col-span-2">
+                            {/* Row 1: Material Name */}
+                            <div className="md:col-span-3">
                                 <TextInput
                                     label="Material Name"
                                     name="materialName"
@@ -606,10 +612,10 @@ const RawMaterialForm: React.FC = () => {
                             <CustomButton text="Clear" icon={FaEraser} variant="secondary" onClick={handleClear} disabled={isSubmitting} />
                         )}
                         <CustomButton
-                            text={isSubmitting ? (isEditMode ? "Updating..." : "Saving...") : (isEditMode ? "Update Material" : "Save Material")}
+                            text={isSubmitting || isLoadingData ? (isEditMode ? "Updating..." : "Saving...") : (isEditMode ? "Update Material" : "Save Material")}
                             icon={FaSave}
                             type="submit"
-                            disabled={isSubmitting}
+                            disabled={isSubmitting || isLoadingData || !isFormValid}
                         />
                     </div>
                 </form>

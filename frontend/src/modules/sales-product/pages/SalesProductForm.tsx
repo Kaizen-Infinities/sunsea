@@ -36,6 +36,7 @@ const SalesProductForm: React.FC = () => {
     const canSave = isEditMode ? can("sales_products.edit") : can("sales_products.create");
 
     const [formData, setFormData] = useState(initialFormState);
+    const [salesProductCode, setSalesProductCode] = useState("");
     const [components, setComponents] = useState<ComponentItem[]>([{ productCode: "", quantity: "" }]);
     const [errors, setErrors] = useState<Record<string, string>>({});
 
@@ -70,10 +71,21 @@ const SalesProductForm: React.FC = () => {
 
     useSocketSync("product", undefined, loadProducts);
 
+    useEffect(() => {
+        if (!isEditMode) {
+            salesProductService.fetchNextId().then(code => {
+                if (code) setSalesProductCode(code);
+            }).catch(() => {});
+        }
+    }, [isEditMode]);
+
     const populateForm = useCallback((sp: any) => {
         setFormData({
             salesProductName: sp.salesProductName || "",
         });
+        if (sp.salesProductCode) {
+            setSalesProductCode(sp.salesProductCode);
+        }
         if (sp.components && sp.components.length > 0) {
             setComponents(sp.components.map((it: any) => ({
                 productCode: String(it.componentProductId),
@@ -238,9 +250,14 @@ const SalesProductForm: React.FC = () => {
         return () => window.removeEventListener("keydown", handleEscape, { capture: true });
     }, [handleResume, navigate]);
 
+    const isFormValid = Boolean(
+        formData.salesProductName.trim() &&
+        components.some(c => c.productCode && c.productCode.trim() !== "" && Number(c.quantity) > 0)
+    );
+
     const handleSubmit = async (e?: React.FormEvent) => {
         if (e?.preventDefault) e.preventDefault();
-        if (isSubmitting) return;
+        if (isSubmitting || isLoadingData) return;
         if (!canSave) {
             toast.error("You do not have permission to perform this action.");
             return;
@@ -277,6 +294,9 @@ const SalesProductForm: React.FC = () => {
                 toast.success("Sales Product created successfully!");
                 setIsDirty(false);
                 handleClear();
+                salesProductService.fetchNextId().then(code => {
+                    if (code) setSalesProductCode(code);
+                }).catch(() => {});
                 setTimeout(() => {
                     formRef.current?.querySelector<HTMLInputElement>("input[name='salesProductName']")?.focus();
                 }, 50);
@@ -390,25 +410,32 @@ const SalesProductForm: React.FC = () => {
         <>
         <div className="w-full max-w-[1024px] xl:mr-auto">
             <div className="bg-card rounded-xl border border-line-soft shadow-xs">
-                <div className="px-6 py-4 border-b border-line-soft flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-                    <div className="flex flex-col">
-                        <h2 className="text-xl font-bold text-ink">{isEditMode ? "Edit Sales Product" : "Create Sales Product"}</h2>
+                <div className="flex items-center justify-between gap-2.5 sm:gap-3 px-3.5 sm:px-6 py-3 sm:py-4 border-b border-line-soft">
+                    <div className="flex flex-col min-w-0">
+                        <h2 className="text-xs sm:text-sm min-[992px]:text-base font-bold text-ink flex items-center gap-1.5 flex-nowrap truncate">
+                            <span className="truncate">{isEditMode ? "Edit Sales Product" : "Create Sales Product"}</span>
+                            {salesProductCode && (
+                                <span className="text-purple-400 text-[11px] sm:text-xs min-[992px]:text-sm font-mono leading-none shrink-0">*{salesProductCode}</span>
+                            )}
+                        </h2>
                         {isEditMode && <RecordAuditInfo auditData={auditInfo} title="Sales Product" />}
                     </div>
-                    <BackButton
-                        text="Back to List"
-                        onClick={() => {
-                            if (isDirty) {
-                                lastFocusedRef.current = document.activeElement as HTMLElement;
-                                setSaveConfirmOpen(true);
-                            } else {
-                                navigate("/sales-products");
-                            }
-                        }}
-                    />
+                    <div className="shrink-0">
+                        <BackButton
+                            text="Back to List"
+                            onClick={() => {
+                                if (isDirty) {
+                                    lastFocusedRef.current = document.activeElement as HTMLElement;
+                                    setSaveConfirmOpen(true);
+                                } else {
+                                    navigate("/sales-products");
+                                }
+                            }}
+                        />
+                    </div>
                 </div>
 
-                <form ref={formRef} onSubmit={handleSubmit} onKeyDown={handleFormKeyDown} className="px-6 py-4 space-y-4" noValidate>
+                <form ref={formRef} onSubmit={handleSubmit} onKeyDown={handleFormKeyDown} className="px-3.5 sm:px-6 py-3 sm:py-4 space-y-4" noValidate>
                     <div>
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                             <TextInput
@@ -456,10 +483,10 @@ const SalesProductForm: React.FC = () => {
                         )}
                         {canSave && (
                             <CustomButton
-                                text={isSubmitting ? "Saving..." : (isEditMode ? "Save Changes" : "Save Sales Product")}
+                                text={isSubmitting || isLoadingData ? (isEditMode ? "Saving..." : "Saving...") : (isEditMode ? "Save Changes" : "Save Sales Product")}
                                 icon={FaSave}
                                 type="submit"
-                                disabled={isSubmitting}
+                                disabled={isSubmitting || isLoadingData || !isFormValid}
                             />
                         )}
                     </div>

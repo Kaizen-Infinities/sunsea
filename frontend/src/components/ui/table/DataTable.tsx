@@ -56,6 +56,8 @@ interface DataTableProps<T> {
   maxHeightClassName?: string;
   /** Reduce cell/header padding for dense tables */
   density?: "default" | "compact";
+  /** Optional outer border and rounded corners. Defaults to false so table sits flush within parent cards without double borders or corner cuts */
+  bordered?: boolean;
 }
 
 const alignClass: Record<NonNullable<DataTableColumn<any>["align"]>, string> = {
@@ -94,6 +96,7 @@ function DataTable<T>({
   minHeightClassName = TABLE_MIN_HEIGHT_CLASS,
   maxHeightClassName = TABLE_MAX_HEIGHT_CLASS,
   density = "compact",
+  bordered = false,
 }: DataTableProps<T>) {
   const cellPaddingClass = density === "compact"
     ? "px-2 py-1 sm:px-3 sm:py-1.5"
@@ -149,7 +152,7 @@ function DataTable<T>({
   const fullSpanStyle: React.CSSProperties = { gridColumn: "1 / -1" };
 
   return (
-    <div className={`w-full border border-line-soft rounded-xl overflow-hidden ${className}`}>
+    <div className={`w-full overflow-hidden ${bordered ? "border border-line-soft rounded-xl" : ""} ${className}`}>
       {/*
         Flex column holding the scroll area and — when paginating — the pager
         beneath it. The minimum height applies in every state, so a table
@@ -173,7 +176,7 @@ function DataTable<T>({
                 <div
                   key={i}
                   role="columnheader"
-                  className={`sticky top-0 z-10 bg-head flex items-center ${headerPaddingClass} font-bold text-[10px] sm:text-[11px] tracking-[1.5px] uppercase text-ink-muted whitespace-nowrap border-b border-line-soft ${alignClass[col.align ?? "left"]}`}
+                  className={`sticky top-0 z-10 bg-head flex items-center ${headerPaddingClass} font-bold text-[9.5px] min-[992px]:text-[11px] tracking-[1.2px] min-[992px]:tracking-[1.5px] uppercase text-ink-muted whitespace-nowrap border-b border-line-soft ${alignClass[col.align ?? "left"]}`}
                 >
                   {col.headerNode ?? col.header}
                 </div>
@@ -198,7 +201,7 @@ function DataTable<T>({
                         <div
                           key={ci}
                           role="cell"
-                          className={`flex items-center ${cellPaddingClass} text-ink text-[13px] font-medium min-w-0 ${alignClass[col.align ?? "left"]}`}
+                          className={`flex items-center ${cellPaddingClass} text-ink text-[12px] min-[992px]:text-[13px] font-medium min-w-0 ${alignClass[col.align ?? "left"]}`}
                         >
                           {col.render
                             ? col.render(row, index)

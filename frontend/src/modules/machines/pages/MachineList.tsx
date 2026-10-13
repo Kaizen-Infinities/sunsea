@@ -195,9 +195,9 @@ const MachineList: React.FC = () => {
             {
                 header: "Machine Incharge",
                 accessor: (item: any) => {
-                    if (!item.operatorId) return "—";
-                    const emp = employees.find((e: any) => e.id === item.operatorId);
-                    return emp ? emp.fullName : item.operatorId;
+                    if (!item.operatorId && !item.operator) return "—";
+                    const emp = employees.find((e: any) => String(e.id) === String(item.operatorId) || String(e.empCode) === String(item.operatorId));
+                    return item.operator?.fullName || (emp ? emp.fullName : item.operatorId);
                 },
             },
             { header: "Status", accessor: (item: any) => (item.isActive ? "ACTIVE" : "INACTIVE") },
@@ -211,32 +211,61 @@ const MachineList: React.FC = () => {
     return (
         <div>
             <div className="max-w-[1024px] xl:mr-auto bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
-                <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-3 px-5 py-3 border-b border-line">
-                    <div>
-                        <h2 className="text-base font-bold text-ink flex items-center gap-2">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 px-3.5 sm:px-5 py-3 border-b border-line">
+                    <div className="flex items-center justify-between gap-2.5 w-full lg:w-auto">
+                        <h2 className="text-sm min-[992px]:text-base font-bold text-ink flex items-center gap-2">
                             Machine Management
-                            <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-800 text-white shadow-xs dark:bg-slate-800/90 dark:text-slate-200 dark:border dark:border-slate-700/60">
+                            <span className="px-2 min-[992px]:px-2.5 py-0.5 rounded-full text-[11px] min-[992px]:text-xs font-bold bg-slate-800 text-white shadow-xs dark:bg-slate-800/90 dark:text-slate-200 dark:border dark:border-slate-700/60">
                                 {total ?? machines.length}
                             </span>
                         </h2>
+
+                        {/* Mobile / Tablet (<lg) Quick Create Button */}
+                        {canCreateMachine && (
+                            <div className="lg:hidden shrink-0">
+                                <CustomButton
+                                    text="Add Machine"
+                                    icon={FaPlus}
+                                    onClick={() => navigate("/machines/create")}
+                                    className="whitespace-nowrap"
+                                />
+                            </div>
+                        )}
                     </div>
-                    <div className="flex items-center gap-3 w-full md:w-auto">
-                        <div className="relative w-full md:w-64">
-                            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-subtle" size={15} />
+
+                    <div className="flex items-center gap-2 w-full lg:w-auto">
+                        <div className="relative flex-1 lg:w-60 min-w-0">
+                            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-subtle text-xs" size={14} />
                             <input
                                 type="text"
                                 data-search-input
-                                className="w-full pl-10 pr-4 py-2 bg-card-2 border border-line-soft rounded-xl text-sm text-ink placeholder:text-ink-subtle focus:outline-none focus:ring-2 focus:ring-accent/20 focus:border-accent transition-all"
+                                className="w-full pl-8 min-[992px]:pl-10 pr-4 h-8.5 min-[992px]:h-10 bg-card-2 border border-line-soft rounded-[8px] min-[992px]:rounded-xl text-xs min-[992px]:text-sm text-ink placeholder:text-ink-subtle focus:outline-none focus:ring-2 focus:ring-accent/20 focus:border-accent transition-all"
                                 placeholder="Search machines..."
                                 value={searchTerm}
                                 onChange={handleSearch}
                             />
                         </div>
+
                         {canExportMachine && (
-                            <ExportCSVButton fetchData={fetchMachinesForExport} columns={csvColumns} filename={csvFilename} text="Export" />
+                            <ExportCSVButton
+                                fetchData={fetchMachinesForExport}
+                                columns={csvColumns}
+                                filename={csvFilename}
+                                text="Export"
+                                className="shrink-0 whitespace-nowrap"
+                            />
                         )}
+
+                        {/* Desktop (>=lg) Create Button */}
                         {canCreateMachine && (
-                            <CustomButton text="Add Machine" icon={FaPlus} onClick={() => navigate("/machines/create")} />
+                            <div className="hidden lg:block shrink-0">
+                                <CustomButton
+                                    text="Add Machine"
+                                    icon={FaPlus}
+                                    onClick={() => navigate("/machines/create")}
+                                    className="whitespace-nowrap"
+                                />
+                            </div>
                         )}
                     </div>
                 </div>
@@ -317,9 +346,9 @@ const MachineList: React.FC = () => {
                             {
                                 header: "MACHINE INCHARGE",
                                 render: (item) => {
-                                    if (!item.operatorId) return "—";
-                                    const emp = employees.find(e => e.id === item.operatorId);
-                                    const val = emp ? emp.fullName : item.operatorId;
+                                    if (!item.operatorId && !item.operator) return "—";
+                                    const emp = employees.find(e => String(e.id) === String(item.operatorId) || String(e.empCode) === String(item.operatorId));
+                                    const val = item.operator?.fullName || (emp ? emp.fullName : item.operatorId);
                                     return <span className="block truncate" title={val}>{val}</span>;
                                 }
                             },
@@ -361,6 +390,7 @@ const MachineList: React.FC = () => {
                 show={showViewModal}
                 onHide={handleCloseViewModal}
                 machine={selectedMachine}
+                employees={employees}
             />
         </div>
     );

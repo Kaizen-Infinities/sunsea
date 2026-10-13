@@ -243,17 +243,33 @@ const SupplierList: React.FC = () => {
         <div className="max-w-[1400px] xl:mr-auto">
             <div className="bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
                 {/* Page Header */}
-                <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 p-6 border-b border-line">
-                    <div>
-                        <h2 className="text-2xl font-bold text-ink">Supplier Master</h2>
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 px-3.5 sm:px-6 py-3 sm:py-4 border-b border-line">
+                    <div className="flex items-center justify-between gap-2.5 w-full lg:w-auto">
+                        <h2 className="text-sm min-[992px]:text-base font-bold text-ink">Supplier Master</h2>
+
+                        {/* Mobile / Tablet (<lg) Quick Create Button */}
+                        {canCreateSupplier && (
+                            <div className="lg:hidden shrink-0">
+                                <CustomButton
+                                    text="Add Supplier"
+                                    icon={FaPlus}
+                                    onClick={() => navigate("/suppliers/create")}
+                                    className="whitespace-nowrap"
+                                />
+                            </div>
+                        )}
                     </div>
-                    <div className="flex items-center gap-3 w-full md:w-auto">
-                        <SearchInput
-                            value={searchTerm}
-                            onChange={handleSearch}
-                            placeholder="Search Supplier..."
-                            className="w-full md:w-64"
-                        />
+
+                    <div className="flex items-center gap-2 w-full lg:w-auto">
+                        <div className="flex-1 lg:w-60 min-w-0">
+                            <SearchInput
+                                value={searchTerm}
+                                onChange={handleSearch}
+                                placeholder="Search Supplier..."
+                                className="w-full"
+                                fullWidthOnMobileOnly={false}
+                            />
+                        </div>
 
                         <FilterPopover
                             activeFilterCount={activeFilterCount}
@@ -293,21 +309,27 @@ const SupplierList: React.FC = () => {
                                 columns={csvColumns}
                                 filename={csvFilename}
                                 text="Export"
+                                className="shrink-0 whitespace-nowrap"
                             />
                         )}
+
+                        {/* Desktop (>=lg) Create Button */}
                         {canCreateSupplier && (
-                            <CustomButton
-                                text="Add Supplier"
-                                icon={FaPlus}
-                                onClick={() => navigate("/suppliers/create")}
-                            />
+                            <div className="hidden lg:block shrink-0">
+                                <CustomButton
+                                    text="Add Supplier"
+                                    icon={FaPlus}
+                                    onClick={() => navigate("/suppliers/create")}
+                                    className="whitespace-nowrap"
+                                />
+                            </div>
                         )}
                     </div>
                 </div>
 
                 {/* Active filter chips */}
                 {hasActiveFilters && (
-                    <div className="flex items-center gap-2 px-6 py-2 border-b border-line flex-wrap">
+                    <div className="flex items-center gap-2 px-3.5 sm:px-6 py-2 border-b border-line flex-wrap">
                         <span className="text-xs text-ink-subtle">Active filters:</span>
 
                         {appliedFilters.status && (

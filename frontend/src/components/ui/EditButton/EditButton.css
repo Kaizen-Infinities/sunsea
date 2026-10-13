@@ -48,3 +48,15 @@
   color: #ffffff;
   box-shadow: 0 4px 14px rgba(245, 158, 11, 0.4);
 }
+
+@media screen and (max-width: 991px) {
+  .edit-btn {
+    width: 25px;
+    height: 25px;
+    font-size: 11px;
+    border-radius: 6px;
+  }
+  .edit-btn-icon {
+    font-size: 14px;
+  }
+}

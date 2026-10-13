@@ -54,3 +54,19 @@
   border-color: #334155;
   background-color: #1C2536;
 }
+
+@media screen and (max-width: 991px) {
+  .checkbox-group {
+    margin-bottom: 12px;
+  }
+  .checkbox-group .form-check {
+    gap: 8px;
+  }
+  .checkbox-group .form-check-input {
+    width: 15px;
+    height: 15px;
+  }
+  .checkbox-group .form-check-label {
+    font-size: 12px;
+  }
+}

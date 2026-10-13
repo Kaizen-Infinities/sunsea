@@ -85,12 +85,13 @@ const RoleList: React.FC = () => {
     });
 
     const isDirty = useMemo(() => {
+        if (!showFormModal) return false;
         return (
             formData.name.trim() !== originalFormData.name.trim() ||
             formData.description.trim() !== originalFormData.description.trim() ||
             formData.status !== originalFormData.status
         );
-    }, [formData, originalFormData]);
+    }, [showFormModal, formData, originalFormData]);
 
     const isDirtyRef = useRef(isDirty);
     useEffect(() => { isDirtyRef.current = isDirty; }, [isDirty]);
@@ -339,9 +340,9 @@ const RoleList: React.FC = () => {
     const { csvColumns, csvFilename } = useMemo(() => {
         const columns = [
             { header: "Role Name", accessor: (item: any) => item.name || "" },
-            { header: "Code", accessor: (item: any) => item.code || "" },
+            // { header: "Code", accessor: (item: any) => item.code || "" },
             { header: "Description", accessor: (item: any) => item.description || "" },
-            { header: "Status", accessor: (item: any) => item.status || "" },
+            // { header: "Status", accessor: (item: any) => item.status || "" },
         ];
         return {
             csvColumns: columns,
@@ -390,13 +391,11 @@ const RoleList: React.FC = () => {
     };
 
     const validateRoleForm = useCallback(() => {
-        const errors: { code?: string; name?: string } = {};
-        if (!formData.code.trim()) errors.code = "Role code is required";
+        const errors: { name?: string } = {};
         if (!formData.name.trim()) errors.name = "Role name is required";
         setFormErrors(errors);
         if (Object.keys(errors).length > 0) {
-            const firstErrorField = errors.code ? "code" : "name";
-            const el = formRef.current?.querySelector<HTMLElement>(`input[name="${firstErrorField}"]`);
+            const el = formRef.current?.querySelector<HTMLElement>(`input[name="name"]`);
             el?.focus();
             return false;
         }
@@ -404,7 +403,7 @@ const RoleList: React.FC = () => {
     }, [formData]);
 
     const submitForm = useCallback(async () => {
-        if (!validateRoleForm() || isSubmitting) return;
+        if (!validateRoleForm() || isSubmitting || loading) return;
         setIsSubmitting(true);
         try {
             const payload = {
@@ -475,12 +474,13 @@ const RoleList: React.FC = () => {
         {
             header: "#",
             render: (_, index) => <span className="text-ink-subtle font-mono text-xs">{String(startIndex + index + 1).padStart(2, '0')}</span>,
-            width: "60px",
+            width: "50px",
             align: "center"
         },
         {
             header: "ROLE NAME",
             accessor: "name",
+            width: "minmax(160px, 1.2fr)",
             headerNode: (
                 <button
                     type="button"
@@ -523,30 +523,33 @@ const RoleList: React.FC = () => {
                 </button>
             ),
             render: (role) => (
-                <span className="block max-w-[150px] truncate font-medium text-ink" title={role.name}>
+                <span className="block truncate font-medium text-ink" title={role.name}>
                     {role.name}
                 </span>
             ),
         },
-        {
-            header: "Code",
-            render: (role) => (
-                <span className="font-mono text-xs font-bold text-accent bg-accent/10 border border-accent/20 px-2.5 py-1 rounded-md">
-                    {role.code}
-                </span>
-            ),
-        },
+        // {
+        //     header: "Code",
+        //     render: (role) => (
+        //         <span className="font-mono text-xs font-bold text-accent bg-accent/10 border border-accent/20 px-2.5 py-1 rounded-md">
+        //             {role.code}
+        //         </span>
+        //     ),
+        // },
         {
             header: "Description",
+            accessor: "description",
+            width: "minmax(180px, 2fr)",
             render: (role) => (
-                <span className="block max-w-[200px] truncate text-ink-muted" title={role.description || ""}>
+                <span className="block truncate text-ink-muted" title={role.description || ""}>
                     {role.description || "—"}
                 </span>
             ),
         },
-        { header: "Status", render: (role) => <StatusBadge status={role.status} />, align: "center" },
+        // { header: "Status", render: (role) => <StatusBadge status={role.status} />, align: "center" },
         {
             header: "Actions",
+            width: "120px",
             render: (role) => (
                 <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
                     {canViewRole && <ViewButton onClick={() => handleOpenView(role)} />}
@@ -563,36 +566,46 @@ const RoleList: React.FC = () => {
             <div className="">
                 <div className="max-w-[1024px] xl:mr-auto bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
                     {/* Page Header */}
-                    <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-3 px-5 py-3 border-b border-line">
-                        <div>
-                            <h2 className="text-base font-bold text-ink flex items-center gap-2">
+                    <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 px-3.5 sm:px-5 py-3 border-b border-line">
+                        <div className="w-full sm:w-auto flex items-center justify-between">
+                            <h2 className="text-sm min-[992px]:text-base font-bold text-ink flex items-center gap-2">
                                 Role Management
-                                <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-800 text-white shadow-xs dark:bg-slate-800/90 dark:text-slate-200 dark:border dark:border-slate-700/60">
+                                <span className="px-2 min-[992px]:px-2.5 py-0.5 rounded-full text-[11px] min-[992px]:text-xs font-bold bg-slate-800 text-white shadow-xs dark:bg-slate-800/90 dark:text-slate-200 dark:border dark:border-slate-700/60">
                                     {total || 0}
                                 </span>
                             </h2>
                         </div>
-                        <div className="flex items-center gap-3 w-full md:w-auto">
-                            <SearchInput
-                                value={searchTerm}
-                                onChange={handleSearch}
-                                placeholder="Search roles..."
-                            />
-                            {canExportRole && (
-                                <ExportCSVButton
-                                    fetchData={fetchRolesForExport}
-                                    columns={csvColumns}
-                                    filename={csvFilename}
-                                    text="Export"
+                        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full sm:w-auto">
+                            <div className="w-full sm:w-64 min-w-0">
+                                <SearchInput
+                                    value={searchTerm}
+                                    onChange={handleSearch}
+                                    placeholder="Search roles..."
+                                    className="w-full"
+                                    fullWidthOnMobileOnly={false}
                                 />
-                            )}
-                            {canCreateRole && (
-                                <CustomButton
-                                    text="Add Role"
-                                    icon={FaPlus}
-                                    onClick={handleOpenAdd}
-                                />
-                            )}
+                            </div>
+                            <div className="flex items-center gap-2 w-full sm:w-auto">
+                                {canExportRole && (
+                                    <ExportCSVButton
+                                        fetchData={fetchRolesForExport}
+                                        columns={csvColumns}
+                                        filename={csvFilename}
+                                        text="Export"
+                                        width="auto"
+                                        className="flex-1 sm:flex-none justify-center whitespace-nowrap"
+                                    />
+                                )}
+                                {canCreateRole && (
+                                    <CustomButton
+                                        text="Add Role"
+                                        icon={FaPlus}
+                                        onClick={handleOpenAdd}
+                                        width="auto"
+                                        className="flex-1 sm:flex-none justify-center whitespace-nowrap"
+                                    />
+                                )}
+                            </div>
                         </div>
                     </div>
 
@@ -636,7 +649,7 @@ const RoleList: React.FC = () => {
                         <div className="flex flex-col">
                             <div className="flex items-center gap-1.5">
                                 <span>{editMode ? "Edit Role" : "Add New Role"}</span>
-                                {editMode && formData.code && (
+                                {formData.code && (
                                     <span className="text-purple-400 text-sm leading-none font-mono">*{formData.code}</span>
                                 )}
                             </div>
@@ -645,11 +658,13 @@ const RoleList: React.FC = () => {
                     }
                     overflowVisible={true}
                     footer={
-                        <div className="flex items-center justify-end gap-2 w-full">
+                        <div className="flex items-center justify-end gap-2 w-full flex-wrap sm:flex-nowrap">
                             <CustomButton
                                 text="Clear"
                                 icon={FaEraser}
                                 variant="secondary"
+                                width="auto"
+                                className="flex-1 sm:flex-none justify-center"
                                 onClick={() => {
                                     setFormData({
                                         id: formData.id,
@@ -668,24 +683,16 @@ const RoleList: React.FC = () => {
                             <CustomButton
                                 text={isSubmitting ? (editMode ? "Updating..." : "Saving...") : (editMode ? "Update" : "Save")}
                                 icon={FaSave}
+                                width="auto"
+                                className="flex-1 sm:flex-none justify-center"
                                 onClick={submitForm}
-                                disabled={loading || isSubmitting}
+                                disabled={loading || isSubmitting || !formData.name.trim()}
                             />
                         </div>
                     }
                 >
                     <form ref={formRef} id="roleForm" onSubmit={handleSubmit} onKeyDown={handleFormKeyDown} className="space-y-4 p-2" noValidate>
                         <div className="grid grid-cols-1 gap-4">
-                            <TextInput
-                                label="Role Code (Auto Generated)"
-                                name="code"
-                                value={formData.code}
-                                placeholder="Auto Generated"
-                                required
-                                error={formErrors.code}
-                                onChange={handleChange}
-                                disabled
-                            />
                             <TextInput
                                 label="Role Name"
                                 name="name"
@@ -702,7 +709,7 @@ const RoleList: React.FC = () => {
                                 placeholder="Enter role description"
                                 onChange={handleChange}
                             />
-                            <SelectInput
+                            {/* <SelectInput
                                 label="Status"
                                 name="status"
                                 value={formData.status}
@@ -711,7 +718,7 @@ const RoleList: React.FC = () => {
                                     { value: "inactive", label: "Inactive" },
                                 ]}
                                 onChange={handleChange}
-                            />
+                            /> */}
                         </div>
                     </form>
                 </CommonModal>
@@ -729,10 +736,10 @@ const RoleList: React.FC = () => {
                                 { label: "Role Code", value: selectedRole.code },
                                 { label: "Role Name", value: selectedRole.name },
                                 { label: "Description", value: selectedRole.description || "N/A" },
-                                {
-                                    label: "Status",
-                                    value: <StatusBadge status={selectedRole.status} />
-                                },
+                                // {
+                                //     label: "Status",
+                                //     value: <StatusBadge status={selectedRole.status} />
+                                // },
                                 { label: "System Role", value: selectedRole.isSystem ? "Yes" : "No" },
                                 { label: "Role ID", value: <span className="text-ink-subtle font-mono text-sm">{String(selectedRole.id)}</span> }
                             ]

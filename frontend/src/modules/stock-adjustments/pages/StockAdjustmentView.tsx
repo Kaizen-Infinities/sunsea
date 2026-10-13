@@ -286,11 +286,11 @@ const StockAdjustmentView: React.FC = () => {
     <div className="w-full flex-1 flex flex-col pb-6">
       <div className="bg-card rounded-2xl shadow-sm border border-line overflow-hidden flex-1 flex flex-col">
         {/* Top Header inside the Card */}
-        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 px-5 py-4 border-b border-line">
-          <div>
-            <h2 className="text-xl font-extrabold text-ink tracking-tight flex items-center flex-wrap gap-1">
-              <span>Stock Adjustment Details</span>
-              <span className="text-purple-400 text-sm ml-1.5 mt-0.5 leading-none font-mono font-bold">
+        <div className="flex items-center justify-between gap-2.5 sm:gap-3 px-3.5 sm:px-6 py-3 sm:py-4 border-b border-line">
+          <div className="flex flex-col min-w-0">
+            <h2 className="text-xs sm:text-sm min-[992px]:text-base font-bold text-ink tracking-tight flex items-center flex-nowrap gap-1 truncate">
+              <span className="truncate">Stock Adjustment Details</span>
+              <span className="text-purple-400 text-[11px] sm:text-xs min-[992px]:text-sm leading-none font-mono font-bold shrink-0">
                 *{currentAdjustment.adjustmentNumber}
               </span>
             </h2>
@@ -298,7 +298,7 @@ const StockAdjustmentView: React.FC = () => {
               {ADJUSTMENT_TYPE_LABELS[currentAdjustment.adjustmentType] || currentAdjustment.adjustmentType}
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             {currentAdjustment.status === "DRAFT" && can("stock-adjustments.edit") && (
               <>
                 <CustomButton
@@ -328,7 +328,7 @@ const StockAdjustmentView: React.FC = () => {
         </div>
 
         {/* Card Body Content */}
-        <div className="p-6 flex-1 flex flex-col gap-6">
+        <div className="p-3.5 sm:p-6 flex-1 flex flex-col gap-4 sm:gap-6">
           {/* Adjustment Information Section */}
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7 gap-x-6 gap-y-4">
             <DetailBox

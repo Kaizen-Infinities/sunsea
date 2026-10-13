@@ -19,6 +19,7 @@ import { fetchCompany } from "../../../features/company/companySlice";
 import TextInput from "../../../components/form/TextInput/TextInput";
 import Button from "../../../components/ui/Button/Button";
 import authService from "../../../services/authService";
+import { useFormKeyboardNav } from "../../../hooks/useFormKeyboardNav";
 
 type Step = "EMAIL" | "OTP" | "PASSWORD" | "SUCCESS";
 
@@ -56,6 +57,39 @@ const ResetPassword = () => {
     const [timeLeft, setTimeLeft] = useState(300);
     const [canResend, setCanResend] = useState(false);
     const otpInputRefs = useRef<(HTMLInputElement | null)[]>([]);
+
+    // Form ref for password step keyboard navigation
+    const passwordFormRef = useRef<HTMLFormElement>(null);
+    const handlePasswordKeyboardNav = useFormKeyboardNav(passwordFormRef);
+
+    // Auto-focus first field when step changes
+    useEffect(() => {
+        const timer = setTimeout(() => {
+            if (step === "EMAIL") {
+                const el = document.querySelector<HTMLElement>('input[name="email"]');
+                el?.focus();
+            } else if (step === "OTP") {
+                otpInputRefs.current[0]?.focus();
+            } else if (step === "PASSWORD") {
+                const el = passwordFormRef.current?.querySelector<HTMLElement>('input[name="newPassword"]');
+                el?.focus();
+            }
+        }, 250);
+        return () => clearTimeout(timer);
+    }, [step]);
+
+    // Company logo resolution from API with robust fallback to /loaderimage.png and Logo
+    const logoSrc = company?.logoUrl?.trim() ? company.logoUrl : "/loaderimage.png";
+    const companyDisplayName = company?.companyName && company.companyName !== "Default Company" ? company.companyName : "Sun Sea ERP";
+
+    const handleLogoError = (e: React.SyntheticEvent<HTMLImageElement>) => {
+        const target = e.currentTarget;
+        if (!target.src.endsWith("/loaderimage.png")) {
+            target.src = "/loaderimage.png";
+        } else {
+            target.src = Logo;
+        }
+    };
 
     // Countdown Timer logic for OTP
     useEffect(() => {
@@ -142,8 +176,21 @@ const ResetPassword = () => {
     };
 
     const handleOtpKeyDown = (index: number, e: React.KeyboardEvent<HTMLInputElement>) => {
+        if (e.key === "Enter") {
+            e.preventDefault();
+            if (otp.join("").length === 6) {
+                handleVerifyOtp(e);
+            }
+            return;
+        }
         if (e.key === "Backspace" && !otp[index] && index > 0) {
             otpInputRefs.current[index - 1]?.focus();
+        } else if (e.key === "ArrowLeft" && index > 0) {
+            e.preventDefault();
+            otpInputRefs.current[index - 1]?.focus();
+        } else if (e.key === "ArrowRight" && index < 5) {
+            e.preventDefault();
+            otpInputRefs.current[index + 1]?.focus();
         }
     };
 
@@ -255,21 +302,34 @@ const ResetPassword = () => {
             }, 2500);
         } catch (err: any) {
             const msg = err?.response?.data?.message || err?.message || "Failed to reset password. Please try again.";
-            setServerError(msg);
             toast.error(msg);
         } finally {
             setLoading(false);
         }
     };
 
-    return (
-        <div className="min-h-screen flex flex-col lg:flex-row bg-slate-50">
+    // Keyboard navigation for Password form: Enter on newPassword moves to confirmPassword, Enter on confirmPassword submits
+    const handlePasswordKeyDown = (e: React.KeyboardEvent<HTMLFormElement>) => {
+        const target = e.target as HTMLElement;
+        const isConfirm = target?.getAttribute("name") === "confirmPassword" || (target as HTMLInputElement)?.name === "confirmPassword";
 
-            {/* ── LEFT BRANDING PANEL (Matching LoginPage) ── */}
+        if (e.key === "Enter" && isConfirm) {
+            e.preventDefault();
+            handleResetPassword(e);
+            return;
+        }
+
+        handlePasswordKeyboardNav(e);
+    };
+
+    return (
+        <div className="min-h-screen flex flex-col min-[992px]:flex-row bg-slate-50 min-[992px]:bg-white">
+
+            {/* ── DESKTOP BRANDING PANEL (>= 992px) ── */}
             <div
-                className="hidden lg:flex lg:w-1/2 xl:w-[55%] min-h-screen flex-col justify-center relative overflow-hidden"
+                className="hidden min-[992px]:flex min-[992px]:w-1/2 xl:w-[55%] min-h-screen flex-col justify-between relative overflow-hidden"
                 style={{
-                    background: "linear-gradient(135deg, #1a3a8f 0%, #1e4db7 45%, #1565c0 100%)",
+                    background: "linear-gradient(135deg, #102a71 0%, #1a42a7 45%, #1565c0 100%)",
                 }}
             >
                 {/* Decorative circles */}
@@ -309,47 +369,77 @@ const ResetPassword = () => {
                 />
 
                 {/* Content */}
-                <div className="relative z-10 flex flex-col h-full px-12 xl:px-16">
-                    <div className="flex-1 flex flex-col justify-center">
-                        <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/10 border border-white/15 text-blue-100 text-xs font-semibold w-fit mb-6 backdrop-blur-sm">
-                            <FaShieldAlt className="text-emerald-400" />
-                            <span>Account Security & Recovery</span>
+                <div className="relative z-10 flex flex-col h-full justify-between p-10 xl:p-14">
+                    {/* Top Company Brand */}
+                    <div className="flex items-center gap-3.5">
+                        <div className="w-13 h-13 rounded-2xl bg-white/10 backdrop-blur-md p-2 flex items-center justify-center border border-white/20 shadow-lg shrink-0">
+                            <img
+                                src={logoSrc}
+                                alt={companyDisplayName}
+                                onError={handleLogoError}
+                                className="w-full h-full object-contain filter drop-shadow"
+                            />
                         </div>
+                        <div>
+                            <h2 className="text-white font-extrabold text-xl tracking-tight leading-tight">
+                                {companyDisplayName}
+                            </h2>
+                            <p className="text-blue-200 text-xs font-semibold tracking-wide opacity-80 uppercase">
+                                Account Security & Recovery
+                            </p>
+                        </div>
+                    </div>
 
+                    {/* Middle Welcome Statement */}
+                    <div className="my-auto py-8">
                         <h1 className="text-4xl xl:text-5xl font-black text-white leading-[1.15] mb-5 tracking-tight">
                             Secure Password<br />
                             Reset Portal
                         </h1>
 
                         <p className="text-blue-100 text-base leading-relaxed max-w-[540px] opacity-85">
-                            Protecting your Sun Sea ERP access with multi-step verification. Reset your credentials safely in just a few simple steps.
+                            Protecting your Sun Sea ERP access with verified credentials. Follow the 3-step verification to safely recover your account.
                         </p>
+                       
                     </div>
 
-                    {/* Copyright */}
-                    <p className="text-blue-200 text-xs opacity-50 pb-10">
-                        © {new Date().getFullYear()} {company?.companyName || "SunSea"} ERP. All rights reserved.
-                    </p>
+                    {/* Bottom Copyright */}
+                    <div className="pt-6 border-t border-white/10 flex items-center justify-between text-blue-200 text-xs opacity-60">
+                        <span>© {new Date().getFullYear()} {companyDisplayName}.</span>
+                        <span>Security Center</span>
+                    </div>
                 </div>
             </div>
 
-            {/* ── RIGHT PANEL: INTERACTIVE RESET FORM ── */}
-            <div className="flex-1 flex flex-col justify-center items-center min-h-screen bg-white px-6 sm:px-10 lg:px-12 xl:px-16 py-10">
+            {/* ── RIGHT PANEL: INTERACTIVE RESET FORM (Responsive Card on <= 991px) ── */}
+            <div className="flex-1 flex flex-col justify-center items-center min-h-screen px-4 py-8 sm:px-6 md:px-10 min-[992px]:px-12 xl:px-16 relative">
 
-                {/* Mobile logo */}
-                <div className="lg:hidden mb-6 flex flex-col items-center">
-                    <img
-                        src={company?.logoUrl || Logo}
-                        alt="SunSea"
-                        className="h-12 object-contain"
-                    />
-                </div>
+                {/* Ambient glow decoration for tablet / mobile view (<= 991px) */}
+                <div className="min-[992px]:hidden absolute top-0 left-1/2 -translate-x-1/2 w-full max-w-[500px] h-[280px] bg-gradient-to-b from-blue-600/10 via-blue-500/5 to-transparent pointer-events-none blur-2xl" />
 
-                <div className="w-full max-w-[420px]">
+                {/* The Reset Card on <= 991px / Container on >= 992px */}
+                <div className="w-full max-w-[430px] sm:max-w-[460px] min-[992px]:max-w-[420px] bg-white min-[992px]:bg-transparent rounded-3xl min-[992px]:rounded-none shadow-xl shadow-slate-200/70 min-[992px]:shadow-none border border-slate-200/80 min-[992px]:border-none p-6 sm:p-9 min-[992px]:p-0 relative z-10 transition-all">
+
+                    {/* Mobile & Tablet Header Brand (<= 991px only) */}
+                    <div className="min-[992px]:hidden flex flex-col items-center text-center mb-6">
+                        <div className="w-20 h-20 rounded-2xl bg-white shadow-md shadow-blue-500/10 border border-slate-100 p-2.5 flex items-center justify-center mb-3 group hover:scale-105 transition-transform duration-200">
+                            <img
+                                src={logoSrc}
+                                alt={companyDisplayName}
+                                onError={handleLogoError}
+                                className="w-full h-full object-contain"
+                            />
+                        </div>
+
+                        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-50 border border-blue-100/90 text-[11px] font-extrabold text-blue-700 uppercase tracking-wider mb-2">
+                            <span className="w-1.5 h-1.5 rounded-full bg-blue-600 animate-pulse" />
+                            {companyDisplayName}
+                        </div>
+                    </div>
 
                     {/* Step Progression Tabs */}
                     {step !== "SUCCESS" && (
-                        <div className="mb-8 bg-slate-50 p-1.5 rounded-2xl border border-slate-200/80 flex items-center justify-between text-xs font-bold">
+                        <div className="mb-6 bg-slate-50 p-1.5 rounded-2xl border border-slate-200/80 flex items-center justify-between text-xs font-bold">
                             <div className={`flex-1 py-2 px-2.5 rounded-xl text-center flex items-center justify-center gap-1.5 transition-all ${step === "EMAIL" ? "bg-white text-blue-700 shadow-sm border border-slate-200/60" : "text-slate-500"}`}>
                                 <span className={`w-4.5 h-4.5 rounded-full flex items-center justify-center text-[10px] ${step === "EMAIL" ? "bg-blue-600 text-white" : "bg-emerald-600 text-white"}`}>
                                     {step === "EMAIL" ? "1" : "✓"}
@@ -375,8 +465,9 @@ const ResetPassword = () => {
 
                     {/* General Server Error Message */}
                     {serverError && (
-                        <div className="mb-6 px-4 py-3 bg-red-50 text-red-600 text-sm rounded-xl border border-red-100 font-medium">
-                            {serverError}
+                        <div className="mb-5 px-4 py-3 bg-red-50 text-red-600 text-sm rounded-xl border border-red-100 font-medium flex items-center gap-2">
+                            <span className="w-1.5 h-1.5 rounded-full bg-red-500 shrink-0" />
+                            <span>{serverError}</span>
                         </div>
                     )}
 
@@ -386,7 +477,7 @@ const ResetPassword = () => {
                     {step === "EMAIL" && (
                         <div>
                             <div className="mb-6">
-                                <h2 className="text-[1.85rem] font-black leading-tight mb-2 bg-gradient-to-r from-blue-700 to-cyan-500 bg-clip-text text-transparent">
+                                <h2 className="text-[1.85rem] font-black leading-tight mb-2 bg-gradient-to-r from-blue-700 to-cyan-600 bg-clip-text text-transparent">
                                     Forgot Password?
                                 </h2>
                                 <p className="text-slate-400 text-sm leading-relaxed">
@@ -402,6 +493,7 @@ const ResetPassword = () => {
                                     value={email}
                                     placeholder="you@sunsea.com"
                                     required
+                                    autoFocus
                                     icon={<FaEnvelope />}
                                     disabled={loading}
                                     autoComplete="email"
@@ -423,7 +515,7 @@ const ResetPassword = () => {
                                         variant="primary"
                                         width="100%"
                                         disabled={loading}
-                                        className="!bg-gradient-to-r !from-blue-700 !to-blue-500 hover:!from-blue-800 hover:!to-blue-600 !shadow-md !shadow-blue-500/20"
+                                        className="!bg-gradient-to-r !from-blue-700 !to-blue-500 hover:!from-blue-800 hover:!to-blue-600 !shadow-md !shadow-blue-500/20 cursor-pointer font-bold tracking-wide"
                                     />
                                 </div>
                             </form>
@@ -436,7 +528,7 @@ const ResetPassword = () => {
                     {step === "OTP" && (
                         <div>
                             <div className="mb-6">
-                                <h2 className="text-[1.85rem] font-black leading-tight mb-2 bg-gradient-to-r from-blue-700 to-cyan-500 bg-clip-text text-transparent">
+                                <h2 className="text-[1.85rem] font-black leading-tight mb-2 bg-gradient-to-r from-blue-700 to-cyan-600 bg-clip-text text-transparent">
                                     Enter 6-Digit OTP
                                 </h2>
                                 <p className="text-slate-400 text-sm leading-relaxed">
@@ -488,7 +580,7 @@ const ResetPassword = () => {
                                         variant="primary"
                                         width="100%"
                                         disabled={loading || otp.join("").length < 6}
-                                        className="!bg-gradient-to-r !from-blue-700 !to-blue-500 hover:!from-blue-800 hover:!to-blue-600 !shadow-md !shadow-blue-500/20"
+                                        className="!bg-gradient-to-r !from-blue-700 !to-blue-500 hover:!from-blue-800 hover:!to-blue-600 !shadow-md !shadow-blue-500/20 cursor-pointer font-bold tracking-wide"
                                     />
                                 </div>
 
@@ -526,7 +618,7 @@ const ResetPassword = () => {
                     {step === "PASSWORD" && (
                         <div>
                             <div className="mb-6">
-                                <h2 className="text-[1.85rem] font-black leading-tight mb-2 bg-gradient-to-r from-blue-700 to-cyan-500 bg-clip-text text-transparent">
+                                <h2 className="text-[1.85rem] font-black leading-tight mb-2 bg-gradient-to-r from-blue-700 to-cyan-600 bg-clip-text text-transparent">
                                     Set New Password
                                 </h2>
                                 <p className="text-slate-400 text-sm leading-relaxed">
@@ -534,7 +626,7 @@ const ResetPassword = () => {
                                 </p>
                             </div>
 
-                            <form onSubmit={handleResetPassword} className="space-y-4" noValidate>
+                            <form ref={passwordFormRef} onSubmit={handleResetPassword} onKeyDown={handlePasswordKeyDown} className="space-y-4" noValidate>
                                 <TextInput
                                     label="New Password"
                                     name="newPassword"
@@ -542,6 +634,7 @@ const ResetPassword = () => {
                                     value={newPassword}
                                     placeholder="Minimum 8 characters"
                                     required
+                                    autoFocus
                                     icon={<FaLock />}
                                     disabled={loading}
                                     autoComplete="new-password"
@@ -558,7 +651,7 @@ const ResetPassword = () => {
                                             onClick={() => setShowPassword((prev) => !prev)}
                                             disabled={loading}
                                             tabIndex={-1}
-                                            className="text-slate-400 hover:text-slate-600 focus:outline-none transition-colors"
+                                            className="text-slate-400 hover:text-slate-600 focus:outline-none transition-colors cursor-pointer"
                                         >
                                             {showPassword ? <FaEyeSlash size={16} /> : <FaEye size={16} />}
                                         </button>
@@ -589,7 +682,7 @@ const ResetPassword = () => {
                                             onClick={() => setShowConfirmPassword((prev) => !prev)}
                                             disabled={loading}
                                             tabIndex={-1}
-                                            className="text-slate-400 hover:text-slate-600 focus:outline-none transition-colors"
+                                            className="text-slate-400 hover:text-slate-600 focus:outline-none transition-colors cursor-pointer"
                                         >
                                             {showConfirmPassword ? <FaEyeSlash size={16} /> : <FaEye size={16} />}
                                         </button>
@@ -604,7 +697,7 @@ const ResetPassword = () => {
                                         variant="primary"
                                         width="100%"
                                         disabled={loading}
-                                        className="!bg-gradient-to-r !from-blue-700 !to-blue-500 hover:!from-blue-800 hover:!to-blue-600 !shadow-md !shadow-blue-500/20"
+                                        className="!bg-gradient-to-r !from-blue-700 !to-blue-500 hover:!from-blue-800 hover:!to-blue-600 !shadow-md !shadow-blue-500/20 cursor-pointer font-bold tracking-wide"
                                     />
                                 </div>
                             </form>
@@ -633,14 +726,14 @@ const ResetPassword = () => {
                                 variant="primary"
                                 width="100%"
                                 onClick={() => navigate("/login")}
-                                className="!bg-gradient-to-r !from-blue-700 !to-blue-500 hover:!from-blue-800 hover:!to-blue-600"
+                                className="!bg-gradient-to-r !from-blue-700 !to-blue-500 hover:!from-blue-800 hover:!to-blue-600 cursor-pointer font-bold tracking-wide"
                             />
                         </div>
                     )}
 
                     {/* Return to Login link */}
                     {step !== "SUCCESS" && (
-                        <div className="text-center mt-8 pt-4 border-t border-slate-100">
+                        <div className="text-center mt-6 pt-4 border-t border-slate-100">
                             <button
                                 type="button"
                                 onClick={() => navigate("/login")}
@@ -652,7 +745,19 @@ const ResetPassword = () => {
                         </div>
                     )}
 
+                    {/* Enterprise security notice (Mobile / Tablet card bottom) */}
+                    <div className="min-[992px]:hidden mt-6 pt-5 border-t border-slate-100 flex items-center justify-center gap-2 text-slate-400 text-xs">
+                        <FaShieldAlt className="text-blue-500 text-[11px]" />
+                        <span>Enterprise Secure Recovery • 256-Bit SSL</span>
+                    </div>
+
                 </div>
+
+                {/* Mobile / Tablet Page Footer (<= 991px only) */}
+                <p className="min-[992px]:hidden text-slate-400 text-xs text-center mt-6 relative z-10">
+                    © {new Date().getFullYear()} {companyDisplayName}. All rights reserved.
+                </p>
+
             </div>
         </div>
     );

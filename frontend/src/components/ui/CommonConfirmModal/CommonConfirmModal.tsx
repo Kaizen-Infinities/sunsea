@@ -34,8 +34,39 @@ const CommonConfirmModal: React.FC<CommonConfirmModalProps> = ({
   const dangerMode = isDangerous ?? confirmVariant === "danger";
 
   const dialogRef = useRef<HTMLDivElement>(null);
+  const handleCloseRef = useRef(handleClose);
+  useEffect(() => {
+    handleCloseRef.current = handleClose;
+  }, [handleClose]);
 
-  // Keyboard navigation (Escape + Arrow Left/Right)
+  // Programmatically focus appropriate button when modal opens
+  useEffect(() => {
+    if (!isVisible) return;
+
+    const focusDefaultButton = () => {
+      const buttons = Array.from(
+        dialogRef.current?.querySelectorAll<HTMLButtonElement>("button:not([disabled])") ?? []
+      );
+      if (buttons.length === 0) return;
+
+      // If defaultFocusCancel is true: cancel button is buttons[0]
+      // Otherwise: confirm button is buttons[buttons.length - 1]
+      const targetBtn = defaultFocusCancel ? buttons[0] : buttons[buttons.length - 1];
+      targetBtn?.focus();
+    };
+
+    const rafId = requestAnimationFrame(focusDefaultButton);
+    const timer1 = setTimeout(focusDefaultButton, 30);
+    const timer2 = setTimeout(focusDefaultButton, 100);
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      clearTimeout(timer1);
+      clearTimeout(timer2);
+    };
+  }, [isVisible, defaultFocusCancel]);
+
+  // Keyboard navigation (Escape, Arrow keys, Tab, Enter, Space)
   useEffect(() => {
     if (!isVisible) return;
 
@@ -44,38 +75,99 @@ const CommonConfirmModal: React.FC<CommonConfirmModalProps> = ({
         e.preventDefault();
         e.stopPropagation();
         e.stopImmediatePropagation();
-        handleClose();
+        handleCloseRef.current();
         return;
       }
 
-      // Arrow Left / Right → move focus between the buttons
-      if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      // Arrow Left / Right / Up / Down / Tab → move focus between modal buttons
+      if (
+        e.key === "ArrowLeft" ||
+        e.key === "ArrowRight" ||
+        e.key === "ArrowUp" ||
+        e.key === "ArrowDown" ||
+        e.key === "Tab"
+      ) {
         const buttons = Array.from(
           dialogRef.current?.querySelectorAll<HTMLButtonElement>("button:not([disabled])") ?? []
         );
-        if (buttons.length < 2) return;
-
-        const activeIdx = buttons.indexOf(document.activeElement as HTMLButtonElement);
-        if (activeIdx === -1) return;
+        if (buttons.length === 0) return;
 
         e.preventDefault();
-        const nextIdx = e.key === "ArrowRight"
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+
+        const activeIdx = buttons.indexOf(document.activeElement as HTMLButtonElement);
+
+        if (e.key === "Tab") {
+          if (e.shiftKey) {
+            const prevIdx = activeIdx <= 0 ? buttons.length - 1 : activeIdx - 1;
+            buttons[prevIdx].focus();
+          } else {
+            const nextIdx = activeIdx === -1 || activeIdx >= buttons.length - 1 ? 0 : activeIdx + 1;
+            buttons[nextIdx].focus();
+          }
+          return;
+        }
+
+        if (buttons.length === 1) {
+          buttons[0].focus();
+          return;
+        }
+
+        // If no modal button currently has focus
+        if (activeIdx === -1) {
+          if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+            buttons[0].focus();
+          } else {
+            buttons[buttons.length - 1].focus();
+          }
+          return;
+        }
+
+        // Cycle through buttons
+        const isNext = e.key === "ArrowRight" || e.key === "ArrowDown";
+        const nextIdx = isNext
           ? (activeIdx + 1) % buttons.length
           : (activeIdx - 1 + buttons.length) % buttons.length;
+
         buttons[nextIdx].focus();
+        return;
+      }
+
+      // Enter or Space key handling inside modal
+      if (e.key === "Enter" || e.key === " ") {
+        const buttons = Array.from(
+          dialogRef.current?.querySelectorAll<HTMLButtonElement>("button:not([disabled])") ?? []
+        );
+        if (buttons.length === 0) return;
+
+        const activeIdx = buttons.indexOf(document.activeElement as HTMLButtonElement);
+
+        if (activeIdx !== -1) {
+          e.preventDefault();
+          e.stopPropagation();
+          e.stopImmediatePropagation();
+          buttons[activeIdx].click();
+        } else if (e.key === "Enter") {
+          e.preventDefault();
+          e.stopPropagation();
+          e.stopImmediatePropagation();
+          const targetBtn = defaultFocusCancel ? buttons[0] : buttons[buttons.length - 1];
+          targetBtn?.click();
+        }
       }
     };
 
-    // Use a small delay so an in-flight keydown event that opened the modal does not immediately trigger handleClose
+    // Use capturing phase so modal intercepts keys before background form can capture them
     const timer = setTimeout(() => {
-      window.addEventListener("keydown", handleKeyDown);
-    }, 50);
+      window.addEventListener("keydown", handleKeyDown, { capture: true });
+    }, 40);
 
     return () => {
       clearTimeout(timer);
-      window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("keydown", handleKeyDown, { capture: true });
     };
-  }, [isVisible, handleClose]);
+  }, [isVisible, defaultFocusCancel]);
 
   if (!isVisible || typeof document === "undefined") return null;
 
@@ -121,7 +213,6 @@ const CommonConfirmModal: React.FC<CommonConfirmModalProps> = ({
               variant={cancelVariant}
               onClick={handleCancelClick}
               disabled={isLoading}
-              autoFocus={defaultFocusCancel}
               className="px-4"
             />
             {discardText && onDiscard && (
@@ -139,7 +230,6 @@ const CommonConfirmModal: React.FC<CommonConfirmModalProps> = ({
               variant={dangerMode ? "danger" : confirmVariant === "secondary" ? "secondary" : "primary"}
               onClick={onConfirm}
               disabled={confirmDisabled || isLoading}
-              autoFocus={!defaultFocusCancel && !discardText}
               className="px-4"
             />
           </div>

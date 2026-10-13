@@ -15,6 +15,8 @@ export interface ExportCSVButtonProps<T> {
     filename?: string;
     text?: string;
     loadingText?: string;
+    className?: string;
+    width?: string;
 }
 
 const ExportCSVButton = <T,>({
@@ -24,6 +26,8 @@ const ExportCSVButton = <T,>({
     filename = 'export.csv',
     text = 'Export CSV',
     loadingText = 'Exporting...',
+    className = '',
+    width,
 }: ExportCSVButtonProps<T>) => {
     const [isLoading, setIsLoading] = useState(false);
 
@@ -96,7 +100,8 @@ const ExportCSVButton = <T,>({
             icon={isLoading ? FaSpinner : FaFileCsv}
             onClick={handleExport}
             disabled={isLoading}
-            className={`btn-outline-success ${isLoading ? 'animate-pulse' : ''}`}
+            width={width}
+            className={`btn-outline-success ${isLoading ? 'animate-pulse' : ''} ${className}`}
         />
     );
 };

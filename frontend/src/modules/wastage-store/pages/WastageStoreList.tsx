@@ -278,7 +278,29 @@ const WastageStoreList: React.FC = () => {
         { header: "STORE", render: (item) => item.store?.storeName || item.storeId || "-" },
         {
             header: "PHYSICAL STOCK",
-            render: (item) => formatStockQty(item.onHandQty, item.baseUom),
+            render: (item) => {
+                const onHand = Number(item.onHandQty ?? 0);
+                const minStock = Number(item.minimumStock ?? 0);
+                const reorderLevel = Number(item.reorderLevel ?? 0);
+
+                let stockColorClass = "text-emerald-600 dark:text-emerald-400";
+                if (onHand <= minStock) {
+                    stockColorClass = "text-rose-600 dark:text-rose-400";
+                } else if (reorderLevel > 0 && onHand <= reorderLevel) {
+                    stockColorClass = "text-amber-600 dark:text-amber-400";
+                }
+
+                return (
+                    <div className="flex flex-col">
+                        <span className={`font-semibold ${stockColorClass}`}>
+                            {formatStockQty(item.onHandQty, item.baseUom)}
+                        </span>
+                        <span className="text-xs text-ink-subtle">
+                            Min: {formatStockQty(item.minimumStock, item.baseUom)}
+                        </span>
+                    </div>
+                );
+            },
         },
         {
             header: "STATUS",
@@ -306,21 +328,39 @@ const WastageStoreList: React.FC = () => {
         <div>
             <div className="max-w-[1250px] xl:mr-auto bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
                 {/* Page Header */}
-                <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 p-6 border-b border-line">
-                    <div>
-                        <h2 className="text-2xl font-bold text-ink flex items-center gap-2">
-                          Raw Material Wastage
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 px-3.5 sm:px-6 py-3 sm:py-4 border-b border-line">
+                    <div className="flex items-center justify-between gap-2.5 w-full lg:w-auto">
+                        <h2 className="text-sm min-[992px]:text-base font-bold text-ink flex items-center gap-2">
+                            Raw Material Wastage
                             <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-800 text-white shadow-xs dark:bg-slate-800/90 dark:text-slate-200 dark:border dark:border-slate-700/60">
                                 {total ?? wastageItems.length}
                             </span>
                         </h2>
+
+                        {/* Mobile / Tablet (<lg) Quick Create Button */}
+                        {can("wastage-store.create") && (
+                            <div className="lg:hidden shrink-0">
+                                <CustomButton
+                                    text="Add Wastage Product"
+                                    icon={FaPlus}
+                                    onClick={handleOpenAdd}
+                                    className="whitespace-nowrap"
+                                />
+                            </div>
+                        )}
                     </div>
-                    <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
-                        <SearchInput
-                            value={searchTerm}
-                            onChange={handleSearch}
-                            placeholder="Search products..."
-                        />
+
+                    <div className="flex items-center gap-2 w-full lg:w-auto">
+                        {/* Search */}
+                        <div className="flex-1 lg:w-60 min-w-0">
+                            <SearchInput
+                                value={searchTerm}
+                                onChange={handleSearch}
+                                placeholder="Search products..."
+                                className="w-full"
+                                fullWidthOnMobileOnly={false}
+                            />
+                        </div>
 
                         {/* Filter Popover */}
                         <FilterPopover
@@ -367,14 +407,20 @@ const WastageStoreList: React.FC = () => {
                                 columns={csvColumns}
                                 filename={csvFilename}
                                 text="Export"
+                                className="shrink-0 whitespace-nowrap"
                             />
                         )}
+
+                        {/* Desktop (>=lg) Create Button */}
                         {can("wastage-store.create") && (
-                            <CustomButton
-                                text="Add Wastage Product"
-                                icon={FaPlus}
-                                onClick={handleOpenAdd}
-                            />
+                            <div className="hidden lg:block shrink-0">
+                                <CustomButton
+                                    text="Add Wastage Product"
+                                    icon={FaPlus}
+                                    onClick={handleOpenAdd}
+                                    className="whitespace-nowrap"
+                                />
+                            </div>
                         )}
                     </div>
                 </div>

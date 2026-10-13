@@ -11,6 +11,8 @@ interface FilterPopoverProps {
   onOpen?: () => void;
   children: React.ReactNode;
   hasActiveFilters: boolean;
+  className?: string;
+  width?: string;
 }
 
 const FilterPopover: React.FC<FilterPopoverProps> = ({
@@ -21,6 +23,8 @@ const FilterPopover: React.FC<FilterPopoverProps> = ({
   onOpen,
   children,
   hasActiveFilters,
+  className = "",
+  width,
 }) => {
   const [show, setShow] = useState(false);
   const [popoverStyle, setPopoverStyle] = useState<React.CSSProperties>({});
@@ -88,14 +92,14 @@ const FilterPopover: React.FC<FilterPopoverProps> = ({
   };
 
   return (
-    <div ref={filterBtnRef} className="relative">
-      <span data-filter-trigger>
+    <div ref={filterBtnRef} className={`relative ${className}`}>
+      <span data-filter-trigger className="block w-full min-[992px]:w-auto min-[992px]:inline-block">
         <CustomButton
           text={activeFilterCount > 0 ? `Filters (${activeFilterCount})` : "Filters"}
           variant="secondary"
           icon={FaFilter}
           onClick={handleToggle}
-          className={hasActiveFilters ? "!bg-green-600 hover:!bg-green-700 !text-white !border-green-600" : ""}
+          className={`${hasActiveFilters ? "!bg-green-600 hover:!bg-green-700 !text-white !border-green-600" : ""} !w-full min-[992px]:!w-auto justify-center`}
         />
       </span>
 

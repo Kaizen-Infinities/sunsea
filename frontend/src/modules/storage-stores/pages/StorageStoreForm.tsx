@@ -314,9 +314,15 @@ const StorageStoreForm: React.FC = () => {
         return () => window.removeEventListener("keydown", handleEscape, { capture: true });
     }, [handleResume, navigate]);
 
+    const isFormValid = Boolean(
+        formData.storeId?.trim() &&
+        formData.storeName?.trim() &&
+        formData.storeCategory?.trim()
+    );
+
     const handleSubmit = async (e?: React.FormEvent) => {
         if (e?.preventDefault) e.preventDefault();
-        if (isSubmitting) return;
+        if (isSubmitting || pageLoading) return;
 
         try {
             storeSchema.parse(formData);
@@ -409,24 +415,29 @@ const StorageStoreForm: React.FC = () => {
         <div className="w-full max-w-[1024px] xl:mr-auto flex-1 flex flex-col">
             <div className="bg-card rounded-xl shadow-xs border border-line-soft overflow-visible flex-1 flex flex-col">
                 {/* Page Header */}
-                <div className="px-6 py-4 border-b border-line-soft flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-                    <div className="flex flex-col">
-                        <h2 className="text-xl font-bold text-ink">
-                            {isEditMode ? "Edit Storage Store" : "Create Storage Store"}
+                <div className="px-3.5 sm:px-6 py-3 sm:py-4 border-b border-line-soft flex items-center justify-between gap-2.5 sm:gap-4">
+                    <div className="flex flex-col min-w-0">
+                        <h2 className="text-xs sm:text-sm min-[992px]:text-base font-bold text-ink flex items-center gap-1.5 flex-nowrap truncate">
+                            <span className="truncate">{isEditMode ? "Edit Storage Store" : "Create Storage Store"}</span>
+                            {formData.storeId && (
+                                <span className="text-purple-400 text-[11px] sm:text-xs min-[992px]:text-sm leading-none font-mono shrink-0">*{formData.storeId}</span>
+                            )}
                         </h2>
                         {isEditMode && <RecordAuditInfo auditData={auditInfo} title="Storage Store" />}
                     </div>
-                    <BackButton
-                        text="Back to List"
-                        onClick={() => {
-                            if (isDirty) {
-                                lastFocusedRef.current = document.activeElement as HTMLElement;
-                                setSaveConfirmOpen(true);
-                            } else {
-                                navigate("/storage-stores");
-                            }
-                        }}
-                    />
+                    <div className="shrink-0">
+                        <BackButton
+                            text="Back to List"
+                            onClick={() => {
+                                if (isDirty) {
+                                    lastFocusedRef.current = document.activeElement as HTMLElement;
+                                    setSaveConfirmOpen(true);
+                                } else {
+                                    navigate("/storage-stores");
+                                }
+                            }}
+                        />
+                    </div>
                 </div>
 
                 <form ref={formRef} onSubmit={handleSubmit} onKeyDown={handleFormKeyDown} className="px-6 py-5 space-y-8 flex-1 flex flex-col" noValidate>
@@ -436,16 +447,6 @@ const StorageStoreForm: React.FC = () => {
                             <h3 className="text-lg font-bold text-ink">Basic Store Details</h3>
                         </div>
                         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                            <TextInput
-                                label="Store ID"
-                                name="storeId"
-                                value={formData.storeId}
-                                placeholder="e.g. STR001"
-                                required
-                                disabled={true}
-                                onChange={handleChange}
-                            />
-
                             <TextInput
                                 label="Store Name"
                                 name="storeName"
@@ -562,10 +563,10 @@ const StorageStoreForm: React.FC = () => {
                         />
                         <Button
                             type="submit"
-                            text={isEditMode ? "Update Store" : "Save Store"}
+                            text={isSubmitting || pageLoading ? (isEditMode ? "Updating..." : "Saving...") : (isEditMode ? "Update Store" : "Save Store")}
                             icon={FaSave}
                             variant="primary"
-                            disabled={isSubmitting}
+                            disabled={isSubmitting || pageLoading || !isFormValid}
                         />
                     </div>
                 </form>

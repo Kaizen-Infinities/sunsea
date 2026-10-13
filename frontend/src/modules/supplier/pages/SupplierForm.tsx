@@ -3,7 +3,7 @@ import { useFormShortcuts } from "../../../hooks/useFormShortcuts";
 import { useFormKeyboardNav } from "../../../hooks/useFormKeyboardNav";
 import { useDirtyNavGuard } from "../../../hooks/useDirtyNavGuard";
 import { useSelector } from "react-redux";
-import { FaArrowLeft, FaPlus, FaCheck } from "react-icons/fa";
+import { FaArrowLeft, FaPlus, FaCheck, FaEraser, FaSave } from "react-icons/fa";
 import { useNavigate, useParams } from "react-router-dom";
 import { toast } from "react-toastify";
 import { z } from "zod";
@@ -98,6 +98,7 @@ const SupplierForm: React.FC = () => {
     const { socket } = useSocket();
 
     const formRef = useRef<HTMLFormElement>(null);
+    const saveBtnRef = useRef<HTMLButtonElement>(null);
     const handleFormKeyDown = useFormKeyboardNav(formRef);
 
     const [isSubmitting, setIsSubmitting] = useState(false);
@@ -119,10 +120,11 @@ const SupplierForm: React.FC = () => {
     ]);
 
     const [errors, setErrors] = useState<Record<string, string>>({});
+    const handleSubmitRef = useRef<(e?: React.FormEvent) => Promise<void>>(() => Promise.resolve());
 
-    // ── F2/F9 Save + F8 Clear ─────────────────────────────────────────────────
+    // ── F2 Save + F8 Clear (from common useFormShortcuts hook) ───────────────
     useFormShortcuts({
-        onSave: () => { handleSubmit(new Event("submit") as any); },
+        onSave: () => { handleSubmitRef.current(); },
         onDelete: () => { if (!isEdit) handleClear(); },
     });
 
@@ -398,12 +400,30 @@ const SupplierForm: React.FC = () => {
         setIsDirty(true);
     };
 
-    const handleSubmit = async (e: React.FormEvent) => {
-        e.preventDefault();
-        if (isSubmitting) return;
+    const primaryMobile = phones && phones.length > 0 ? phones[0].number : "";
+    const isFormValid = Boolean(
+        formData.supplierCode?.trim() &&
+        formData.legalName?.trim() &&
+        primaryMobile?.trim() &&
+        String(formData.openingBalance ?? "").trim() !== "" &&
+        formData.billingAddressLine1?.trim() &&
+        formData.billingAddressCity?.trim() &&
+        formData.billingAddressState?.trim() &&
+        formData.billingAddressPincode?.trim() &&
+        addresses.length > 0 &&
+        addresses.every((a) =>
+            a.address.addressLine1?.trim() &&
+            a.address.city?.trim() &&
+            a.address.state?.trim() &&
+            a.address.pincode?.trim()
+        )
+    );
+
+    const handleSubmit = async (e?: React.FormEvent) => {
+        e?.preventDefault?.();
+        if (isSubmitting || loading) return;
         setIsSubmitting(true);
 
-        const primaryMobile = phones && phones.length > 0 ? phones[0].number : "";
         const dataToValidate = { ...formData, mobile: primaryMobile, addresses };
 
         try {
@@ -418,6 +438,16 @@ const SupplierForm: React.FC = () => {
                 setErrors(formattedErrors);
                 toast.error("Please fill all required fields correctly.");
                 setIsSubmitting(false);
+
+                // Focus first error field
+                const firstPath = error.issues[0]?.path[0] as string;
+                if (firstPath) {
+                    const el = formRef.current?.querySelector<HTMLElement>(
+                        `input[name="${firstPath}"][data-nav], [data-nav][name="${firstPath}"], input[name="${firstPath}"]`
+                    );
+                    el?.focus();
+                    el?.scrollIntoView({ block: "center", behavior: "smooth" });
+                }
                 return;
             }
         }
@@ -487,6 +517,7 @@ const SupplierForm: React.FC = () => {
             setIsSubmitting(false);
         }
     };
+    handleSubmitRef.current = handleSubmit;
 
     if (isLoadingData) {
         return (
@@ -501,28 +532,31 @@ const SupplierForm: React.FC = () => {
             <div className="bg-card rounded-2xl shadow-sm border border-line overflow-visible">
 
                 {/* Header */}
-                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 px-5 py-4 border-b border-line">
-                    <div className="flex flex-col">
-                        <h3 className="text-lg font-bold text-ink flex items-start">
-                            {isEdit ? "Edit Supplier" : "Create Supplier"}
+                <div className="flex items-center justify-between gap-2.5 sm:gap-3 px-3.5 sm:px-5 py-3 sm:py-4 border-b border-line">
+                    <div className="flex flex-col min-w-0">
+                        <h3 className="text-xs sm:text-sm min-[992px]:text-base font-bold text-ink flex items-center gap-1.5 flex-nowrap truncate">
+                            <span className="truncate">{isEdit ? "Edit Supplier" : "Create Supplier"}</span>
                             {formData.supplierCode && (
-                                <span className="text-purple-400 text-sm ml-1 mt-0.5 leading-none">*{formData.supplierCode}</span>
+                                <span className="text-purple-400 text-[11px] sm:text-xs min-[992px]:text-sm font-mono leading-none shrink-0">*{formData.supplierCode}</span>
                             )}
                         </h3>
                         {isEdit && <RecordAuditInfo auditData={auditInfo} title="Supplier" />}
                     </div>
-                    <CustomButton
-                        text="Back to List"
-                        icon={FaArrowLeft}
-                        variant="secondary"
-                        onClick={handleBack}
-                    />
+                    <div className="shrink-0">
+                        <CustomButton
+                            text="Back to List"
+                            icon={FaArrowLeft}
+                            variant="secondary"
+                            onClick={handleBack}
+                            className="whitespace-nowrap shrink-0 text-xs sm:text-sm"
+                        />
+                    </div>
                 </div>
 
-                <form ref={formRef} onSubmit={handleSubmit} onKeyDown={handleFormKeyDown} className="p-5 space-y-5" noValidate>
+                <form ref={formRef} onSubmit={handleSubmit} onKeyDown={handleFormKeyDown} className="p-3.5 sm:p-5 space-y-4 sm:space-y-5" noValidate>
 
                     {/* ── Main Supplier Details ── */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 md:gap-x-8 lg:gap-x-10 gap-y-3 md:gap-y-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-4 md:gap-x-6 lg:gap-x-8 gap-y-2.5 md:gap-y-3.5">
                         <TextInput
                             label="Firm / Legal Name"
                             name="legalName"
@@ -700,6 +734,18 @@ const SupplierForm: React.FC = () => {
                             onPincodeChange={(v) => handleChange({ target: { name: "billingAddressPincode", value: v } })}
                             pincodeError={errors.billingAddressPincode}
                             required
+                            onPincodeKeyDown={(e) => {
+                                if (e.key === "Enter") {
+                                    e.preventDefault();
+                                    const sameAsBillingEl = formRef.current?.querySelector<HTMLElement>("input[type='checkbox'][data-nav]");
+                                    if (sameAsBillingEl) {
+                                        sameAsBillingEl.focus();
+                                    } else {
+                                        const addAddrBtn = formRef.current?.querySelector<HTMLElement>("button[data-add-address]");
+                                        if (addAddrBtn) addAddrBtn.focus();
+                                    }
+                                }
+                            }}
                         />
                     </div>
 
@@ -715,6 +761,8 @@ const SupplierForm: React.FC = () => {
                                 icon={FaPlus}
                                 variant="secondary"
                                 onClick={addShippingAddress}
+                                data-nav
+                                data-add-address
                             />
                         </div>
 
@@ -738,6 +786,7 @@ const SupplierForm: React.FC = () => {
                                     addr.address.pincode === formData.billingAddressPincode &&
                                     !!formData.billingAddressLine1;
                                 const showSameAsBillingCheckbox = isThisSameAsBilling || !isAnyAddressSameAsBilling;
+                                const isLastAddress = index === addresses.length - 1;
 
                                 return (
                                     <div key={index} className="p-4 border border-line rounded-md relative bg-card-2/40">
@@ -745,12 +794,19 @@ const SupplierForm: React.FC = () => {
                                             <h4 className="text-sm font-semibold text-ink uppercase">Address {index + 1}</h4>
                                             <div className="flex items-center gap-3">
                                                 {showSameAsBillingCheckbox && (
-                                                    <label className="flex items-center gap-1.5 text-xs text-ink-muted cursor-pointer hover:text-ink">
+                                                    <label className="flex items-center gap-1.5 text-xs text-ink-muted cursor-pointer hover:text-ink select-none">
                                                         <input
                                                             type="checkbox"
-                                                            className="w-3.5 h-3.5 rounded accent-primary cursor-pointer"
+                                                            data-nav
+                                                            className="w-3.5 h-3.5 rounded accent-primary cursor-pointer focus:ring-2 focus:ring-accent focus:ring-offset-2 focus:outline-none"
                                                             checked={isThisSameAsBilling}
                                                             onChange={(e) => toggleSameAsBilling(index, e.target.checked)}
+                                                            onKeyDown={(e) => {
+                                                                if (e.key === "Enter") {
+                                                                    e.preventDefault();
+                                                                    toggleSameAsBilling(index, !isThisSameAsBilling);
+                                                                }
+                                                            }}
                                                         />
                                                         Same as billing
                                                     </label>
@@ -775,31 +831,48 @@ const SupplierForm: React.FC = () => {
                                             onPincodeChange={(v) => handleShippingAddressChange(index, "pincode", v)}
                                             pincodeError={errors[`addresses.${index}.address.pincode`]}
                                             required
+                                            onPincodeKeyDown={isLastAddress ? (e) => {
+                                                if (
+                                                    e.key === "Enter" ||
+                                                    (e.key === "Tab" && !e.shiftKey) ||
+                                                    e.key === "ArrowDown" ||
+                                                    (e.key === "ArrowRight" && e.currentTarget.selectionStart === e.currentTarget.value.length)
+                                                ) {
+                                                    e.preventDefault();
+                                                    saveBtnRef.current?.focus();
+                                                }
+                                            } : undefined}
                                         />
                                     </div>
                                 );
                             });
                         })()}
                     </div>
-                </form>
 
-                {/* Footer */}
-                <div className="flex justify-end gap-3 px-5 py-4 border-t border-line">
-                    {!isEdit && (
+                    {/* Footer */}
+                    <div className="flex flex-wrap items-center justify-end gap-2.5 px-3.5 sm:px-5 py-3 sm:py-4 border-t border-line -mx-3.5 sm:-mx-5 -mb-3.5 sm:-mb-5 mt-4 sm:mt-5">
+                        {!isEdit && (
+                            <CustomButton
+                                text="Clear"
+                                icon={FaEraser}
+                                onClick={handleClear}
+                                type="button"
+                                variant="secondary"
+                                disabled={isSubmitting || loading}
+                                data-nav
+                            />
+                        )}
                         <CustomButton
-                            text="Clear Form"
-                            onClick={handleClear}
-                            type="button"
-                            variant="secondary"
+                            ref={saveBtnRef}
+                            text={isSubmitting || loading ? (isEdit ? "Updating..." : "Saving...") : (isEdit ? "Update Supplier" : "Save Supplier")}
+                            icon={FaSave}
+                            type="submit"
+                            disabled={isSubmitting || loading || !isFormValid}
+                            onClick={handleSubmit}
+                            data-nav
                         />
-                    )}
-                    <CustomButton
-                        text={isSubmitting ? "Saving..." : (isEdit ? "Update Supplier" : "Save Supplier")}
-                        type="submit"
-                        disabled={isSubmitting || loading}
-                        onClick={handleSubmit}
-                    />
-                </div>
+                    </div>
+                </form>
             </div>
 
             {/* Discard Changes Modal */}

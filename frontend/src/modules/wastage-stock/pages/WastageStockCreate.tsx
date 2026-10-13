@@ -73,20 +73,15 @@ const WastageStockCreate: React.FC = () => {
     return (
         <div className="inner-container">
             <Container fluid>
-                <div className="page-header">
-                    <Row className="align-items-center g-3">
-                        <Col lg={6} md={12}>
-                            <div className="page-header-info">
-                                <h2 className="page-title">Log Wastage Stock Entry</h2>
-                                
-                            </div>
-                        </Col>
-                        <Col lg={6} md={12}>
-                            <div className="page-header-actions">
-                                <BackButton text="Back to List" to="/wastage-stock" />
-                            </div>
-                        </Col>
-                    </Row>
+                <div className="page-header mb-4">
+                    <div className="flex items-center justify-between gap-2.5 sm:gap-3">
+                        <div className="page-header-info min-w-0">
+                            <h2 className="text-xs sm:text-sm min-[992px]:text-base font-bold text-ink truncate">Log Wastage Stock Entry</h2>
+                        </div>
+                        <div className="page-header-actions shrink-0">
+                            <BackButton text="Back to List" to="/wastage-stock" />
+                        </div>
+                    </div>
                 </div>
 
                 <form onSubmit={handleSubmit} className="form-inner">

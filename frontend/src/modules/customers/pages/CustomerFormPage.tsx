@@ -1,7 +1,7 @@
 import { formatDate } from "../../../utils/dateUtils";
 import { withDecimalFormat } from "../../../utils/pricingUtils";
 import React, { useState, useEffect, useRef, useCallback } from "react";
-import { FaArrowLeft, FaPlus, FaCheck } from "react-icons/fa";
+import { FaArrowLeft, FaPlus, FaCheck, FaEraser, FaSave } from "react-icons/fa";
 import { useNavigate, useParams } from "react-router-dom";
 import { toast } from "react-toastify";
 import { z } from "zod";
@@ -154,11 +154,28 @@ const CustomerFormPage: React.FC = () => {
     watch,
     setValue,
     reset,
+    clearErrors,
     formState: { errors, isSubmitting, isDirty },
   } = useForm<CustomerFormValues>({
     resolver: zodResolver(customerFormSchema) as any,
     defaultValues: initialFormData,
+    mode: "onSubmit",
+    reValidateMode: "onSubmit",
   });
+
+  const watchedFirmName = watch("firmName");
+  const watchedDisplayName = watch("displayName");
+  const watchedOpeningBalance = watch("openingBalance");
+  const watchedCreditLimit = watch("creditLimit");
+  const watchedCustomerId = watch("customerId");
+
+  const isFormValid = Boolean(
+    watchedCustomerId?.trim() &&
+    watchedFirmName?.trim() &&
+    watchedDisplayName?.trim() &&
+    String(watchedOpeningBalance ?? "").trim() !== "" &&
+    String(watchedCreditLimit ?? "").trim() !== ""
+  );
 
   const { fields, append, remove } = useFieldArray({
     control,
@@ -357,6 +374,7 @@ const CustomerFormPage: React.FC = () => {
   };
 
   const onSubmit = async (data: CustomerFormValues) => {
+    if (isSubmitting || loading || !isFormValid) return;
     try {
       const payload = {
         customerCode: data.customerId,
@@ -506,25 +524,32 @@ const CustomerFormPage: React.FC = () => {
   return (
     <div className="max-w-[1400px] xl:mr-auto">
       <div className="bg-card rounded-2xl shadow-sm border border-line overflow-visible">
-        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 px-5 py-4 border-b border-line">
-          <div className="flex flex-col">
-            <h3 className="text-lg font-bold text-ink flex items-start">
-              {isEditMode ? 'Edit Customer' : 'Create Customer'}
-              <span className="text-purple-400 text-sm ml-1 mt-0.5 leading-none">*{watch("customerId")}</span>
+        <div className="flex items-center justify-between gap-2.5 sm:gap-3 px-3.5 sm:px-5 py-3 sm:py-4 border-b border-line">
+          <div className="flex flex-col min-w-0">
+            <h3 className="text-xs sm:text-sm min-[992px]:text-base font-bold text-ink flex items-center gap-1.5 flex-nowrap truncate">
+              <span className="truncate">{isEditMode ? 'Edit Customer' : 'Create Customer'}</span>
+              {watch("customerId") && (
+                <span className="text-purple-400 text-[11px] sm:text-xs min-[992px]:text-sm font-mono leading-none shrink-0">
+                  *{watch("customerId")}
+                </span>
+              )}
             </h3>
             {isEditMode && <RecordAuditInfo auditData={auditInfo} />}
           </div>
-          <CustomButton
-            text="Back to List"
-            icon={FaArrowLeft}
-            variant="secondary"
-            onClick={handleBack}
-          />
+          <div className="shrink-0">
+            <CustomButton
+              text="Back to List"
+              icon={FaArrowLeft}
+              variant="secondary"
+              onClick={handleBack}
+              className="whitespace-nowrap shrink-0 text-xs sm:text-sm"
+            />
+          </div>
         </div>
 
-        <form ref={formRef} onSubmit={handleSubmit(onSubmit)} onKeyDown={handleFormKeyDown} className="p-5 space-y-5" noValidate>
+        <form ref={formRef} onSubmit={handleSubmit(onSubmit)} onKeyDown={handleFormKeyDown} className="p-3.5 sm:p-5 space-y-4 sm:space-y-5" noValidate>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 md:gap-x-8 lg:gap-x-10 gap-y-3 md:gap-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-4 md:gap-x-6 lg:gap-x-8 gap-y-2.5 md:gap-y-3.5">
             <Controller name="firmName" control={control} render={({ field }) => (
               <CtrlText field={field} label="Firm / Legal Name" placeholder="e.g. Murugan Plastics" required error={errors.firmName?.message} />
             )} />
@@ -797,18 +822,22 @@ const CustomerFormPage: React.FC = () => {
 
         </form>
 
-        <div className="flex justify-end gap-3 px-5 py-4 border-t border-line">
+        <div className="flex flex-wrap items-center justify-end gap-2.5 px-3.5 sm:px-5 py-3 sm:py-4 border-t border-line">
           {!isEditMode && (
             <CustomButton
-              text="Clear Form"
+              text="Clear"
+              icon={FaEraser}
+              variant="secondary"
               onClick={handleClear}
               type="button"
+              disabled={isSubmitting || loading}
             />
           )}
           <CustomButton
-            text={isSubmitting ? "Saving..." : "Save Customer"}
+            text={isSubmitting || loading ? (isEditMode ? "Updating..." : "Saving...") : (isEditMode ? "Update Customer" : "Save Customer")}
+            icon={FaSave}
             type="submit"
-            disabled={isSubmitting}
+            disabled={isSubmitting || loading || !isFormValid}
             onClick={handleSubmit(onSubmit)}
           />
         </div>

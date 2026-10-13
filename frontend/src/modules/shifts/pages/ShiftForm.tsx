@@ -125,7 +125,7 @@ const ShiftForm: React.FC = () => {
     };
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
-        if (isSubmitting) return;
+        if (isSubmitting || loading || fetchingData) return;
         if (!validate()) return;
         setIsSubmitting(true);
         const payload = {
@@ -230,30 +230,22 @@ const ShiftForm: React.FC = () => {
         <div className="max-w-[1024px] xl:mr-auto">
             <form ref={formRef} onSubmit={handleSubmit} onKeyDown={handleFormKeyDown} noValidate>
                 <div className="bg-card rounded-2xl shadow-sm border border-line overflow-visible">
-                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 px-5 py-4 border-b border-line">
-                        <div className="flex flex-col">
-                            <h2 className="text-xl font-bold text-ink flex items-start">
-                                {isEdit ? "Edit Shift" : "Create Shift"}
-                                {isEdit && <span className="text-purple-400 text-sm ml-1.5 mt-0.5 leading-none font-mono">*{formData.shiftCode}</span>}
+                    <div className="flex items-center justify-between gap-2.5 sm:gap-3 px-3.5 sm:px-5 py-3 sm:py-4 border-b border-line">
+                        <div className="flex flex-col min-w-0">
+                            <h2 className="text-xs sm:text-sm min-[992px]:text-base font-bold text-ink flex items-center gap-1.5 flex-nowrap truncate">
+                                <span className="truncate">{isEdit ? "Edit Shift" : "Create Shift"}</span>
+                                {formData.shiftCode && <span className="text-purple-400 text-[11px] sm:text-xs min-[992px]:text-sm font-mono leading-none shrink-0">*{formData.shiftCode}</span>}
                             </h2>
                             {isEdit && <RecordAuditInfo auditData={auditInfo} title="Shift" />}
                         </div>
-                        <BackButton text="Back to List" to="/shifts" />
+                        <div className="shrink-0">
+                            <BackButton text="Back to List" to="/shifts" />
+                        </div>
                     </div>
 
-                    <div className="p-5 lg:p-6 space-y-6">
-                        <h6 className="text-xs font-bold text-ink uppercase tracking-[1.5px]">Shift Details</h6>
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 md:gap-x-10 lg:gap-x-16 xl:gap-x-24 gap-y-3 md:gap-y-4 lg:gap-y-5">
-                            <TextInput
-                                label="Shift Code"
-                                name="shiftCode"
-                                value={formData.shiftCode}
-                                placeholder="e.g. SHF-001"
-                                required
-                                horizontal
-                                onChange={handleChange}
-                                disabled
-                            />
+                    <div className="p-3.5 sm:p-5 lg:p-6 space-y-4 sm:space-y-6">
+                        <h6 className="text-[11px] min-[992px]:text-xs font-bold text-ink uppercase tracking-[1.5px]">Shift Details</h6>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-x-4 md:gap-x-8 lg:gap-x-12 gap-y-2.5 md:gap-y-4">
                             <TextInput
                                 label="Shift Name"
                                 name="shiftName"
@@ -263,6 +255,17 @@ const ShiftForm: React.FC = () => {
                                 horizontal
                                 onChange={handleChange}
                                 error={errors.shiftName}
+                            />
+                            <TextInput
+                                label="Break (mins)"
+                                name="breakDuration"
+                                value={formData.breakDuration}
+                                type="number"
+                                min={0}
+                                placeholder="e.g. 30"
+                                horizontal
+                                onChange={handleChange}
+                                error={errors.breakDuration}
                             />
                             <TimePickerInput
                                 label="Start Time"
@@ -290,21 +293,10 @@ const ShiftForm: React.FC = () => {
                                 }}
                                 error={errors.endTime}
                             />
-                            <TextInput
-                                label="Break (mins)"
-                                name="breakDuration"
-                                value={formData.breakDuration}
-                                type="number"
-                                min={0}
-                                placeholder="e.g. 30"
-                                horizontal
-                                onChange={handleChange}
-                                error={errors.breakDuration}
-                            />
                         </div>
                     </div>
 
-                    <div className="flex justify-end gap-3 px-5 py-4 border-t border-line">
+                    <div className="flex flex-wrap items-center justify-end gap-2.5 px-3.5 sm:px-5 py-3 sm:py-4 border-t border-line">
                         {!isEdit && (
                             <CustomButton
                                 text="Clear"
@@ -318,7 +310,7 @@ const ShiftForm: React.FC = () => {
                             text={isSubmitting || loading ? (isEdit ? "Updating..." : "Saving...") : (isEdit ? "Update Shift" : "Save Shift")}
                             icon={FaSave}
                             type="submit"
-                            disabled={isSubmitting || loading}
+                            disabled={isSubmitting || loading || fetchingData || !formData.shiftName.trim() || !formData.startTime || !formData.endTime}
                         />
                     </div>
                 </div>

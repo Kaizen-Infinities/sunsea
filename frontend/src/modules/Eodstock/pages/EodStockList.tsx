@@ -285,11 +285,11 @@ const EodStockList: React.FC = () => {
       <div className="w-full bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
 
         {/* ── Header ───────────────────────────────────────────────────────────── */}
-        <div className="border-b border-line px-5 py-4">
+        <div className="border-b border-line px-3.5 sm:px-6 py-3 sm:py-4">
           {/* Row 1: title + action buttons */}
           <div className="flex items-center justify-between gap-3 mb-3">
             <div className="flex items-center gap-2.5">
-              <h2 className="text-xl font-bold text-ink tracking-tight">EOD Stock</h2>
+              <h2 className="text-sm min-[992px]:text-base font-bold text-ink tracking-tight">EOD Stock</h2>
             </div>
 
             <div className="flex items-center gap-2">
@@ -299,14 +299,15 @@ const EodStockList: React.FC = () => {
                   columns={csvColumns}
                   filename={`eod-stock-${selectedDate}.csv`}
                   text="Export"
+                  className="shrink-0 whitespace-nowrap"
                 />
               )}
             </div>
           </div>
 
           {/* Row 2: filters */}
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="w-44">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-wrap items-center gap-2">
+            <div className="w-full sm:w-auto lg:w-44">
               <SelectInput
                 value={categoryFilter}
                 defaultOptionLabel="All Categories"
@@ -321,7 +322,7 @@ const EodStockList: React.FC = () => {
               />
             </div>
 
-            <div className="w-48">
+            <div className="w-full sm:w-auto lg:w-48">
               <SelectInput
                 value={storeIdFilter}
                 defaultOptionLabel="All Stores"
@@ -332,7 +333,7 @@ const EodStockList: React.FC = () => {
               />
             </div>
 
-            <div className="w-56">
+            <div className="w-full sm:w-auto lg:w-56">
               <SearchInput
                 value={searchTerm}
                 onChange={(e) => { setSearchTerm(e.target.value); setCurrentPage(1); }}
@@ -341,7 +342,7 @@ const EodStockList: React.FC = () => {
               />
             </div>
 
-            <div className="w-40">
+            <div className="w-full sm:w-auto lg:w-40">
               <DatePickerCalendar
                 value={selectedDate}
                 maxDate={todayStr}
