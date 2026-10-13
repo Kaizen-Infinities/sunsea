@@ -363,16 +363,20 @@ const AppRoutes = () => {
               {/* ---------- Sales Reps Management ---------- */}
               <Route element={<ProtectedRoute permission="sales-reps.view" />}>
                 <Route path="/sales-reps" element={<SalesRepListPage />} />
-                <Route path="/sales-reps/daily-log" element={<SalesRepDailyLogPage />} />
-                <Route path="/sales-reps/:id/daily-log" element={<SalesRepDailyLogPage />} />
-                <Route path="/sales-reps/reminders" element={<SalesRepRemindersPage />} />
-                <Route path="/sales-reps/:id/reminders" element={<SalesRepRemindersPage />} />
               </Route>
               <Route element={<ProtectedRoute permission="sales-reps.create" />}>
                 <Route path="/sales-reps/create" element={<SalesRepFormPage />} />
               </Route>
               <Route element={<ProtectedRoute permission="sales-reps.edit" />}>
                 <Route path="/sales-reps/edit/:id" element={<SalesRepFormPage />} />
+              </Route>
+              <Route element={<ProtectedRoute permission="sales-rep-daily-log.view" />}>
+                <Route path="/sales-reps/daily-log" element={<SalesRepDailyLogPage />} />
+                <Route path="/sales-reps/:id/daily-log" element={<SalesRepDailyLogPage />} />
+              </Route>
+              <Route element={<ProtectedRoute permission="sales-rep-reminders.view" />}>
+                <Route path="/sales-reps/reminders" element={<SalesRepRemindersPage />} />
+                <Route path="/sales-reps/:id/reminders" element={<SalesRepRemindersPage />} />
               </Route>
 
               <Route element={<ProtectedRoute permission="shifts.view" />}>

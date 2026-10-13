@@ -77,7 +77,9 @@ export const PERMISSION_REGISTRY: ModulePermission[] = [
   { module: "quotations",        actions: ["view","create","edit","delete","export","whatsapp-email"], description: "Quotations" },
   { module: "pending-quotations",actions: ["view","edit"],                            description: "Sales MD Approvals" },
   { module: "sales-invoices",    actions: ["view","create","edit","delete","export","whatsapp-email"], description: "Sales Invoice" },
-  { module: "sales-reps",        actions: ["view","create","edit","delete","export"], description: "Sales Representatives & Field Collection" },
+  { module: "sales-reps",        actions: ["view","create","edit","delete","export"], description: "Sales Representatives (Master)" },
+  { module: "sales-rep-daily-log", actions: ["view","create","edit","delete","export"], description: "Daily Route & Collection Sheet" },
+  { module: "sales-rep-reminders", actions: ["view","create","edit","delete"],          description: "Follow-up Reminders" },
   { module: "sales-returns",     actions: ["view","create","edit","delete","export"], description: "Sales Returns" },
 
   // ── Production ──────────────────────────────────────────────────────

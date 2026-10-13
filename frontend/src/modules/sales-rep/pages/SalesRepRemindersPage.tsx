@@ -63,7 +63,12 @@ export const SalesRepRemindersPage: React.FC = () => {
   const { id: paramRepId } = useParams<{ id?: string }>();
   const [searchParams] = useSearchParams();
   const { can } = usePermission();
-  const canEdit = can("sales-reps.edit");
+  const canCreate =
+    can("sales-rep-reminders.create");
+  const canEdit =
+    can("sales-rep-reminders.edit");
+  const canViewDailyLog =
+    can("sales-rep-daily-log.view");
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [selectedReminderForResolve, setSelectedReminderForResolve] = useState<any | null>(null);
   const [isResolving, setIsResolving] = useState(false);
@@ -379,25 +384,27 @@ export const SalesRepRemindersPage: React.FC = () => {
                 onClick={() => setSelectedReminderForResolve(row)}
               />
             )}
-            <IconButton
-              icon={FaClipboardList}
-              variant="info"
-              title="Open Daily Route & Collection Sheet"
-              onClick={() => {
-                const targetRep = row.salesRepId || selectedRepId;
-                const targetDate = row.entryDate;
-                if (targetRep && targetRep !== "all") {
-                  navigate(`/sales-reps/${targetRep}/daily-log?date=${targetDate}`);
-                } else {
-                  navigate(`/sales-reps/daily-log?date=${targetDate}`);
-                }
-              }}
-            />
+            {canViewDailyLog && (
+              <IconButton
+                icon={FaClipboardList}
+                variant="info"
+                title="Open Daily Route & Collection Sheet"
+                onClick={() => {
+                  const targetRep = row.salesRepId || selectedRepId;
+                  const targetDate = row.entryDate;
+                  if (targetRep && targetRep !== "all") {
+                    navigate(`/sales-reps/${targetRep}/daily-log?date=${targetDate}`);
+                  } else {
+                    navigate(`/sales-reps/daily-log?date=${targetDate}`);
+                  }
+                }}
+              />
+            )}
           </div>
         ),
       },
     ],
-    [selectedRepId, navigate, todayStr, canEdit, currentPage]
+    [selectedRepId, navigate, todayStr, canEdit, canViewDailyLog, currentPage]
   );
 
   // Global F2 / Insert shortcut to open Create Reminder Modal
@@ -406,13 +413,13 @@ export const SalesRepRemindersPage: React.FC = () => {
       if (e.key === "F2" || e.key === "Insert") {
         e.preventDefault();
         e.stopPropagation();
-        if (canEdit) {
+        if (canCreate) {
           setShowCreateModal(true);
         }
       }
     };
     const handleSaveOrNew = () => {
-      if (canEdit && !showCreateModal) {
+      if (canCreate && !showCreateModal) {
         setShowCreateModal(true);
       }
     };
@@ -425,7 +432,7 @@ export const SalesRepRemindersPage: React.FC = () => {
       window.removeEventListener("fkey-new", handleSaveOrNew);
       window.removeEventListener("fkey-save", handleSaveOrNew);
     };
-  }, [canEdit, showCreateModal]);
+  }, [canCreate, showCreateModal]);
 
   return (
     <div className="w-full">
@@ -461,7 +468,7 @@ export const SalesRepRemindersPage: React.FC = () => {
               />
             </div>
 
-            {canEdit && (
+            {canCreate && (
               <CustomButton
                 text="Create Reminder"
                 icon={FaPlus}
