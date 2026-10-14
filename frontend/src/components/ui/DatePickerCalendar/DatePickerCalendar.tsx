@@ -17,6 +17,7 @@ export interface DatePickerCalendarProps {
   name?: string;
   value?: Date | string | null;
   onChange?: (e: { target: { name: string; value: string } }) => void;
+  onKeyDown?: (e: React.KeyboardEvent<HTMLInputElement>) => void;
   minDate?: Date | string | null;
   maxDate?: Date | string | null;
   placeholder?: string;
@@ -248,7 +249,34 @@ function focusNextTabbable(fromEl: HTMLElement) {
   const currentIdx = tabbables.indexOf(fromEl);
   if (currentIdx === -1) return;
   const next = tabbables[currentIdx + 1];
-  if (next) next.focus();
+  if (next) {
+    next.focus();
+    if (next instanceof HTMLInputElement && next.select) next.select();
+  }
+}
+
+/**
+ * Move focus to the previous tabbable element before `fromEl`.
+ */
+function focusPrevTabbable(fromEl: HTMLElement) {
+  const tabbables = Array.from(
+    document.querySelectorAll<HTMLElement>(
+      'input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), [tabindex]'
+    )
+  ).filter((el) => {
+    if (el.getAttribute("tabindex") === "-1") return false;
+    if ((el as HTMLInputElement).type === "hidden") return false;
+    const style = window.getComputedStyle(el);
+    if (style.display === "none" || style.visibility === "hidden") return false;
+    return true;
+  });
+  const currentIdx = tabbables.indexOf(fromEl);
+  if (currentIdx <= 0) return;
+  const prev = tabbables[currentIdx - 1];
+  if (prev) {
+    prev.focus();
+    if (prev instanceof HTMLInputElement && prev.select) prev.select();
+  }
 }
 
 /** Extract DD/MM/YYYY digit segments from a display string (see formatDateInput). */
@@ -280,6 +308,7 @@ export default function DatePickerCalendar({
   name = "",
   value = null,
   onChange,
+  onKeyDown,
   minDate = null,
   maxDate = null,
   placeholder = "Select a date",
@@ -437,14 +466,8 @@ export default function DatePickerCalendar({
     if (disabled) return;
 
     if (!open) {
-      if (e.key === " " || e.key === "ArrowDown" || e.key === "ArrowUp") {
-        e.preventDefault();
-        setOpen(true);
-        const initialDate = selected || today;
-        setFocusedDate(initialDate);
-        setViewYear(initialDate.getFullYear());
-        setViewMonth(initialDate.getMonth());
-      }
+      // Do not intercept ArrowUp/ArrowDown/Space when popover is closed!
+      // This allows the input to handle field navigation via ArrowUp / ArrowDown / Enter.
       return;
     }
 
@@ -543,6 +566,7 @@ export default function DatePickerCalendar({
         e.preventDefault();
         e.stopPropagation();
         goToday();
+        setOpen(false);
         triggerRef.current?.focus();
         break;
       }
@@ -552,7 +576,11 @@ export default function DatePickerCalendar({
         e.preventDefault();
         e.stopPropagation();
         handleSelect(focusedDate);
-        triggerRef.current?.focus();
+        setOpen(false);
+        const inputEl = inputRef.current;
+        if (inputEl) {
+          focusNextTabbable(inputEl);
+        }
         break;
       }
 
@@ -560,7 +588,7 @@ export default function DatePickerCalendar({
         e.preventDefault();
         e.stopPropagation();
         setOpen(false);
-        triggerRef.current?.focus();
+        inputRef.current?.focus();
         break;
       }
 
@@ -643,6 +671,20 @@ export default function DatePickerCalendar({
             const now = parseSegments(e.target.value);
             const formatted = formatDateInput(e.target.value);
             setEditingText(formatted);
+            if (formatted.length === 10) {
+              const parsed = smartParseDate(formatted, selected || today);
+              if (parsed && !isDisabled(parsed, parsedMinDate, parsedMaxDate, checkDateDisabled)) {
+                const iso = formatLocalDate(parsed);
+                setInternalValue(parsed);
+                setFocusedDate(parsed);
+                onChange?.({
+                  target: {
+                    name: name || "",
+                    value: iso,
+                  },
+                } as any);
+              }
+            }
             requestAnimationFrame(() => {
               const el = inputRef.current;
               if (!el) return;
@@ -679,23 +721,33 @@ export default function DatePickerCalendar({
             });
           }}
           onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
+            if (onKeyDown) {
+              onKeyDown(e);
+              if (e.defaultPrevented) return;
+            }
+
+            if (e.key === "Enter" || e.key === "F2") {
               const el = e.currentTarget as HTMLInputElement;
               const parsed = smartParseDate(editingText, selected || today);
               if (parsed && !isDisabled(parsed, parsedMinDate, parsedMaxDate, checkDateDisabled)) {
                 handleSelect(parsed);
                 setIsEditing(false);
-                // Advance focus to the NEXT tabbable field (Starting Date →
-                // Ending Date, etc.) — Busy's "Enter moves you forward"
-                // convention. blur() alone doesn't do this, hence the
-                // explicit focusNextTabbable() call.
-                focusNextTabbable(el);
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  // Advance focus to the NEXT tabbable field (Starting Date →
+                  // Ending Date, etc.) — Busy's "Enter moves you forward"
+                  // convention. blur() alone doesn't do this, hence the
+                  // explicit focusNextTabbable() call.
+                  focusNextTabbable(el);
+                }
               } else if (!editingText.trim() && selected) {
                 // Empty commit with existing value — just close editing mode
                 // and still advance to the next field.
                 setIsEditing(false);
-                focusNextTabbable(el);
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  focusNextTabbable(el);
+                }
               }
             } else if (e.key === "Escape") {
               e.preventDefault();
@@ -704,12 +756,17 @@ export default function DatePickerCalendar({
               setOpen(false);
               (e.currentTarget as HTMLInputElement).blur();
             } else if (e.key === "ArrowDown") {
-              // Down arrow opens the visual picker (Busy shortcut).
+              // ArrowDown moves to next field if alt/ctrl not pressed and calendar not open
+              const el = e.currentTarget as HTMLInputElement;
               e.preventDefault();
-              setOpen(true);
+              focusNextTabbable(el);
+            } else if (e.key === "ArrowUp") {
+              const el = e.currentTarget as HTMLInputElement;
+              e.preventDefault();
+              focusPrevTabbable(el);
             }
           }}
-          onBlur={() => {
+          onBlur={(e) => {
             // Commit on blur: parse if user typed something, else revert.
             if (isEditing && editingText.trim()) {
               const parsed = smartParseDate(editingText, selected || today);
@@ -718,6 +775,14 @@ export default function DatePickerCalendar({
               }
             }
             setIsEditing(false);
+
+            // If focus leaves this input to another field outside the calendar, close the popover
+            const relatedTarget = e.relatedTarget as Node | null;
+            const insideTrigger = containerRef.current?.contains(relatedTarget);
+            const insidePopover = popoverRef.current?.contains(relatedTarget);
+            if (!insideTrigger && !insidePopover) {
+              setOpen(false);
+            }
           }}
           className={`w-full h-10 pl-4 pr-9 rounded-md border text-sm font-semibold transition-all duration-250 outline-none text-left
             ${error
