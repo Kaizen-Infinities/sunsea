@@ -172,6 +172,16 @@ const PaymentVoucherModifyPickerPage: React.FC = () => {
                   value={voucherNo}
                   onChange={(e) => setVoucherNo(e.target.value)}
                   onFocus={(e) => e.currentTarget.select()}
+                  onKeyDown={(e) => {
+                    if (e.key === "ArrowDown" || e.key === "Enter") {
+                      e.preventDefault();
+                      const dateInput = document.querySelector<HTMLInputElement>('input[name="voucherDate"]');
+                      if (dateInput) {
+                        dateInput.focus();
+                        if (dateInput.select) dateInput.select();
+                      }
+                    }
+                  }}
                   placeholder="e.g. 3"
                   className="w-full px-2 py-1 border border-line bg-card rounded text-[13px] text-ink focus:ring-1 focus:ring-red-500/40 focus:border-red-500 focus:outline-none"
                 />
@@ -180,7 +190,23 @@ const PaymentVoucherModifyPickerPage: React.FC = () => {
 
             <div className="grid grid-cols-12 gap-3 items-center">
               <label className="col-span-5 text-ink-subtle font-semibold">Voucher Date</label>
-              <div className="col-span-7">
+              <div
+                className="col-span-7"
+                onKeyDown={(e) => {
+                  if (e.key === "ArrowUp" || e.key === "ArrowLeft") {
+                    e.preventDefault();
+                    const vNoInput = document.querySelector<HTMLInputElement>('input[name="voucherNo"]');
+                    if (vNoInput) {
+                      vNoInput.focus();
+                      if (vNoInput.select) vNoInput.select();
+                    }
+                  } else if (e.key === "ArrowDown" || e.key === "Enter") {
+                    e.preventDefault();
+                    const okBtn = document.querySelector<HTMLButtonElement>('button[type="submit"]');
+                    if (okBtn) okBtn.focus();
+                  }
+                }}
+              >
                 <DatePickerCalendar
                   name="voucherDate"
                   value={voucherDate}
@@ -193,7 +219,17 @@ const PaymentVoucherModifyPickerPage: React.FC = () => {
               <button
                 type="submit"
                 disabled={submitting}
-                className="px-6 py-1 bg-red-600 hover:bg-red-700 text-white rounded font-semibold text-[13px] transition cursor-pointer disabled:opacity-50"
+                onKeyDown={(e) => {
+                  if (e.key === "ArrowUp" || e.key === "ArrowLeft") {
+                    e.preventDefault();
+                    const dateInput = document.querySelector<HTMLInputElement>('input[name="voucherDate"]');
+                    if (dateInput) {
+                      dateInput.focus();
+                      if (dateInput.select) dateInput.select();
+                    }
+                  }
+                }}
+                className="px-6 py-1 bg-red-600 hover:bg-red-700 text-white rounded font-semibold text-[13px] transition cursor-pointer disabled:opacity-50 focus:ring-2 focus:ring-red-400 focus:outline-none"
               >
                 {submitting ? "Locating…" : "OK (F2)"}
               </button>

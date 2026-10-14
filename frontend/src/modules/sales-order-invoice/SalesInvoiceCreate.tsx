@@ -685,7 +685,7 @@ const SalesInvoiceForm: React.FC = () => {
         itemName: sp?.salesProductName || sp?.salesProductCode || `Sales Product #${spIdStr}`,
         qty: orderQty,
         rate: unitPrice,
-        weight: weightPerUnit * orderQty,
+        weight: Math.round(weightPerUnit * orderQty * 100) / 100,
         discountAmount: 0,
         taxPercent,
         amount,
@@ -745,7 +745,7 @@ const SalesInvoiceForm: React.FC = () => {
             itemName: sp.salesProductName || sp.salesProductCode || `Sales Product #${sp.id}`,
             qty: orderQty,
             rate: unitPrice,
-            weight: weightPerUnit * orderQty,
+            weight: Math.round(weightPerUnit * orderQty * 100) / 100,
             discountAmount: 0,
             taxPercent,
             amount,
@@ -779,7 +779,7 @@ const SalesInvoiceForm: React.FC = () => {
         itemId: String(item.productId || ""),
         itemName: item.product?.productName || item.productName || "Unknown Item",
         qty, rate,
-        weight: (() => { const rw = Number(item.product?.weightPerPiece || 0); const wu = (item.product?.weightUom || "kg").toLowerCase().trim(); return (wu === "g" ? rw / 1000 : rw) * qty; })(),
+        weight: (() => { const rw = Number(item.product?.weightPerPiece || 0); const wu = (item.product?.weightUom || "kg").toLowerCase().trim(); return Math.round((wu === "g" ? rw / 1000 : rw) * qty * 100) / 100; })(),
         discountAmount: 0, taxPercent, amount, taxAmount, total: amount + taxAmount,
         fromOrder: true,
       });
@@ -790,7 +790,29 @@ const SalesInvoiceForm: React.FC = () => {
 
   const handleSalesOrderChange = async (soId: string) => {
     setSelectedSalesOrderId(soId);
-    if (!soId) { setLines([emptyLine()]); return; }
+    if (!soId) {
+      setCustomerId("");
+      setLines([emptyLine()]);
+      setSundryRows([]);
+      setChargeRows([]);
+      setDiscountType("PERCENT");
+      setDiscountValue("");
+      setBillingAddress({ line1: "", city: "", state: "", pincode: "" });
+      setCustomerAddresses([]);
+      setSelectedShippingIdx(0);
+      setAddingNewAddress(false);
+      setCustomerTransports([]);
+      setSelectedTransport(null);
+      setExcludedComponents({});
+      setExpandedLineId(null);
+      setDueDate("");
+      setNumberOfBundle("");
+      setDcNo("");
+      setNotes("");
+      setErrors({});
+      loadCustomerOrders("");
+      return;
+    }
     try {
       // Refresh stock data to get latest values
       const freshStock = await finishedGoodsStockService.fetchAll().catch(() => []);
@@ -938,7 +960,7 @@ const SalesInvoiceForm: React.FC = () => {
               const sp = salesProducts.find((s: any) => String(s.id) === updated.itemId);
               weightPerUnit = sp ? computeSalesProductWeightPerUnit(sp) : 0;
             }
-            updated.weight = weightPerUnit * qty;
+            updated.weight = Math.round(weightPerUnit * qty * 100) / 100;
           }
         } else if (field === "amount") {
           const amt = Number(value);
@@ -978,7 +1000,10 @@ const SalesInvoiceForm: React.FC = () => {
 
   // ---- Auto-calculate due date from customer creditDays ----
   useEffect(() => {
-    if (!customerId || !invoiceDate) return;
+    if (!customerId || !invoiceDate) {
+      setDueDate("");
+      return;
+    }
     const cust = customersRaw.find((c: any) => String(c.id) === customerId);
     const creditDays = Number(cust?.creditDays) || 0;
     if (creditDays > 0) {
@@ -1604,7 +1629,7 @@ const SalesInvoiceForm: React.FC = () => {
                     itemId: val,
                     itemName: sp?.salesProductName || sp?.salesProductCode || `Sales Product #${val}`,
                     rate,
-                    weight: weightPerUnit * qty,
+                    weight: Math.round(weightPerUnit * qty * 100) / 100,
                     discountAmount: 0,
                     taxPercent: 0,
                     amount,
@@ -1679,17 +1704,13 @@ const SalesInvoiceForm: React.FC = () => {
       render: (row: InvoiceLineItem) => {
         if (!row.itemId) return null;
         return (
-          <input
-            type="text"
-            inputMode="decimal"
-            value={row.weight === 0 && !row.itemId ? "" : row.weight}
+          <DecimalCell
+            value={row.weight}
             disabled={isLocked}
-            onChange={(e) => {
-              const val = e.target.value.replace(/[^0-9.]/g, "");
-              updateLine(row.id, "weight", val === "" ? 0 : Number(val));
-            }}
+            showEmpty={!row.itemId}
+            onChange={(n) => updateLine(row.id, "weight", Math.round(n * 100) / 100)}
             className="w-full bg-transparent text-[13px] text-ink text-center outline-none border-none p-0 h-full"
-            placeholder="0"
+            placeholder="0.00"
           />
         );
       },
@@ -1759,7 +1780,7 @@ const SalesInvoiceForm: React.FC = () => {
                         const newAmount = newRate * l.qty;
                         const taxableAmount = newAmount - (l.discountAmount || 0);
                         const newTaxAmount = (taxableAmount * l.taxPercent) / 100;
-                        return { ...l, weight: w * l.qty, rate: newRate, amount: newAmount, taxAmount: newTaxAmount, total: taxableAmount + newTaxAmount };
+                        return { ...l, weight: Math.round(w * l.qty * 100) / 100, rate: newRate, amount: newAmount, taxAmount: newTaxAmount, total: taxableAmount + newTaxAmount };
                       }));
                       return newExcluded;
                     });
@@ -1807,12 +1828,12 @@ const SalesInvoiceForm: React.FC = () => {
             <div style={{ display: "contents" }} data-enter-opens-autocomplete="true">
               <AutocompleteInput
                 inline
-                openOnFocus
+                showOnlyOnSearch
                 allowClear
                 name={`sundry.${index}.type`}
                 value={row.type || ""}
                 options={opts}
-                placeholder="Select bill sundry..."
+                placeholder="Type to search bill sundry..."
                 onChange={(val) => {
                   if (!val) {
                     update({ type: "", rate: "", amount: "" });
@@ -1898,6 +1919,68 @@ const SalesInvoiceForm: React.FC = () => {
     const idx = lines.findIndex(l => l.id === expandedLineId);
     return idx >= 0 ? idx : null;
   }, [expandedLineId, lines]);
+
+  // ── Keyboard Navigation Helpers for Shipping Address & Table ──
+  const focusItemsTableFirstCell = useCallback(() => {
+    const table = itemsTableRef.current;
+    const firstCell = table?.querySelector<HTMLElement>(
+      '[data-r="0"][data-c="0"] input:not([disabled]), [data-r="0"][data-c="0"] [tabindex]:not([tabindex="-1"])'
+    );
+    if (firstCell) {
+      firstCell.focus();
+      try { (firstCell as HTMLInputElement).select?.(); } catch {}
+    }
+  }, []);
+
+  const focusDcNo = useCallback(() => {
+    const dc = document.querySelector<HTMLElement>('input[name="dcNo"]');
+    if (dc) {
+      dc.focus();
+      try { (dc as HTMLInputElement).select?.(); } catch {}
+    }
+  }, []);
+
+  const handleShippingKeyDown = useCallback((e: React.KeyboardEvent, idx: number) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      e.stopPropagation();
+      focusItemsTableFirstCell();
+      return;
+    }
+    if (e.key === "ArrowDown" || e.key === "ArrowRight") {
+      e.preventDefault();
+      e.stopPropagation();
+      if (idx < customerAddresses.length - 1) {
+        setSelectedShippingIdx(idx + 1);
+        setTimeout(() => {
+          const nextRadio = document.querySelector<HTMLElement>(`input[name="shippingAddr"][data-idx="${idx + 1}"]`);
+          nextRadio?.focus();
+        }, 10);
+      } else {
+        focusItemsTableFirstCell();
+      }
+      return;
+    }
+    if (e.key === "ArrowUp" || e.key === "ArrowLeft") {
+      e.preventDefault();
+      e.stopPropagation();
+      if (idx > 0) {
+        setSelectedShippingIdx(idx - 1);
+        setTimeout(() => {
+          const prevRadio = document.querySelector<HTMLElement>(`input[name="shippingAddr"][data-idx="${idx - 1}"]`);
+          prevRadio?.focus();
+        }, 10);
+      } else {
+        focusDcNo();
+      }
+      return;
+    }
+    if (e.key === " " || e.key === "Spacebar") {
+      e.preventDefault();
+      setSelectedShippingIdx(idx);
+      return;
+    }
+  }, [customerAddresses.length, focusItemsTableFirstCell, focusDcNo]);
 
   const renderTaxInvoiceCard = (elementId: string) => {
     const cust = customersRaw.find((c) => String(c.id) === customerId);
@@ -2025,7 +2108,7 @@ const SalesInvoiceForm: React.FC = () => {
                   <Td>{item.itemName || "N/A"}</Td>
                   <Td align="right">{item.qty}</Td>
                   <td className="border border-black px-2 py-1 text-right wt-hide">
-                    {Number(item.weight || 0).toFixed(1)}
+                    {Number(item.weight || 0).toFixed(2)}
                   </td>
                   <Td align="right">{Number(item.rate || 0).toFixed(2)}</Td>
                   <Td align="right">{Number(item.amount || item.qty * item.rate).toFixed(2)}</Td>
@@ -2050,7 +2133,7 @@ const SalesInvoiceForm: React.FC = () => {
                   Total
                 </td>
                 <td className="border border-black px-2 py-1 text-right font-bold wt-hide">
-                  {lines.reduce((s, l) => s + (Number(l.weight) || 0), 0).toFixed(1)}
+                  {lines.reduce((s, l) => s + (Number(l.weight) || 0), 0).toFixed(2)}
                 </td>
                 <td className="border border-black px-2 py-1"></td>
                 <td className="border border-black px-2 py-1 text-right font-bold">
@@ -2291,19 +2374,54 @@ const SalesInvoiceForm: React.FC = () => {
                         delete next.customerId;
                         return next;
                       });
+                      const cust = customersRaw.find((c: any) => String(c.id) === String(val));
+                      const addresses = cust?.addresses || [];
+                      const transports = cust?.transports || [];
+                      setCustomerAddresses(addresses);
+                      setCustomerTransports(transports);
+                      if (transports.length === 1) {
+                        setSelectedTransport(transports[0]);
+                      } else {
+                        setSelectedTransport(null);
+                      }
+                      const defaultAddr = addresses[0]?.address || {};
+                      setBillingAddress({
+                        line1: defaultAddr.addressLine1 || "",
+                        city: defaultAddr.city || "",
+                        state: defaultAddr.state || "",
+                        pincode: defaultAddr.pincode || "",
+                      });
+                      setSelectedShippingIdx(0);
                     } else {
                       loadCustomerOrders("");
+                      setCustomerAddresses([]);
+                      setCustomerTransports([]);
+                      setSelectedTransport(null);
+                      setBillingAddress({ line1: "", city: "", state: "", pincode: "" });
+                      setSelectedShippingIdx(0);
+                      setDueDate("");
                     }
                     if (selectedSalesOrderId) {
                       const selOrder = salesOrders.find((o) => String(o.id) === String(selectedSalesOrderId));
                       if (selOrder) {
                         const orderCustId = String(selOrder.customerId || selOrder.customer?.id || "");
-                        if (val && orderCustId !== val) {
+                        if (!val || orderCustId !== val) {
                           setSelectedSalesOrderId("");
                           setLines([emptyLine()]);
                           setSundryRows([]);
                           setChargeRows([]);
+                          setExcludedComponents({});
+                          setDiscountType("PERCENT");
+                          setDiscountValue("");
                         }
+                      } else if (!val) {
+                        setSelectedSalesOrderId("");
+                        setLines([emptyLine()]);
+                        setSundryRows([]);
+                        setChargeRows([]);
+                        setExcludedComponents({});
+                        setDiscountType("PERCENT");
+                        setDiscountValue("");
                       }
                     }
                   }}
@@ -2365,6 +2483,16 @@ const SalesInvoiceForm: React.FC = () => {
                   placeholder="Enter DC No"
                   disabled={isLocked}
                   onChange={(e) => setDcNo(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === "ArrowDown") {
+                      const checkedRadio = document.querySelector<HTMLElement>('input[name="shippingAddr"]:checked');
+                      if (checkedRadio && checkedRadio.offsetParent !== null) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        checkedRadio.focus();
+                      }
+                    }
+                  }}
                 />
               </div>
 
@@ -2380,14 +2508,30 @@ const SalesInvoiceForm: React.FC = () => {
                   <div className="p-2 border border-line-soft rounded-lg bg-card">
                     <span className="text-[10px] font-bold text-ink uppercase tracking-wide">Shipping Address</span>
                     {customerAddresses.length > 0 ? (
-                      <div className="space-y-1 mt-1">
+                      <div className="space-y-1 mt-1" role="radiogroup" aria-label="Shipping Address">
                         {customerAddresses.map((a: any, idx: number) => {
                           const addr = a.address || a;
                           const addrLabel = [addr.addressLine1, addr.city, addr.state, addr.pincode].filter(Boolean).join(", ");
                           return (
-                            <label key={idx} className={`flex items-start gap-1.5 cursor-pointer text-xs p-1.5 rounded ${selectedShippingIdx === idx ? "bg-primary/10 text-primary" : "text-ink-subtle hover:bg-card-2"}`}>
-                              <input type="radio" name="shippingAddr" checked={selectedShippingIdx === idx} onChange={() => setSelectedShippingIdx(idx)} className="mt-0.5 w-3 h-3 accent-blue-600" />
-                              <span>{a.label || `Address ${idx + 1}`}: {addrLabel}</span>
+                            <label
+                              key={idx}
+                              className={`flex items-start gap-1.5 cursor-pointer text-xs p-1.5 rounded transition-all ${
+                                selectedShippingIdx === idx
+                                  ? "bg-primary/10 text-primary border border-primary/30"
+                                  : "text-ink-subtle hover:bg-card-2 border border-transparent"
+                              } focus-within:ring-2 focus-within:ring-primary focus-within:border-primary focus-within:bg-primary/5`}
+                            >
+                              <input
+                                type="radio"
+                                data-nav
+                                data-idx={idx}
+                                name="shippingAddr"
+                                checked={selectedShippingIdx === idx}
+                                onChange={() => setSelectedShippingIdx(idx)}
+                                onKeyDown={(e) => handleShippingKeyDown(e, idx)}
+                                className="mt-0.5 w-3 h-3 accent-blue-600 focus:outline-none cursor-pointer"
+                              />
+                              <span className="font-medium">{a.label || `Address ${idx + 1}`}: {addrLabel}</span>
                             </label>
                           );
                         })}
@@ -2434,11 +2578,21 @@ const SalesInvoiceForm: React.FC = () => {
                     renderExpandedRow={renderExpandedComponents}
                     showTotals={[
                       { colKey: "qty", value: lines.reduce((s, l) => s + l.qty, 0) },
-                      { colKey: "weight", value: lines.reduce((s, l) => s + (l.weight || 0), 0).toFixed(1) },
+                      { colKey: "weight", value: lines.reduce((s, l) => s + (l.weight || 0), 0).toFixed(2) },
                       { colKey: "total", value: `₹${totals.subTotal.toFixed(2)}` },
                     ]}
                     visibleRows={10}
                     getFieldBeforeTable={() => {
+                      const checkedShipping = document.querySelector('input[name="shippingAddr"]:checked') as HTMLElement | null;
+                      if (checkedShipping && !checkedShipping.hasAttribute("disabled") && !(checkedShipping as any).disabled && checkedShipping.offsetParent !== null) {
+                        return checkedShipping;
+                      }
+                      const anyShipping = document.querySelector('input[name="shippingAddr"]') as HTMLElement | null;
+                      if (anyShipping && !anyShipping.hasAttribute("disabled") && !(anyShipping as any).disabled && anyShipping.offsetParent !== null) {
+                        return anyShipping;
+                      }
+                      const dcNoEl = document.querySelector('input[name="dcNo"]') as HTMLElement | null;
+                      if (dcNoEl && !dcNoEl.hasAttribute("disabled") && !(dcNoEl as any).disabled) return dcNoEl;
                       const bundle = document.querySelector('input[name="numberOfBundle"]') as HTMLElement | null;
                       if (bundle && !bundle.hasAttribute("disabled") && !(bundle as any).disabled) return bundle;
                       const transport = document.querySelector('input[name="transport"]') as HTMLElement | null;

@@ -91,6 +91,39 @@ const PaymentVoucherAddPage: React.FC = () => {
     fetcher: ledgersFetcher,
   });
 
+  // Balance cache: map of ledgerId -> { balance: number, side: "Dr" | "Cr", loading?: boolean }
+  const [balanceCache, setBalanceCache] = useState<Record<string, { balance: number; side: "Dr" | "Cr"; loading?: boolean }>>({});
+
+  const fetchBalance = useCallback(async (ledgerId: string) => {
+    if (!ledgerId) return;
+    const numId = parseInt(ledgerId, 10);
+    if (!numId || isNaN(numId)) return;
+    if (balanceCache[ledgerId] && !balanceCache[ledgerId].loading) return;
+
+    setBalanceCache((prev) => ({
+      ...prev,
+      [ledgerId]: { balance: 0, side: "Cr", loading: true },
+    }));
+
+    try {
+      const res = await accountService.fetchStatement(numId);
+      const cb = Number(res?.closingBalance ?? 0);
+      setBalanceCache((prev) => ({
+        ...prev,
+        [ledgerId]: {
+          balance: Math.abs(cb),
+          side: cb >= 0 ? "Dr" : "Cr",
+          loading: false,
+        },
+      }));
+    } catch {
+      setBalanceCache((prev) => ({
+        ...prev,
+        [ledgerId]: { balance: 0, side: "Cr", loading: false },
+      }));
+    }
+  }, [balanceCache]);
+
   // Busy-style keyboard navigation. Every editable cell is tagged with
   // data-cell="rowIdx-field".
   const tableRef = useRef<HTMLDivElement>(null);
@@ -133,6 +166,9 @@ const PaymentVoucherAddPage: React.FC = () => {
   };
 
   const updateRow = (id: number, field: keyof PaymentRow, value: string) => {
+    if (field === "debitLedgerId" && value) {
+      fetchBalance(value);
+    }
     setRows((prev) =>
       prev.map((r) => {
         if (r.id !== id) return r;
@@ -240,7 +276,22 @@ const PaymentVoucherAddPage: React.FC = () => {
           <div className="px-3 py-2 border-b border-line grid grid-cols-12 gap-x-3 gap-y-1.5 text-[13px] items-center">
             <label className="col-span-2 text-ink-subtle font-semibold">Date</label>
             <div className="col-span-4">
-              <DatePickerCalendar name="date" value={date} onChange={(e) => setDate(e.target.value)} required />
+              <DatePickerCalendar
+                name="date"
+                value={date}
+                onChange={(e) => setDate(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === "ArrowDown") {
+                    e.preventDefault();
+                    const narrationInput = document.querySelector<HTMLInputElement>('input[placeholder=""][name="mainNarration"]') || document.querySelector<HTMLInputElement>('input[data-nav-id="mainNarration"]');
+                    if (narrationInput) {
+                      narrationInput.focus();
+                      if (narrationInput.select) narrationInput.select();
+                    }
+                  }
+                }}
+                required
+              />
             </div>
 
             <label className="col-span-2 text-ink-subtle font-semibold">Vch No.</label>
@@ -251,14 +302,23 @@ const PaymentVoucherAddPage: React.FC = () => {
             <label className="col-span-2 text-ink-subtle font-semibold">Narration</label>
             <div className="col-span-4">
               <input
+                data-nav-id="mainNarration"
+                name="mainNarration"
                 type="text"
                 placeholder=""
                 value={mainNarration}
                 onChange={(e) => setMainNarration(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter") {
+                  if (e.key === "Enter" || e.key === "ArrowDown") {
                     e.preventDefault();
                     focusCell(0, "account");
+                  } else if (e.key === "ArrowUp" || e.key === "ArrowLeft") {
+                    e.preventDefault();
+                    const dateInput = document.querySelector<HTMLInputElement>('input[name="date"]');
+                    if (dateInput) {
+                      dateInput.focus();
+                      if (dateInput.select) dateInput.select();
+                    }
                   }
                 }}
                 className={`w-full px-2 py-1 border border-line bg-card rounded text-[13px] text-ink focus:ring-1 focus:ring-red-500/40 focus:border-red-500 focus:outline-none ${ACTIVE_CELL}`}
@@ -290,37 +350,58 @@ const PaymentVoucherAddPage: React.FC = () => {
                     <td className={`w-10 px-2 py-0 text-center border-r border-line font-mono text-[13px] ${unlocked ? "text-ink-subtle bg-card-2/40" : "text-ink-subtle/40 bg-card-2/20"}`}>
                       {idx + 1}
                     </td>
-                    <td className="px-0 py-0 border-r border-line">
-                      {/* LedgerSearchInput wraps its own <input>; the wrapper
-                         div catches bubbled key events for arrow-nav. The
-                         search dropdown's own arrow handling still runs first
-                         and preventDefaults arrow keys when the dropdown is
-                         open, so this only fires when the dropdown is closed. */}
-                      <div
-                        data-cell={`${idx}-account`}
-                        onKeyDown={(e) =>
-                          handleGridArrow(e, {
-                            rowIdx: idx,
-                            field: "account",
-                            fields: CELL_FIELDS,
-                            rowsLength: rows.length,
-                            focusCell,
-                          })
-                        }
-                      >
-                        <LedgerSearchInput
-                          value={row.debitLedgerId}
-                          ledgers={ledgers}
-                          onChange={(val) => updateRow(row.id, "debitLedgerId", val)}
-                          placeholder=""
-                          filterFn={(l) => !isBankOrCashLedger(l)}
-                          accentColor="red-500"
-                          variant="cell"
-                          onSelected={() => focusCell(idx, "paymentMode")}
-                          disabled={!unlocked}
-                        />
-                      </div>
-                    </td>
+                      <td className="px-0 py-0 border-r border-line relative">
+                        {/* LedgerSearchInput wraps its own <input>; the wrapper
+                           div catches bubbled key events for arrow-nav. The
+                           search dropdown's own arrow handling still runs first
+                           and preventDefaults arrow keys when the dropdown is
+                           open, so this only fires when the dropdown is closed. */}
+                        <div
+                          data-cell={`${idx}-account`}
+                          onKeyDown={(e) =>
+                            handleGridArrow(e, {
+                              rowIdx: idx,
+                              field: "account",
+                              fields: CELL_FIELDS,
+                              rowsLength: rows.length,
+                              focusCell,
+                            })
+                          }
+                          className="relative"
+                        >
+                          <LedgerSearchInput
+                            value={row.debitLedgerId}
+                            ledgers={ledgers}
+                            onChange={(val) => updateRow(row.id, "debitLedgerId", val)}
+                            placeholder=""
+                            filterFn={(l) => !isBankOrCashLedger(l)}
+                            accentColor="red-500"
+                            variant="cell"
+                            onSelected={(l) => {
+                              if (l?.id) fetchBalance(String(l.id));
+                              focusCell(idx, "paymentMode");
+                            }}
+                            disabled={!unlocked}
+                          />
+                          {row.debitLedgerId && balanceCache[row.debitLedgerId] && (
+                            <div className="absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none select-none text-[11px] font-mono font-bold tracking-tight">
+                              {balanceCache[row.debitLedgerId].loading ? (
+                                <span className="text-ink-subtle animate-pulse">…</span>
+                              ) : (
+                                <span
+                                  className={
+                                    balanceCache[row.debitLedgerId].side === "Cr"
+                                      ? "text-rose-500 dark:text-rose-400"
+                                      : "text-emerald-500 dark:text-emerald-400"
+                                  }
+                                >
+                                  Bal: ₹{formatAmount(balanceCache[row.debitLedgerId].balance)} {balanceCache[row.debitLedgerId].side}
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      </td>
                     <td className="w-48 px-0 py-0 border-r border-line">
                       <div
                         data-cell={`${idx}-paymentMode`}

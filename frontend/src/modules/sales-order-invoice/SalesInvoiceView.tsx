@@ -621,7 +621,7 @@ const SalesInvoiceView: React.FC = () => {
                                                 <Td align="center">{idx + 1}.</Td>
                                                 <Td>{item.description || item.product?.productName || "N/A"}</Td>
                                                 <Td align="right">{item.qty}</Td>
-                                                <td className="border border-black px-2 py-1 text-right wt-hide">{Number(item.weight || 0).toFixed(1)}</td>
+                                                <td className="border border-black px-2 py-1 text-right wt-hide">{Number(item.weight || 0).toFixed(2)}</td>
                                                 <Td align="right">{item.rate.toFixed(2)}</Td>
                                                 <Td align="right">{item.amount.toFixed(2)}</Td>
                                             </tr>
@@ -647,7 +647,7 @@ const SalesInvoiceView: React.FC = () => {
                                     <tfoot>
                                         <tr>
                                             <td colSpan={3} className="border border-black px-2 py-1 text-right font-bold">Total</td>
-                                            <td className="border border-black px-2 py-1 text-right font-bold wt-hide">{totalWeight.toFixed(1)}</td>
+                                            <td className="border border-black px-2 py-1 text-right font-bold wt-hide">{totalWeight.toFixed(2)}</td>
                                             <td className="border border-black px-2 py-1"></td>
                                             <td className="border border-black px-2 py-1 text-right font-bold">{formatMoney(totalTaxable)}</td>
                                         </tr>

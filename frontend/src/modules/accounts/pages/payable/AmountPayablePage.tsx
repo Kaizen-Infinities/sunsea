@@ -612,13 +612,13 @@ const AmountPayablePage: React.FC = () => {
                   <tbody>
                     {rows.map((r, i) => {
                       const isHl = rowIdx === i;
-                      const cls = isHl ? "bg-black text-white" : "";
+                      const cls = "";
                       // Compute each cell's column index from activeColKeys so
                       // conditional columns don't shift the indexing. Ring is
                       // only rendered on the current row's current column.
                       const ringFor = (colKey: typeof activeColKeys[number]) =>
                         isHl && colIdx === activeColKeys.indexOf(colKey)
-                          ? " ring-2 ring-yellow-400 ring-inset"
+                          ? " bg-primary/15 font-semibold text-ink"
                           : "";
                       const clickFor = (colKey: typeof activeColKeys[number]) => (e: React.MouseEvent) => {
                         e.stopPropagation();
@@ -630,7 +630,11 @@ const AmountPayablePage: React.FC = () => {
                           data-ap-row={i}
                           onClick={() => setRowIdx(i)}
                           onDoubleClick={() => navigate(`/accounts/payable/${r.supplierId}`)}
-                          className="border-b border-line-soft/60 hover:bg-card-2/40 cursor-pointer"
+                          className={`border-b border-line-soft/50 cursor-pointer transition-all duration-150 ${
+                            isHl
+                              ? "bg-primary/10 text-ink"
+                              : "hover:bg-card-2/70 text-ink-muted"
+                          }`}
                           title="Double-click (or Enter) to drill into supplier breakdown"
                         >
                           <td

@@ -487,21 +487,27 @@ export const LedgerStatementPage: React.FC = () => {
     return () => window.removeEventListener("keydown", onKey);
   }, [showModeDialog]);
 
-  // Options config dialog — Esc reverses to the previous step (Merged /
-  // Format / Mode) matching the "← Back" button in the header. For the
-  // Selected-Accounts flow, if the operator is on the "config" sub-step
-  // (dates + toggles), Esc first walks BACK to the "panel" sub-step
-  // (account picker) — one Esc = one back-step, just like Busy.
+  const handleCommitOptionsRef = useRef<() => void>(() => {});
+  useEffect(() => {
+    handleCommitOptionsRef.current = handleCommitOptions;
+  });
+
+  // Options config dialog — F2 commits the options (clicks OK). Esc reverses
+  // to the previous step (Merged / Format / Mode) matching the "← Back" button.
+  // For Selected-Accounts, Esc first walks back to the panel sub-step.
   useEffect(() => {
     if (!showOptionsDialog) return;
     const onKey = (e: KeyboardEvent) => {
+      if (e.key === "F2") {
+        e.preventDefault();
+        e.stopPropagation();
+        handleCommitOptionsRef.current();
+        return;
+      }
       if (e.key !== "Escape") return;
       // If a search/select dropdown portal is currently OPEN, let it own
       // the Esc (dropdown closes first). Once it's closed, subsequent Esc
-      // presses fall through to us even if focus is still on the input —
-      // that's the fix for the trap where the Account combobox auto-opens,
-      // Esc closes it, but the operator then can't leave the modal because
-      // the old handler kept early-returning on any INPUT focus.
+      // presses fall through to us even if focus is still on the input.
       if (document.querySelector('[data-select-portal]')) return;
       // Selected → config → Esc → back to Selected panel.
       if (viewMode === "selected" && selectedStep === "config") {
@@ -612,6 +618,58 @@ export const LedgerStatementPage: React.FC = () => {
     if (next.toString() === searchParams.toString()) return;
     setSearchParams(next, { replace: true });
   }, [searchParams, setSearchParams]);
+
+  // Centralized commit function for Options Dialog (called by OK button and F2 key)
+  const handleCommitOptions = useCallback(() => {
+    // Selected mode has a 2-step flow: panel → config → OK.
+    if (viewMode === "selected" && selectedStep === "panel") {
+      if (draftLedgerIds.size === 0) {
+        toast.error("Please tick at least one account");
+        return;
+      }
+      setSelectedStep("config");
+      return;
+    }
+    if (viewMode === "one" && !draftLedgerId) {
+      toast.error("Please select an account");
+      return;
+    }
+    if (viewMode === "group" && !draftGroup) {
+      toast.error("Please select a group");
+      return;
+    }
+    if (viewMode === "selected" && draftLedgerIds.size === 0) {
+      toast.error("Please select at least one account");
+      return;
+    }
+    setSelectedLedgerId(draftLedgerId);
+    setSelectedGroup(draftGroup);
+    setSelectedLedgerIds(new Set(draftLedgerIds));
+    setStartDate(draftStartDate);
+    setEndDate(draftEndDate);
+    setOptions(draftOptions);
+    setShowOptionsDialog(false);
+    writeUrl({
+      acc: viewMode === "one" && draftLedgerId ? String(draftLedgerId) : null,
+      grp: viewMode === "group" && draftGroup ? draftGroup : null,
+      ids:
+        viewMode === "selected" && draftLedgerIds.size > 0
+          ? Array.from(draftLedgerIds).sort((a, b) => a - b).join(",")
+          : null,
+      from: draftStartDate || null,
+      to: draftEndDate || null,
+    });
+  }, [
+    viewMode,
+    selectedStep,
+    draftLedgerIds,
+    draftLedgerId,
+    draftGroup,
+    draftStartDate,
+    draftEndDate,
+    draftOptions,
+    writeUrl,
+  ]);
 
   // Auto-select first ledger once the cached list arrives (drop-in for the
   // old inline `setSelectedLedgerId(res.ledgers[0].id)` behaviour).
@@ -1998,44 +2056,15 @@ export const LedgerStatementPage: React.FC = () => {
                   Cancel
                 </button>
                 <button
-                  onClick={() => {
-                    // Selected mode has a 2-step flow: panel → config → OK.
-                    // First click on panel advances to config; second click commits.
-                    if (viewMode === "selected" && selectedStep === "panel") {
-                      if (draftLedgerIds.size === 0) { toast.error("Please tick at least one account"); return; }
-                      setSelectedStep("config");
-                      return;
-                    }
-                    if (viewMode === "one" && !draftLedgerId) { toast.error("Please select an account"); return; }
-                    if (viewMode === "group" && !draftGroup) { toast.error("Please select a group"); return; }
-                    if (viewMode === "selected" && draftLedgerIds.size === 0) { toast.error("Please select at least one account"); return; }
-                    setSelectedLedgerId(draftLedgerId);
-                    setSelectedGroup(draftGroup);
-                    setSelectedLedgerIds(new Set(draftLedgerIds));
-                    setStartDate(draftStartDate);
-                    setEndDate(draftEndDate);
-                    setOptions(draftOptions);
-                    setShowOptionsDialog(false);
-                    // URL: write final selection + dates. Only the key that
-                    // matches this scope is set; the other two are cleared.
-                    writeUrl({
-                      acc: viewMode === "one" && draftLedgerId ? String(draftLedgerId) : null,
-                      grp: viewMode === "group" && draftGroup ? draftGroup : null,
-                      ids: viewMode === "selected" && draftLedgerIds.size > 0
-                        ? Array.from(draftLedgerIds).sort((a, b) => a - b).join(",")
-                        : null,
-                      from: draftStartDate || null,
-                      to: draftEndDate || null,
-                    });
-                  }}
-                  className="px-3 py-0.5 text-[13px] font-semibold text-white bg-red-600 hover:bg-red-700 rounded flex items-center gap-1"
+                  onClick={handleCommitOptions}
+                  className="px-3 py-0.5 text-[13px] font-semibold text-white bg-red-600 hover:bg-red-700 rounded flex items-center gap-1 cursor-pointer"
                 >
                   {(viewMode === "selected" && selectedStep === "panel") ? (
                     <><FaPlay className="text-[9px]" /> Next →</>
                   ) : prefetching ? (
-                    <><FaSync className="animate-spin text-[9px]" /> OK</>
+                    <><FaSync className="animate-spin text-[9px]" /> OK (F2)</>
                   ) : (
-                    <><FaPlay className="text-[9px]" /> OK </>
+                    <><FaPlay className="text-[9px]" /> OK (F2)</>
                   )}
                 </button>
               </div>
