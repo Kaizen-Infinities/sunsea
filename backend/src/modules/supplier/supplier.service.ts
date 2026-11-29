@@ -6,7 +6,7 @@ import type {
   CreateSupplierInput,
   UpdateSupplierInput,
 } from "./supplier.validation";
-import { uploadToImageKit } from "../../utils/Imagekit";
+import { saveFile } from "../../services/storage";
 import { accountsService } from "../accounts/accounts.service";
 import { voucherPostingService } from "../accounts/voucherPosting.service";
 import { logAudit } from "../../utils/auditLog.util";
@@ -21,11 +21,11 @@ async function processBankAccounts(bankAccounts: any): Promise<any> {
         if (base64Data) {
           const buffer = Buffer.from(base64Data, "base64");
           const fileName = `supplier_qr_${Date.now()}_${index}.png`;
-          const imageUrl = await uploadToImageKit(buffer, fileName, "/suppliers");
-          return { ...acc, qrImage: imageUrl };
+          const saved = await saveFile({ buffer, originalName: fileName, mimetype: "image/png", folder: "suppliers" });
+          return { ...acc, qrImage: saved.url };
         }
       } catch (err) {
-        console.error("Failed to upload QR image to ImageKit:", err);
+        console.error("Failed to store QR image:", err);
       }
     }
     return acc;

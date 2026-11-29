@@ -1,7 +1,7 @@
 import { prisma } from "../../config/prisma";
 import { ApiError } from "../../utils/ApiError";
 import { CreateGrnInvoiceInput, UpdateGrnInvoiceInput } from "./grn-invoice.validation";
-import { uploadToImageKit } from "../../utils/Imagekit";
+import { saveFile } from "../../services/storage";
 import { logAudit } from "../../utils/auditLog.util";
 import fs from "fs";
 import path from "path";
@@ -194,14 +194,14 @@ class GrnInvoiceService {
         const { itemsWithTotals, subtotal, totalDiscount, totalTax, totalCgst, totalSgst, totalIgst, netAmount } =
             await this.calculateTotals(items, isInterState, discountType, discountValue, roundingAdjust);
 
-        // Upload invoice image to ImageKit if provided
+        // Upload invoice image if provided
         let invoiceImageUrl: string | null = null;
         if (file) {
             const uniqueName = `invoice_${Date.now()}${path.extname(file.originalname)}`;
             try {
-                invoiceImageUrl = await uploadToImageKit(file.buffer, uniqueName, "/invoices");
+                invoiceImageUrl = (await saveFile({ buffer: file.buffer, originalName: uniqueName, mimetype: file.mimetype, folder: "invoices" })).url;
             } catch (err) {
-                console.error("Failed to upload invoice copy to ImageKit:", err);
+                console.error("Failed to upload invoice copy:", err);
                 throw err;
             }
         }
@@ -644,14 +644,14 @@ class GrnInvoiceService {
         const discountValue = data.discountValue !== undefined ? Number(data.discountValue) : Number(existing.discountValue);
         const roundingAdjust = data.roundingAdjust !== undefined ? Number(data.roundingAdjust) : Number(existing.roundingAdjust);
 
-        // Upload invoice image to ImageKit if provided
+        // Upload invoice image if provided
         let invoiceImageUrl = existing.invoiceImage;
         if (file) {
             const uniqueName = `invoice_${Date.now()}${path.extname(file.originalname)}`;
             try {
-                invoiceImageUrl = await uploadToImageKit(file.buffer, uniqueName, "/invoices");
+                invoiceImageUrl = (await saveFile({ buffer: file.buffer, originalName: uniqueName, mimetype: file.mimetype, folder: "invoices" })).url;
             } catch (err) {
-                console.error("Failed to upload invoice copy to ImageKit:", err);
+                console.error("Failed to upload invoice copy:", err);
                 throw err;
             }
         }

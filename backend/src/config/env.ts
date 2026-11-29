@@ -1,4 +1,5 @@
 import dotenv from "dotenv";
+import path from "path";
 import { z } from "zod";
 
 dotenv.config();
@@ -42,6 +43,15 @@ const envSchema = z.object({
     .url()
     .optional()
     .default("http://localhost:5000"),
+
+  // File storage: "local" (default, served from UPLOAD_DIR at /uploads) or "imagekit".
+  STORAGE_DRIVER: z.enum(["local", "imagekit"]).default("local"),
+
+  // Root directory for locally stored uploads.
+  UPLOAD_DIR: z
+    .string()
+    .optional()
+    .transform((v) => path.resolve(v && v.trim() ? v.trim() : path.resolve(process.cwd(), "uploads"))),
 
   // Max concurrent active sessions per user/admin. When exceeded, the OLDEST
   // session is deleted — so a low value kicks earlier devices out. Default 100

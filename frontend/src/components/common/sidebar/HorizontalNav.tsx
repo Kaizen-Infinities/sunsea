@@ -10,6 +10,7 @@ import CommonConfirmModal from "../../../components/ui/CommonConfirmModal/Common
 import ThemeToggle from "../ThemeToggle";
 import LiveBadge from "../../../components/ui/LiveBadge/LiveBadge";
 import { SHORTCUTS } from "../../../config/shortcuts";
+import { getImageUrl } from "../../../utils/ImageUrls";
 
 const HorizontalNav = () => {
   const { can } = usePermission();
@@ -323,7 +324,7 @@ const HorizontalNav = () => {
     return "User";
   };
 
-  const avatarImage = (user as any)?.employeeProfile?.profilePicture || user?.avatarUrl || (user as any)?.profilePicture || (user as any)?.photoUrl || (user as any)?.profileImage;
+  const avatarImage = getImageUrl((user as any)?.employeeProfile?.profilePicture || user?.avatarUrl || (user as any)?.profilePicture || (user as any)?.photoUrl || (user as any)?.profileImage);
 
   // ── Keyboard helpers ──────────────────────────────────────────
   const closeAll = useCallback(() => {

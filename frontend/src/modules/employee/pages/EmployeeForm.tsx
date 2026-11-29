@@ -27,6 +27,7 @@ import { employeeService } from "../../../services/employeeService";
 import apiClient from "../../../api/apiClient";
 import SalaryStructureSection from "../../../components/employee/SalaryStructureSection";
 import RecordAuditInfo, { type AuditData } from "../../../components/ui/RecordAuditInfo/RecordAuditInfo";
+import { getImageUrl } from "../../../utils/ImageUrls";
 
 // ─── helpers ────────────────────────────────────────────────────────────────
 
@@ -1150,11 +1151,7 @@ const EmployeeForm: React.FC = () => {
               <img src={form.photoPreview} alt="New preview" className="w-full h-full object-cover" />
             ) : form.existingPhotoUrl ? (
               <img
-                src={
-                  form.existingPhotoUrl.startsWith("http://") || form.existingPhotoUrl.startsWith("https://") || form.existingPhotoUrl.startsWith("data:")
-                    ? form.existingPhotoUrl
-                    : `${import.meta.env.VITE_API_BASE_URL?.replace("/api", "") || "http://localhost:5000"}/${form.existingPhotoUrl.replace(/^\//, "")}`
-                }
+                src={getImageUrl(form.existingPhotoUrl)}
                 alt="Current photo"
                 className="w-full h-full object-cover"
               />

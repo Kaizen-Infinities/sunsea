@@ -13,6 +13,7 @@ import CustomButton from "../../../../components/ui/Button/Button";
 import SearchInput from "../../../../components/ui/SearchInput/SearchInput";
 import { fetchCompany } from "../../../../features/company/companySlice";
 import CommonLoader from "../../../../components/ui/Loader/CommonLoader";
+import { getImageUrl } from "../../../../utils/ImageUrls";
 
 // ─── Formatting helpers ─────────────────────────────────────────────────
 const formatMoney = (val: string | number | null | undefined) => {
@@ -781,7 +782,7 @@ const GrnInvoiceViewPage: React.FC = () => {
                                 </div>
                                 {selectedItem.invoiceImage.toLowerCase().endsWith(".pdf") ? (
                                     <a
-                                        href={selectedItem.invoiceImage}
+                                        href={getImageUrl(selectedItem.invoiceImage)}
                                         target="_blank"
                                         rel="noreferrer"
                                         className="inline-flex items-center gap-2 px-4 py-2 text-sm font-bold text-primary bg-primary/10 border border-primary/20 rounded-lg hover:bg-primary/20 transition-colors text-decoration-none"
@@ -791,12 +792,12 @@ const GrnInvoiceViewPage: React.FC = () => {
                                 ) : (
                                     <div className="flex flex-col gap-3">
                                         <img
-                                            src={selectedItem.invoiceImage}
+                                            src={getImageUrl(selectedItem.invoiceImage)}
                                             alt="Invoice Copy"
                                             className="max-h-60 object-contain border border-line rounded-lg max-w-sm"
                                         />
                                         <a
-                                            href={selectedItem.invoiceImage}
+                                            href={getImageUrl(selectedItem.invoiceImage)}
                                             target="_blank"
                                             rel="noreferrer"
                                             className="text-sm font-semibold text-primary hover:underline"

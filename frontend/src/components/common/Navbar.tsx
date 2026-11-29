@@ -6,6 +6,7 @@ import { useDispatch } from 'react-redux';
 import { useNavigate } from 'react-router-dom';
 import { logoutUser } from '../../features/auth/authSlice';
 import CommonConfirmModal from '../ui/CommonConfirmModal/CommonConfirmModal';
+import { getImageUrl } from "../../utils/ImageUrls";
 
 export interface UserProfile {
   fullName: string;
@@ -90,11 +91,11 @@ const TopNavbar: React.FC<NavbarProps> = ({
     return "User";
   };
 
-  const avatarImage =
+  const avatarImage = getImageUrl(
     user?.avatarUrl ||
     (user as any)?.profilePicture ||
     (user as any)?.photoUrl ||
-    (user as any)?.profileImage;
+    (user as any)?.profileImage);
 
   return (
     <header className="relative z-30 flex items-center justify-between h-14 sm:h-16 bg-white dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200/90 dark:border-slate-800/80 px-3 sm:px-4 md:px-6 shadow-xs shrink-0 transition-colors duration-200">

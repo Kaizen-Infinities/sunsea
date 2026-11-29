@@ -25,6 +25,7 @@ import { useProfile } from "../../hooks/useProfile";
 import { useAppSelector } from "../../hooks/reduxHooks";
 import { formatDate, formatDateTime } from "../../utils/dateUtils";
 import CommonLoader from "../../components/ui/Loader/CommonLoader";
+import { getImageUrl } from "../../utils/ImageUrls";
 
 const getInitials = (name?: string | null) => {
   if (!name) return "U";
@@ -86,6 +87,7 @@ const ProfilePage: React.FC = () => {
     authUser?.profilePicture ||
     authUser?.photoUrl ||
     null;
+  const avatarSrc = getImageUrl(avatarUrl);
 
   // Resolve Role Name cleanly
   const resolveRole = (): string => {
@@ -172,7 +174,7 @@ const ProfilePage: React.FC = () => {
             <div className="relative w-14 h-14 sm:w-16 sm:h-16 rounded-xl border border-line bg-card-2 flex items-center justify-center shrink-0 overflow-hidden shadow-2xs">
               {avatarUrl ? (
                 <img
-                  src={avatarUrl}
+                  src={avatarSrc}
                   alt={fullName}
                   onError={(e) => {
                     e.currentTarget.style.display = "none";

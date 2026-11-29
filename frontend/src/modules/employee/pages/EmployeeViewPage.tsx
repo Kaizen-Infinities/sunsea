@@ -16,6 +16,7 @@ import {
   formatINR, calcMethodLabel,
   type PayrollCalcConfig,
 } from "../../../utils/salaryCalculation";
+import { getImageUrl } from "../../../utils/ImageUrls";
 
 const STATUS_MAP: Record<string, string> = {
   active: "ACTIVE", inactive: "INACTIVE",
@@ -64,10 +65,7 @@ function calcAge(dob: string | null | undefined): string {
 }
 
 function getPhotoUrl(url?: string | null): string {
-  if (!url) return "";
-  if (url.startsWith("http") || url.startsWith("data:")) return url;
-  const base = import.meta.env.VITE_API_BASE_URL?.replace("/api", "") || "http://localhost:5000";
-  return `${base}/${url.replace(/^\//, "")}`;
+  return getImageUrl(url);
 }
 
 const SALARY_TYPE_LABELS: Record<string, string> = {

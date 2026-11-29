@@ -1,3 +1,4 @@
+import { deleteFile } from "../../services/storage";
 import { prisma } from "../../config/prisma";
 
 import { ApiError } from "../../utils/ApiError";
@@ -120,11 +121,15 @@ class ProductImageService {
   }
 
   async delete(id: bigint) {
-    await this.findById(id);
+    const image = await this.findById(id);
 
-    return prisma.productImage.delete({
+    const deleted = await prisma.productImage.delete({
       where: { id },
     });
+    await deleteFile((image as any)?.imageUrl).catch((err) =>
+      console.error("Failed to delete stored file:", err)
+    );
+    return deleted;
   }
 }
 

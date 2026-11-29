@@ -1,8 +1,7 @@
 // src/middleware/normalizeImageBody.middleware.ts
 import { Request, Response, NextFunction } from "express";
 import { ApiError } from "../utils/ApiError";
-import { uploadToImageKit } from "../utils/Imagekit";
-import fs from "fs";
+import { saveFile } from "../services/storage";
 
 export const normalizeImageBody = async (req: Request, res: Response, next: NextFunction) => {
     if (!req.file) {
@@ -10,17 +9,13 @@ export const normalizeImageBody = async (req: Request, res: Response, next: Next
     }
 
     try {
-        const uniqueName = `product_${Date.now()}_${req.file.originalname}`;
-        req.body.imageUrl = await uploadToImageKit(req.file.buffer || req.file.path, uniqueName, "/products");
-
-        // Clean up the local temp file after upload
-        if (req.file.path) {
-            try {
-                fs.unlinkSync(req.file.path);
-            } catch (err) {
-                console.error("Failed to delete temp file:", req.file.path, err);
-            }
-        }
+        const saved = await saveFile({
+            buffer: req.file.buffer,
+            originalName: `product_${Date.now()}_${req.file.originalname}`,
+            mimetype: req.file.mimetype,
+            folder: "products",
+        });
+        req.body.imageUrl = saved.url;
 
         if (req.body.isPrimary !== undefined) {
             req.body.isPrimary = req.body.isPrimary === "true" || req.body.isPrimary === true;
@@ -35,17 +30,13 @@ export const normalizeImageBody = async (req: Request, res: Response, next: Next
 export const normalizeImageBodyOptional = async (req: Request, res: Response, next: NextFunction) => {
     if (req.file) {
         try {
-            const uniqueName = `product_${Date.now()}_${req.file.originalname}`;
-            req.body.imageUrl = await uploadToImageKit(req.file.buffer || req.file.path, uniqueName, "/products");
-
-            // Clean up the local temp file after upload
-            if (req.file.path) {
-                try {
-                    fs.unlinkSync(req.file.path);
-                } catch (err) {
-                    console.error("Failed to delete temp file:", req.file.path, err);
-                }
-            }
+            const saved = await saveFile({
+                buffer: req.file.buffer,
+                originalName: `product_${Date.now()}_${req.file.originalname}`,
+                mimetype: req.file.mimetype,
+                folder: "products",
+            });
+            req.body.imageUrl = saved.url;
         } catch (err: any) {
             return next(err);
         }

@@ -14,6 +14,7 @@ import {
 } from "react-icons/fa";
 import { FiPower, FiMenu, FiChevronsLeft, FiChevronsRight, FiLogOut } from "react-icons/fi";
 import { sidebarItems } from "./sidebar.data";
+import { getImageUrl } from "../../../utils/ImageUrls";
 
 export interface SidebarProps {
   onClose?: () => void;
@@ -304,11 +305,11 @@ const Sidebar: React.FC<SidebarProps> = ({ onClose }) => {
     return "User";
   };
 
-  const avatarImage =
+  const avatarImage = getImageUrl(
     (user as any)?.avatarUrl ||
     (user as any)?.profilePicture ||
     (user as any)?.photoUrl ||
-    (user as any)?.profileImage;
+    (user as any)?.profileImage);
 
   // ── Recursive Multi-Level Tree Item Renderer ──
   const renderNavItem = (item: any, depth = 0): React.ReactNode => {

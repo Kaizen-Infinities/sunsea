@@ -6,7 +6,7 @@ import { asyncHandler } from "../../utils/asyncHandler";
 import { ApiResponse } from "../../utils/ApiResponse";
 import { ApiError } from "../../utils/ApiError";
 import { getIO } from "../../socket/socket";
-import { uploadToImageKit } from "../../config/imagekit";
+import { saveFile } from "../../services/storage";
 
 // ─── Helpers for FormData parsing ────────────────────────────────────────────
 
@@ -102,7 +102,7 @@ function parseEmployeeBody(body: Record<string, any>) {
   if ("tdsApplicable" in body) parsed.tdsApplicable = parseBool(body.tdsApplicable);
   if ("createLoginAccount" in body) parsed.createLoginAccount = parseBool(body.createLoginAccount);
 
-  // Photo upload is handled in the controller via ImageKit (async).
+  // Photo upload is handled in the controller via the storage service (async).
 
   // ── Normalize lowercase enums expected by Prisma ─────────────────────────────
   const lowercaseEnums = ["salaryType", "employeeType", "employeeCategory", "status", "gender", "maritalStatus"];
@@ -138,17 +138,18 @@ class EmployeeController {
     const data = parseEmployeeBody(req.body);
     const userId = (req as any).user?.userId || ((req as any).user?.id ? `admin_${(req as any).user.id}` : ((req as any).admin?.id ? `admin_${(req as any).admin.id}` : undefined));
 
-    // Upload profile photo to ImageKit if provided
+    // Upload profile photo if provided
     if (req.file?.buffer) {
       try {
         const ext = req.file.mimetype.split('/')[1] || 'jpg';
-        data.photoUrl = await uploadToImageKit(
-          req.file.buffer,
-          `emp-${Date.now()}.${ext}`,
-          '/sunsea-erp/employees',
-        );
+        data.photoUrl = (await saveFile({
+          buffer: req.file.buffer,
+          originalName: `emp-${Date.now()}.${ext}`,
+          mimetype: req.file.mimetype,
+          folder: "employees",
+        })).url;
       } catch (err) {
-        console.error("ImageKit upload failed:", err);
+        console.error("Photo upload failed:", err);
         // fall through — employee saved without photo
       }
     }
@@ -240,17 +241,18 @@ class EmployeeController {
     const data = parseEmployeeBody(req.body);
     const userId = (req as any).user?.userId || ((req as any).user?.id ? `admin_${(req as any).user.id}` : ((req as any).admin?.id ? `admin_${(req as any).admin.id}` : undefined));
 
-    // Upload new profile photo to ImageKit if provided
+    // Upload new profile photo if provided
     if (req.file?.buffer) {
       try {
         const ext = req.file.mimetype.split('/')[1] || 'jpg';
-        data.photoUrl = await uploadToImageKit(
-          req.file.buffer,
-          `emp-${Date.now()}.${ext}`,
-          '/sunsea-erp/employees',
-        );
+        data.photoUrl = (await saveFile({
+          buffer: req.file.buffer,
+          originalName: `emp-${Date.now()}.${ext}`,
+          mimetype: req.file.mimetype,
+          folder: "employees",
+        })).url;
       } catch (err) {
-        console.error("ImageKit upload failed:", err);
+        console.error("Photo upload failed:", err);
       }
     }
 
