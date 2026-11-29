@@ -997,7 +997,7 @@ ui_yesno() { # title prompt [default y|n]
 ui_menu() { # title prompt tag desc ... -> tag
   local title=$1 prompt=$2 n=0 ans
   shift 2
-  if [[ $UI_MODE == whiptail ]]; then wt --title "$title" --menu "$prompt" 22 76 14 "$@"; return; fi
+  if [[ $UI_MODE == whiptail ]]; then n=$(($# / 2)); wt --title "$title" --menu "$prompt" $((n + 8)) 76 "$n" "$@"; return; fi
   local tags=()
   printf '\n%s\n' "$prompt" >&2
   while [[ $# -gt 1 ]]; do

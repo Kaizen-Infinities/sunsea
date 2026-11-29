@@ -92,6 +92,7 @@ ADMIN_NEW_USER="" ADMIN_NEW_EMAIL="" ADMIN_NEW_FULLNAME="" ADMIN_NEW_PASSWORD=""
 PENDING_USERS=()      # "user<SEP>email<SEP>name<SEP>role<SEP>password"
 CREATED_USERS=()      # "label<SEP>user<SEP>password" (shown once at the end)
 SEP=$'\x1f'
+NL=$'\n'
 
 # =============================================================================
 # Logging helpers
@@ -520,7 +521,16 @@ ui_yesno() { # title prompt default(y|n) ; returns 0 for yes
 
 ui_confirm_text() { # title text : scrollable yes/no
   if [[ $UI_MODE == whiptail ]]; then
-    wt --title "$1" --scrolltext --yes-button "Install" --no-button "Abort" --yesno "$2" 26 80
+    local nl h rows
+    nl=$(printf '%s\n' "$2" | wc -l)
+    rows=$(stty size </dev/tty 2>/dev/null | awk '{print $1}')
+    h=$((nl + 7))
+    [[ ${rows:-0} -ge 12 ]] || rows=26
+    if [[ $h -gt $((rows - 1)) ]]; then
+      wt --title "$1" --scrolltext --yes-button "Install" --no-button "Abort" --yesno "$2" $((rows - 1)) 80
+    else
+      wt --title "$1" --yes-button "Install" --no-button "Abort" --yesno "$2" "$h" 80
+    fi
   else
     printf '\n== %s ==\n%s\n' "$1" "$2" >/dev/tty
     confirm "Proceed with installation" y
@@ -531,7 +541,8 @@ ui_menu() { # title prompt tag desc [tag desc ...] -> chosen tag; non-zero on ca
   local title=$1 prompt=$2 n=0 ans i
   shift 2
   if [[ $UI_MODE == whiptail ]]; then
-    wt --title "$title" --menu "$prompt" 22 78 12 "$@"
+    n=$(($# / 2))
+    wt --title "$title" --menu "$prompt" $((n + 8)) 78 "$n" "$@"
     return
   fi
   local tags=()
@@ -556,6 +567,9 @@ ui_input_re() {
     if [[ -z $v && $5 -eq 1 ]]; then break; fi
     if [[ $v =~ $4 ]]; then break; fi
     ui_msg "$1" "$6"
+    if [[ -z $v ]] && ui_yesno "$1" "No value given. Abort the installation?" n; then
+      die "Aborted by operator"
+    fi
   done
   printf '%s' "$v"
 }
@@ -782,17 +796,26 @@ wiz_summary_text() {
     fi
     printf 'ERP admin       : existing%s\n' "$upd"
   else
-    printf 'ERP admin       : %s <%s> "%s"  password: %s\n' "$APP_ADMIN_USER" "${APP_ADMIN_EMAIL:-admin@${DOMAIN:-sunsea.local}}" "$APP_ADMIN_FULLNAME" \
-      "$([[ -n $APP_ADMIN_PASSWORD ]] && echo '********' || echo 'random (shown at the end)')"
+    printf 'ERP admin       : %s <%s>\n' "$APP_ADMIN_USER" "${APP_ADMIN_EMAIL:-admin@${DOMAIN:-sunsea.local}}"
+    printf 'Admin name      : %s\n' "$APP_ADMIN_FULLNAME"
+    printf 'Admin password  : %s\n' "$([[ -n $APP_ADMIN_PASSWORD ]] && echo '********' || echo 'random (shown at the end)')"
   fi
   for e in "${PENDING_USERS[@]}"; do
     IFS=$SEP read -r u _ _ role _ <<<"$e"
-    printf 'Extra user      : %s (role %s) password: ********\n' "$u" "$role"
+    printf 'Extra user      : %s (role %s)\n' "$u" "$role"
+    printf 'Extra password  : ********\n'
   done
-  printf 'SMTP            : %s\n' "${SMTP_HOST:+$SMTP_HOST:${SMTP_PORT:-465} user=${SMTP_USER:-none} pass=$([[ -n $SMTP_PASS ]] && echo '********' || echo none)}"
+  if [[ -n $SMTP_HOST ]]; then
+    printf 'SMTP            : %s:%s\n' "$SMTP_HOST" "${SMTP_PORT:-465}"
+    printf 'SMTP user/pass  : %s / %s\n' "${SMTP_USER:-none}" "$([[ -n $SMTP_PASS ]] && echo '********' || echo none)"
+  else
+    printf 'SMTP            : not configured\n'
+  fi
   printf 'Image storage   : %s\n' "$([[ -n $IK_PUBLIC ]] && echo "ImageKit (${IK_URL:-no endpoint})" || echo "local ($UPLOADS_DIR)")"
   printf 'Timezone        : %s\n' "${TIMEZONE:-keep current}"
-  printf 'Support user    : %s (keys: %d%s)  harden SSH: %s\n' "$ADMIN_USER" "${#SSH_KEYS[@]}" "${SSH_KEY_URL:+ + $SSH_KEY_URL}" "$([[ $HARDEN_SSH -eq 1 ]] && echo yes || echo no)"
+  printf 'Support user    : %s (keys: %d)\n' "$ADMIN_USER" "${#SSH_KEYS[@]}"
+  if [[ -n $SSH_KEY_URL ]]; then printf 'SSH key URL     : %s\n' "$SSH_KEY_URL"; fi
+  printf 'Harden SSH      : %s\n' "$([[ $HARDEN_SSH -eq 1 ]] && echo yes || echo no)"
   printf 'Tailscale       : %s\n' "$([[ -n $TS_AUTHKEY ]] && echo 'yes (key hidden)' || echo no)"
   printf 'Backups         : daily, keep %s days\n' "$BACKUP_KEEP"
   printf 'Firewall        : %s\n' "$([[ $SKIP_FIREWALL -eq 1 ]] && echo skipped || echo "ufw: SSH ($(ssh_ports)), 80, 443")"
@@ -889,7 +912,14 @@ preflight() {
   fi
   if [[ $id != debian || ${ver%%.*} -lt 12 ]]; then
     warn "Unsupported OS '${id:-unknown} ${ver:-?}'. Tested on Debian 12/13 only."
-    [[ $ASSUME_YES -eq 1 ]] || die "Re-run with --yes to continue on an unsupported OS (Ubuntu's chromium is a snap and will not work for PDFs)"
+    if [[ $ASSUME_YES -ne 1 ]]; then
+      if [[ $INTERACTIVE -eq 1 ]]; then
+        ui_init
+        ui_yesno "Unsupported operating system" "Unsupported OS '${id:-unknown} ${ver:-?}' (tested on Debian 12/13 only; Ubuntu's chromium is a snap and will not work for PDFs).${NL}${NL}Continue anyway?" n || die "Aborted: unsupported OS"
+      else
+        die "Re-run with --yes to continue on an unsupported OS (Ubuntu's chromium is a snap and will not work for PDFs)"
+      fi
+    fi
   fi
 
   arch=$(dpkg --print-architecture)
@@ -1808,10 +1838,9 @@ main() {
   detect_local_checkout
   setup_logging
   validate_args
-  preflight
-
   export DEBIAN_FRONTEND=noninteractive
   if [[ $ASSUME_YES -ne 1 ]] && tty_available; then INTERACTIVE=1; fi
+  preflight
   exec 0</dev/null # children must never read the (possibly piped) script from stdin
 
   run_wizard
