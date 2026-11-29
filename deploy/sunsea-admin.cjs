@@ -28,7 +28,7 @@ const path = require('path');
 const { createRequire } = require('module');
 // Resolve app dependencies from the backend dir (cwd), not from deploy/.
 const req = createRequire(path.join(process.cwd(), 'package.json'));
-try { req('dotenv').config(); } catch (_) { /* env may already be set */ }
+try { req('dotenv').config({ quiet: true }); } catch (_) { /* env may already be set */ }
 const { PrismaClient } = req('@prisma/client');
 const bcrypt = req('bcrypt');
 
@@ -247,6 +247,7 @@ function render(res, mode) {
   return JSON.stringify({ ok: true, ...res }, (_, v) => (typeof v === 'bigint' ? v.toString() : v));
 }
 
+process.stdout.on('error', () => {}); // ignore EPIPE when the reader (head, column) exits early
 (async () => {
   let mode = 'json';
   try {

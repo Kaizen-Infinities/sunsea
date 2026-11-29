@@ -98,7 +98,14 @@ require_installed() {
 confirm() { # confirm <prompt>   (honours global ASSUME_YES)
   if [[ ${ASSUME_YES:-0} -eq 1 ]]; then return 0; fi
   local ans
-  read -r -p "$1 [y/N] " ans </dev/tty 2>/dev/null || return 1
+  if [[ -t 0 ]]; then
+    read -r -p "$1 [y/N] " ans || return 1
+  elif { : </dev/tty; } 2>/dev/null; then
+    read -r -p "$1 [y/N] " ans </dev/tty || return 1
+  else
+    printf '%s [y/N] ' "$1" >&2
+    read -r ans || return 1          # no terminal at all: take the answer from stdin
+  fi
   [[ $ans =~ ^[Yy]([Ee][Ss])?$ ]]
 }
 
@@ -1039,6 +1046,7 @@ json_str() {
   s=${s//\\/\\\\}; s=${s//\"/\\\"}; s=${s//$'\n'/\\n}; s=${s//$'\r'/\\r}; s=${s//$'\t'/\\t}
   printf '"%s"' "$s"
 }
+tbl() { if command -v column >/dev/null 2>&1; then column -t -s $'\t'; else cat; fi; }
 adm() { # adm <json>  (stdin carries secrets; never argv)
   [[ -d $APP_DIR/backend/node_modules ]] || { err "backend dependencies are not installed"; return 1; }
   ( cd "$APP_DIR/backend" && printf '%s' "$1" | runuser -u "$APP_USER" -- env HOME="$DATA_DIR" node "$APP_DIR/deploy/sunsea-admin.cjs" )
@@ -1073,11 +1081,11 @@ cmd_users() {
   require_installed
   local sub=${1:-list}
   [[ $# -gt 0 ]] && shift
-  local user="" email="" name="" role="" pwstdin=0 pw="" generated=0 positional=()
+  local args=() user="" email="" email_given=0 name="" role="" pwstdin=0 pw="" generated=0 positional=()
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --username) shift; user=${1:-} ;;
-      --email) shift; email=${1:-} ;;
+      --email) shift; email=${1:-}; email_given=1 ;;
       --name) shift; name=${1:-} ;;
       --role) shift; role=${1:-} ;;
       --password-stdin) pwstdin=1 ;;
@@ -1090,8 +1098,8 @@ cmd_users() {
   if [[ $pwstdin -eq 1 ]]; then IFS= read -r pw; fi
 
   case "$sub" in
-    list) adm '{"action":"list","out":"tsv"}' | { printf 'KIND\tUSERNAME\tEMAIL\tNAME\tROLE\tSTATUS\n'; cat; } | column -t -s $'\t' ;;
-    roles) adm '{"action":"roles","out":"tsv"}' | { printf 'CODE\tNAME\tSTATUS\n'; cat; } | column -t -s $'\t' ;;
+    list) adm '{"action":"list","out":"tsv"}' | { printf 'KIND\tUSERNAME\tEMAIL\tNAME\tROLE\tSTATUS\n'; cat; } | tbl ;;
+    roles) adm '{"action":"roles","out":"tsv"}' | { printf 'CODE\tNAME\tSTATUS\n'; cat; } | tbl ;;
     add)
       if interactive; then
         [[ -n $user ]] || user=$(ui_input "New user" "Username:" "") || return 1
@@ -1124,7 +1132,10 @@ cmd_users() {
       adm "$(jbuild role username "$user" role "$role")" || exit 1 ;;
     set)
       [[ -n $user ]] || die "usage: sunsea users set <username> [--email E] [--name N]"
-      adm "$(jbuild set username "$user" email "$email" fullName "$name")" || exit 1 ;;
+      args=()
+      [[ $email_given -eq 0 ]] || args+=(email "$email")
+      [[ -z $name ]] || args+=(fullName "$name")
+      adm "$(jbuild set username "$user" "${args[@]}")" || exit 1 ;;
     disable | enable)
       if interactive; then [[ -n $user ]] || user=$(pick_user "${sub^} account") || return 1; fi
       [[ -n $user ]] || die "usage: sunsea users $sub <username>"

@@ -898,7 +898,7 @@ preflight() {
   free_mb=$(df -Pm /opt 2>/dev/null | awk 'NR==2{print $4}')
   [[ ${free_mb:-0} -ge 2048 ]] || die "Need at least 2 GB free disk (have ${free_mb:-0} MB)"
 
-  if ! curl -fsS -o /dev/null --max-time 15 -I https://github.com 2>/dev/null; then
+  if ! curl -sS -o /dev/null --max-time 15 https://github.com 2>/dev/null; then
     warn "Cannot reach https://github.com - cloning/NodeSource may fail"
   fi
 
@@ -955,7 +955,7 @@ EOF
 step_base_system() {
   export DEBIAN_FRONTEND=noninteractive
   apt_install ca-certificates curl gnupg openssl git build-essential python3 \
-    rsync sudo iproute2 procps util-linux logrotate
+    rsync sudo iproute2 procps util-linux bsdextrautils logrotate
   if [[ -n $TIMEZONE ]]; then
     timedatectl set-timezone "$TIMEZONE"
     log "Timezone set to $TIMEZONE"
@@ -1578,7 +1578,7 @@ EOF
 
 # ---- security ----------------------------------------------------------------
 step_security() {
-  apt_install fail2ban unattended-upgrades ufw
+  apt_install fail2ban python3-systemd unattended-upgrades ufw
   local ports p
   ports=$(ssh_ports)
 
@@ -1602,7 +1602,7 @@ backend = systemd
 port    = $jport
 EOF
   systemctl enable fail2ban >/dev/null 2>&1
-  systemctl restart fail2ban
+  systemctl restart fail2ban || warn "fail2ban did not start (check: systemctl status fail2ban); continuing"
 
   if [[ $SKIP_FIREWALL -eq 1 ]]; then
     log "Skipping firewall (--skip-firewall)"
