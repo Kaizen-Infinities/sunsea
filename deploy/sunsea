@@ -1,0 +1,1619 @@
+#!/usr/bin/env bash
+# =============================================================================
+# sunsea - operations CLI for a SUNSEA ERP host (installed by deploy/install.sh
+# to /usr/local/bin/sunsea). Run `sunsea help`.
+#
+# No `set -e` on purpose: `doctor` must keep going after a failed check, and
+# mutating commands handle errors explicitly (die / || return 1).
+# =============================================================================
+set -uo pipefail
+umask 022
+
+CLI_VERSION="1.0.0"
+
+readonly APP_USER="sunsea"
+readonly APP_DIR="/opt/sunsea/app"
+readonly CONF_DIR="/etc/sunsea"
+readonly CONF_FILE="$CONF_DIR/install.conf"
+readonly ENV_FILE="$CONF_DIR/backend.env"
+readonly TLS_DIR="$CONF_DIR/tls"
+readonly DATA_DIR="/var/lib/sunsea"
+readonly UPLOADS_DIR="$DATA_DIR/uploads"
+readonly PREV_FILE="$DATA_DIR/previous-commit"
+readonly BACKUP_DIR="/var/backups/sunsea"
+readonly INSTALL_LOG="/var/log/sunsea-install.log"
+readonly NGINX_SITE="/etc/nginx/sites-available/sunsea"
+readonly LOCK_FILE="/var/lock/sunsea-update.lock"
+
+# ---- config defaults, then install.conf ------------------------------------
+# shellcheck disable=SC2034  # PUBLIC_URL_EXPLICIT is read from install.conf, used by the installer
+DOMAIN="" EMAIL="" PUBLIC_URL="" PUBLIC_URL_EXPLICIT=0 BRANCH="main"
+SOURCE="git" TLS_MODE="none" BACKUP_KEEP=14 SKIP_FIREWALL=0 ADMIN_USER="sunsea-admin"
+if [[ -f $CONF_FILE ]]; then
+  # shellcheck source=/dev/null
+  . "$CONF_FILE"
+fi
+
+# ---- colours (plain when not a tty or NO_COLOR is set) ----------------------
+if [[ -t 1 && -z ${NO_COLOR:-} ]]; then
+  C_RED=$'\033[31m' C_GRN=$'\033[32m' C_YEL=$'\033[33m' C_BLU=$'\033[34m' C_BLD=$'\033[1m' C_RST=$'\033[0m'
+else
+  C_RED="" C_GRN="" C_YEL="" C_BLU="" C_BLD="" C_RST=""
+fi
+
+info() { printf '%s==>%s %s\n' "$C_BLU" "$C_RST" "$*"; }
+good() { printf '%s%s%s\n' "$C_GRN" "$*" "$C_RST"; }
+warn() { printf '%sWARNING:%s %s\n' "$C_YEL" "$C_RST" "$*" >&2; }
+err()  { printf '%sERROR:%s %s\n' "$C_RED" "$C_RST" "$*" >&2; }
+die()  { err "$*"; exit 1; }
+have() { command -v "$1" >/dev/null 2>&1; }
+
+# =============================================================================
+# Generic helpers
+# =============================================================================
+ensure_root() {
+  if [[ $EUID -ne 0 ]]; then
+    if have sudo; then exec sudo -- "$0" "$@"; fi
+    die "This command needs root (sudo is not available)"
+  fi
+}
+
+env_get() { # env_get KEY [FILE]
+  local f=${2:-$ENV_FILE}
+  [[ -f $f ]] || return 0
+  awk -v k="$1" 'index($0, k"=")==1 {sub(/^[^=]*=/, ""); v=$0} END{print v}' "$f"
+}
+
+env_set() { # env_set KEY VALUE FILE   (ENVIRON avoids sed-escaping bugs)
+  local tmp
+  tmp=$(mktemp)
+  K="$1" V="$2" awk '
+    BEGIN { k = ENVIRON["K"]; v = ENVIRON["V"]; done = 0 }
+    index($0, k "=") == 1 && !done { print k "=" v; done = 1; next }
+    { print }
+    END { if (!done) print k "=" v }
+  ' "$3" >"$tmp"
+  cat "$tmp" >"$3"
+  rm -f "$tmp"
+}
+
+conf_set() { # conf_set KEY VALUE
+  local tmp
+  tmp=$(mktemp)
+  if [[ -f $CONF_FILE ]]; then grep -v "^${1}=" "$CONF_FILE" >"$tmp" || true; fi
+  printf '%s=%q\n' "$1" "$2" >>"$tmp"
+  install -m 644 -o root -g root "$tmp" "$CONF_FILE"
+  rm -f "$tmp"
+}
+
+get_port() { local p; p=$(env_get PORT); printf '%s' "${p:-5000}"; }
+
+url_host() { local h=${PUBLIC_URL#*://}; h=${h%%/*}; printf '%s' "${h%%:*}"; }
+is_ip() { [[ $1 =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; }
+
+require_installed() {
+  [[ -d $APP_DIR/backend && -f $ENV_FILE ]] || die "SUNSEA does not look installed here ($APP_DIR / $ENV_FILE missing)"
+}
+
+confirm() { # confirm <prompt>   (honours global ASSUME_YES)
+  if [[ ${ASSUME_YES:-0} -eq 1 ]]; then return 0; fi
+  local ans
+  read -r -p "$1 [y/N] " ans </dev/tty 2>/dev/null || return 1
+  [[ $ans =~ ^[Yy]([Ee][Ss])?$ ]]
+}
+
+human_ago() { # seconds -> "3h 12m ago"
+  local s=$1
+  if   [[ $s -lt 120 ]];   then printf '%ss ago' "$s"
+  elif [[ $s -lt 7200 ]];  then printf '%sm ago' $((s / 60))
+  elif [[ $s -lt 172800 ]]; then printf '%sh ago' $((s / 3600))
+  else printf '%sd ago' $((s / 86400)); fi
+}
+
+# ---- database access ---------------------------------------------------------
+DB_HOST="" DB_PORT="" DB_USER="" DB_PASS="" DB_NAME=""
+load_db() {
+  local url re raw
+  url=$(env_get DATABASE_URL)
+  [[ -n $url ]] || { err "DATABASE_URL is missing in $ENV_FILE"; return 1; }
+  re='^postgres(ql)?://([^:@/]+)(:([^@]*))?@([^:/?]+)(:([0-9]+))?/([^?]+)'
+  if ! [[ $url =~ $re ]]; then err "Cannot parse DATABASE_URL"; return 1; fi
+  DB_USER=${BASH_REMATCH[2]}
+  raw=${BASH_REMATCH[4]}
+  DB_HOST=${BASH_REMATCH[5]}
+  DB_PORT=${BASH_REMATCH[7]:-5432}
+  DB_NAME=${BASH_REMATCH[8]}
+  if [[ $raw == *%* ]]; then DB_PASS=$(printf '%b' "${raw//%/\\x}"); else DB_PASS=$raw; fi
+  return 0
+}
+# pgx <cmd...> : run a libpq tool with credentials passed via environment (not argv)
+pgx() {
+  PGHOST=$DB_HOST PGPORT=$DB_PORT PGUSER=$DB_USER PGPASSWORD=$DB_PASS PGDATABASE=$DB_NAME PGCONNECT_TIMEOUT=5 "$@"
+}
+
+# ---- app helpers -------------------------------------------------------------
+git_app() { GIT_TERMINAL_PROMPT=0 git -c "safe.directory=$APP_DIR" -C "$APP_DIR" "$@"; }
+
+as_app() { # as_app <dir> cmd...
+  local dir=$1
+  shift
+  (
+    cd "$dir" || exit 1
+    runuser -u "$APP_USER" -- env \
+      HOME="$DATA_DIR" npm_config_cache="$DATA_DIR/.npm" \
+      PUPPETEER_SKIP_DOWNLOAD=true NODE_OPTIONS=--max-old-space-size=2048 "$@"
+  )
+}
+
+version_string() {
+  if [[ -d $APP_DIR/.git ]]; then
+    git_app log -1 --format='%h (%cd)' --date=short 2>/dev/null || echo unknown
+  else
+    echo unknown
+  fi
+}
+current_sha() { git_app rev-parse HEAD 2>/dev/null; }
+
+app_fix_perms() {
+  ln -sfn "$UPLOADS_DIR" "$APP_DIR/backend/uploads"
+  ln -sfn "$ENV_FILE" "$APP_DIR/backend/.env"
+  chown -R "$APP_USER:$APP_USER" "$APP_DIR"
+}
+
+write_frontend_env() {
+  [[ -n $PUBLIC_URL ]] || { err "PUBLIC_URL is not set in $CONF_FILE"; return 1; }
+  cat >"$APP_DIR/frontend/.env.production" <<EOF
+# Generated by sunsea (installer / set-url / update). Absolute URLs are required.
+VITE_API_URL=$PUBLIC_URL/api
+VITE_IMAGE_URL=$PUBLIC_URL
+VITE_API_BASE_URL=$PUBLIC_URL/api
+EOF
+  chown "$APP_USER:$APP_USER" "$APP_DIR/frontend/.env.production"
+}
+
+build_backend() {
+  as_app "$APP_DIR/backend" npm ci --no-audit --no-fund || return 1
+  as_app "$APP_DIR/backend" ./node_modules/.bin/prisma generate || return 1
+  as_app "$APP_DIR/backend" npm run build || return 1
+}
+
+build_frontend() { # build_frontend [quick]  (quick: skip npm ci, e.g. for set-url)
+  write_frontend_env || return 1
+  if [[ ${1:-} != quick || ! -d $APP_DIR/frontend/node_modules ]]; then
+    as_app "$APP_DIR/frontend" npm ci --no-audit --no-fund || return 1
+  fi
+  as_app "$APP_DIR/frontend" npm run build || return 1
+}
+
+health_wait() { # health_wait [seconds]
+  local i max=${1:-90} port
+  port=$(get_port)
+  for ((i = 0; i < max; i++)); do
+    if curl -fsS -o /dev/null --max-time 3 "http://127.0.0.1:$port/api" 2>/dev/null; then return 0; fi
+    sleep 1
+  done
+  return 1
+}
+
+DB_PUSH_DATALOSS=0
+db_push() { # db_push [--accept-data-loss]
+  local out rc=0 dburl
+  dburl=$(env_get DATABASE_URL)
+  out=$(as_app "$APP_DIR/backend" env DATABASE_URL="$dburl" \
+    ./node_modules/.bin/prisma db push --skip-generate "$@" 2>&1) || rc=$?
+  printf '%s\n' "$out"
+  if [[ $rc -ne 0 ]]; then
+    if grep -qiE 'data loss|accept-data-loss' <<<"$out"; then DB_PUSH_DATALOSS=1; fi
+    return 1
+  fi
+  return 0
+}
+
+# =============================================================================
+# status / motd / version
+# =============================================================================
+unit_state() { systemctl is-active "$1" 2>/dev/null || true; }
+
+uploads_size() { du -sh "$(env_get UPLOAD_DIR 2>/dev/null | sed 's/^$/\/var\/lib\/sunsea\/uploads/')" 2>/dev/null | cut -f1; }
+
+last_backup_file() {
+  find "$BACKUP_DIR" -maxdepth 1 -type f -name 'sunsea-db-*.dump' -printf '%T@ %p\n' 2>/dev/null \
+    | sort -nr | head -1 | cut -d' ' -f2-
+}
+last_backup_text() {
+  local f age
+  f=$(last_backup_file)
+  if [[ -z $f ]]; then printf 'never'; return; fi
+  age=$(($(date +%s) - $(stat -c %Y "$f")))
+  printf '%s (%s)' "$(date -d "@$(stat -c %Y "$f")" '+%Y-%m-%d %H:%M')" "$(human_ago "$age")"
+}
+
+paint_state() { # paint_state <state>
+  case "$1" in
+    active) printf '%s%s%s' "$C_GRN" "$1" "$C_RST" ;;
+    *) printf '%s%s%s' "$C_RED" "${1:-unknown}" "$C_RST" ;;
+  esac
+}
+
+cmd_status() {
+  local u port st
+  port=$(get_port)
+  printf '%sSUNSEA status%s  (%s)\n' "$C_BLD" "$C_RST" "$(date '+%F %T %Z')"
+  printf '\n%sServices%s\n' "$C_BLD" "$C_RST"
+  local units=(sunsea-backend nginx postgresql fail2ban)
+  if systemctl list-unit-files tailscaled.service >/dev/null 2>&1 && have tailscale; then units+=(tailscaled); fi
+  for u in "${units[@]}"; do
+    st=$(unit_state "$u")
+    printf '  %-18s %s\n' "$u" "$(paint_state "$st")"
+  done
+  printf '  %-18s %s\n' "timers" "$(systemctl is-active sunsea-backup.timer sunsea-health.timer 2>/dev/null | tr '\n' ' ')"
+  if have tailscale && tailscale ip -4 >/dev/null 2>&1; then
+    printf '  %-18s %s\n' "tailscale ip" "$(tailscale ip -4 | head -1)"
+  fi
+  printf '\n%sListening ports%s\n' "$C_BLD" "$C_RST"
+  ss -tlnH 2>/dev/null | awk '{print "  " $4}' | sort -u | grep -E ":(22|80|443|5432|$port)\$" || echo "  (none of the expected ports)"
+  printf '\n%sApplication%s\n' "$C_BLD" "$C_RST"
+  printf '  URL        : %s\n' "${PUBLIC_URL:-unknown}"
+  printf '  Version    : %s   branch: %s\n' "$(version_string)" "$BRANCH"
+  printf '  Backend    : http://127.0.0.1:%s/api -> HTTP %s\n' "$port" \
+    "$(curl -s -o /dev/null -w '%{http_code}' --max-time 4 "http://127.0.0.1:$port/api" 2>/dev/null)"
+  printf '  Last backup: %s\n' "$(last_backup_text)"
+  printf '  Storage    : %s   uploads: %s in %s\n' "$(env_get STORAGE_DRIVER)" "$(uploads_size)" "$(env_get UPLOAD_DIR)"
+  printf '\n%sSystem%s\n' "$C_BLD" "$C_RST"
+  printf '  Uptime     : %s\n' "$(uptime -p 2>/dev/null)"
+  printf '  Disk /     : %s\n' "$(df -h / | awk 'NR==2{printf "%s used of %s (%s)", $3, $2, $5}')"
+  printf '  Memory     : %s\n' "$(free -h | awk '/Mem:/{printf "%s used of %s, %s available", $3, $2, $7}')"
+  printf '  Swap       : %s\n' "$(free -h | awk '/Swap:/{print $3 " used of " $2}')"
+  printf '  Load       : %s\n' "$(cut -d' ' -f1-3 /proc/loadavg)"
+}
+
+cmd_motd() {
+  local st
+  st=$(unit_state sunsea-backend)
+  printf '\n  SUNSEA ERP  -  backend: %s  nginx: %s  db: %s\n' "$st" "$(unit_state nginx)" "$(unit_state postgresql)"
+  printf '  URL: %s   Version: %s\n' "${PUBLIC_URL:-unknown}" "$(version_string)"
+  printf '  Last backup: %s   Uploads: %s\n' "$(last_backup_text)" "$(uploads_size)"
+  # shellcheck disable=SC2016  # backticks are literal text here
+  printf '  Run `sunsea help` for commands, `sunsea doctor` for a health check.\n\n'
+}
+
+cmd_version() {
+  echo "sunsea CLI $CLI_VERSION"
+  echo "app        $(version_string)  branch=$BRANCH  source=$SOURCE"
+  if have node; then echo "node       $(node -v)"; fi
+}
+
+# =============================================================================
+# doctor
+# =============================================================================
+QUIET=0 D_PASS=0 D_WARN=0 D_FAIL=0
+chk() { # chk <ok|warn|fail> <name> <detail> [hint]
+  local lvl=$1 name=$2 detail=$3 hint=${4:-} tag col
+  case "$lvl" in
+    ok)   D_PASS=$((D_PASS + 1)); tag=" OK "; col=$C_GRN ;;
+    warn) D_WARN=$((D_WARN + 1)); tag="WARN"; col=$C_YEL ;;
+    *)    D_FAIL=$((D_FAIL + 1)); tag="FAIL"; col=$C_RED ;;
+  esac
+  if [[ $QUIET -eq 1 ]]; then
+    if [[ $lvl == ok ]]; then return 0; fi
+    printf '%s %s: %s%s\n' "$tag" "$name" "$detail" "${hint:+ | fix: $hint}"
+    return 0
+  fi
+  printf '[%s%s%s] %-26s %s\n' "$col" "$tag" "$C_RST" "$name" "$detail"
+  if [[ $lvl != ok && -n $hint ]]; then printf '         %sfix:%s %s\n' "$C_BLD" "$C_RST" "$hint"; fi
+}
+
+check_services() {
+  local u st
+  for u in sunsea-backend nginx postgresql; do
+    st=$(unit_state "$u")
+    if [[ $st == active ]]; then chk ok "service $u" "active"
+    else chk fail "service $u" "state: ${st:-unknown}" "systemctl status $u --no-pager; sunsea logs ${u#sunsea-} -n 100; sunsea restart ${u#sunsea-}"; fi
+  done
+  st=$(unit_state fail2ban)
+  if [[ $st == active ]]; then chk ok "service fail2ban" "active"
+  else chk warn "service fail2ban" "state: ${st:-unknown}" "systemctl restart fail2ban"; fi
+  if have tailscale; then
+    if tailscale ip -4 >/dev/null 2>&1; then chk ok "tailscale" "connected ($(tailscale ip -4 | head -1))"
+    else chk warn "tailscale" "installed but not connected" "tailscale up --ssh (needs a fresh auth key)"; fi
+  fi
+}
+
+check_backend_api() {
+  local port code
+  port=$(get_port)
+  code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "http://127.0.0.1:$port/api" 2>/dev/null)
+  if [[ $code =~ ^2 ]]; then chk ok "backend /api" "HTTP $code on 127.0.0.1:$port"
+  else chk fail "backend /api" "HTTP ${code:-000} on 127.0.0.1:$port" "sunsea logs backend -n 100   (crash loop? bad .env? DB down?)"; fi
+}
+
+check_nginx() {
+  local out host code ctype curl_args=() base
+  if out=$(nginx -t 2>&1); then chk ok "nginx config test" "syntax ok"
+  else chk fail "nginx config test" "$(tail -1 <<<"$out")" "nginx -t ; edit $NGINX_SITE or /etc/nginx/snippets/sunsea-app.conf"; fi
+
+  host=$(url_host)
+  if [[ $PUBLIC_URL == https://* ]]; then
+    base="https://$host"
+    curl_args=(-k --resolve "$host:443:127.0.0.1")
+  else
+    base="http://127.0.0.1"
+    curl_args=(-H "Host: $host")
+  fi
+  code=$(curl -s "${curl_args[@]}" -o /dev/null -w '%{http_code}' --max-time 6 "$base/api" 2>/dev/null)
+  if [[ $code =~ ^2 ]]; then chk ok "nginx -> API" "HTTP $code via $base/api"
+  else chk fail "nginx -> API" "HTTP ${code:-000} via $base/api" "check proxy: tail /var/log/nginx/sunsea.error.log ; sunsea restart all"; fi
+
+  ctype=$(curl -s "${curl_args[@]}" -o /dev/null -w '%{http_code} %{content_type}' --max-time 6 "$base/" 2>/dev/null)
+  if [[ $ctype == 200\ text/html* ]]; then chk ok "nginx -> frontend" "index.html served"
+  else chk fail "nginx -> frontend" "got: ${ctype:-none}" "frontend build missing? run: sunsea update --force   (or check $APP_DIR/frontend/dist)"; fi
+}
+
+check_database() {
+  local n
+  if ! load_db; then chk fail "database config" "cannot parse DATABASE_URL" "sunsea env edit"; return; fi
+  if pgx psql -X -tAc 'select 1' >/dev/null 2>&1; then chk ok "database connect" "$DB_USER@$DB_HOST:$DB_PORT/$DB_NAME"
+  else chk fail "database connect" "login as $DB_USER failed" "sunsea logs db -n 50 ; systemctl status postgresql ; compare password in $ENV_FILE"; return; fi
+  n=$(pgx psql -X -tAc "select count(*) from information_schema.tables where table_schema='public'" 2>/dev/null)
+  if [[ ${n:-0} -ge 10 ]]; then chk ok "database schema" "$n tables"
+  else chk fail "database schema" "only ${n:-0} tables in public schema" "sunsea db-push"; fi
+}
+
+check_resources() {
+  local free_pct mem_total mem_avail swap_total
+  free_pct=$(df -P / | awk 'NR==2{gsub("%","",$5); print 100-$5}')
+  if   [[ $free_pct -ge 15 ]]; then chk ok "disk free /" "${free_pct}% free"
+  elif [[ $free_pct -ge 10 ]]; then chk warn "disk free /" "${free_pct}% free" "du -xh / --max-depth=2 | sort -h | tail ; sunsea backups (prune old) ; journalctl --vacuum-size=500M"
+  else chk fail "disk free /" "only ${free_pct}% free" "free space now: journalctl --vacuum-size=200M ; apt-get clean ; remove old files in $BACKUP_DIR"; fi
+
+  mem_total=$(awk '/MemTotal/{print $2}' /proc/meminfo)
+  mem_avail=$(awk '/MemAvailable/{print $2}' /proc/meminfo)
+  swap_total=$(awk '/SwapTotal/{print $2}' /proc/meminfo)
+  if [[ $((mem_avail * 100 / mem_total)) -ge 10 ]]; then chk ok "memory" "$((mem_avail / 1024)) MB available of $((mem_total / 1024)) MB"
+  else chk warn "memory" "only $((mem_avail / 1024)) MB available" "ps aux --sort=-%mem | head ; consider more RAM"; fi
+  if [[ $swap_total -gt 0 ]]; then chk ok "swap" "$((swap_total / 1024)) MB"
+  elif [[ $mem_total -lt $((3 * 1024 * 1024)) ]]; then chk warn "swap" "none and RAM < 3 GB (builds/PDFs may OOM)" "fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile"
+  else chk ok "swap" "none (RAM >= 3 GB)"; fi
+
+  local ud
+  ud=$(env_get UPLOAD_DIR)
+  ud=${ud:-$UPLOADS_DIR}
+  if [[ ! -d $ud ]]; then chk fail "uploads dir" "$ud missing" "install -d -m 755 -o sunsea -g sunsea $ud"
+  elif ! runuser -u "$APP_USER" -- test -w "$ud"; then chk fail "uploads dir" "$ud not writable by $APP_USER" "chown -R sunsea:sunsea $ud"
+  else
+    chk ok "uploads dir" "$ud writable ($(uploads_size))"
+    local upct
+    upct=$(df -P "$ud" | awk 'NR==2{gsub("%","",$5); print 100-$5}')
+    if [[ $upct -lt 15 ]]; then chk warn "uploads disk free" "${upct}% free on the uploads filesystem" "free space or move uploads to a bigger disk"; fi
+  fi
+
+  local chromium
+  chromium=$(env_get PUPPETEER_EXECUTABLE_PATH)
+  chromium=${chromium:-/usr/bin/chromium}
+  if [[ -x $chromium ]]; then chk ok "chromium (PDF)" "$chromium"
+  else chk fail "chromium (PDF)" "$chromium not found" "apt-get install -y chromium ; check PUPPETEER_EXECUTABLE_PATH in sunsea env"; fi
+}
+
+check_tls() {
+  local f="" end days
+  case "$TLS_MODE" in
+    letsencrypt) f="/etc/letsencrypt/live/$DOMAIN/fullchain.pem" ;;
+    selfsigned)  f="$TLS_DIR/selfsigned.crt" ;;
+    *) return 0 ;;
+  esac
+  if [[ ! -s $f ]]; then chk fail "TLS certificate" "$f missing" "re-run the installer with the same flags (or: certbot --nginx -d $DOMAIN)"; return; fi
+  end=$(openssl x509 -enddate -noout -in "$f" 2>/dev/null | cut -d= -f2)
+  days=$((($(date -d "$end" +%s) - $(date +%s)) / 86400))
+  if   [[ $days -ge 21 ]]; then chk ok "TLS certificate" "$days days left ($TLS_MODE)"
+  elif [[ $days -ge 7  ]]; then chk warn "TLS certificate" "$days days left" "certbot renew --dry-run ; systemctl status certbot.timer"
+  else chk fail "TLS certificate" "$days days left" "certbot renew ; check DNS/port 80 ; journalctl -u certbot"; fi
+}
+
+check_misc() {
+  local sync f age n restarts fw
+  sync=$(timedatectl show -p NTPSynchronized --value 2>/dev/null)
+  if [[ $sync == yes ]]; then chk ok "time sync" "NTP synchronised"
+  else chk warn "time sync" "clock not synchronised" "systemctl status chrony ; chronyc tracking ; timedatectl"; fi
+
+  f=$(last_backup_file)
+  if [[ -z $f ]]; then chk warn "last backup" "no backups yet" "sunsea backup"
+  else
+    age=$(($(date +%s) - $(stat -c %Y "$f")))
+    if [[ $age -lt 172800 ]]; then chk ok "last backup" "$(human_ago "$age")"
+    else chk fail "last backup" "$(human_ago "$age") (> 48h)" "sunsea backup ; systemctl status sunsea-backup.timer ; journalctl -t sunsea-backup"; fi
+  fi
+
+  restarts=$(systemctl show sunsea-backend -p NRestarts --value 2>/dev/null)
+  n=${restarts:-0}
+  if   [[ $n -eq 0 ]]; then chk ok "backend restarts" "0 since last start"
+  elif [[ $n -lt 5 ]]; then chk warn "backend restarts" "$n automatic restart(s) since last start" "sunsea logs backend -n 300 | grep -iE 'error|fatal|killed'"
+  else chk fail "backend restarts" "$n automatic restarts - crash loop" "sunsea logs backend -n 300 ; dmesg | grep -i oom"; fi
+
+  if [[ $SKIP_FIREWALL -eq 1 ]]; then chk ok "firewall (ufw)" "skipped by configuration"
+  else
+    fw=$(ufw status 2>/dev/null | head -1)
+    if [[ $fw == *"Status: active"* ]]; then chk ok "firewall (ufw)" "active"
+    else chk warn "firewall (ufw)" "${fw:-not installed}" "ufw allow <ssh-port>/tcp && ufw allow 80,443/tcp && ufw --force enable"; fi
+  fi
+}
+
+cmd_doctor() {
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --quiet | -q) QUIET=1 ;;
+      *) die "doctor: unknown option $1" ;;
+    esac
+    shift
+  done
+  if [[ $QUIET -eq 0 ]]; then printf '%sSUNSEA doctor%s  %s\n\n' "$C_BLD" "$C_RST" "$(date '+%F %T')"; fi
+  check_services
+  check_backend_api
+  check_nginx
+  check_database
+  check_tls
+  check_resources
+  check_misc
+  if [[ $QUIET -eq 0 ]]; then
+    printf '\n%d passed, %d warnings, %d failed\n' "$D_PASS" "$D_WARN" "$D_FAIL"
+    if [[ $D_FAIL -gt 0 ]]; then echo "Need help? run: sunsea support-bundle"; fi
+  elif [[ $D_FAIL -gt 0 ]]; then
+    printf 'FAIL summary: %d failed, %d warnings\n' "$D_FAIL" "$D_WARN"
+  fi
+  [[ $D_FAIL -eq 0 ]]
+}
+
+# =============================================================================
+# logs / service control
+# =============================================================================
+cmd_logs() {
+  local target=backend follow=0 n=100
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      backend | nginx | db | install | health | all) target=$1 ;;
+      -f | --follow) follow=1 ;;
+      -n) shift; n=${1:-100} ;;
+      -n*) n=${1#-n} ;;
+      *) die "logs: unknown argument '$1' (usage: sunsea logs [backend|nginx|db|install|health|all] [-f] [-n N])" ;;
+    esac
+    shift
+  done
+  [[ $n =~ ^[0-9]+$ ]] || die "logs: -n needs a number"
+  local jargs=(--no-pager -n "$n") tailargs=(-n "$n")
+  if [[ $follow -eq 1 ]]; then jargs=(-f -n "$n"); tailargs=(-F -n "$n"); fi
+  case "$target" in
+    backend) exec journalctl -u sunsea-backend "${jargs[@]}" ;;
+    health)  exec journalctl -t sunsea-health "${jargs[@]}" ;;
+    install) exec tail "${tailargs[@]}" "$INSTALL_LOG" ;;
+    nginx)   exec tail "${tailargs[@]}" /var/log/nginx/sunsea.error.log /var/log/nginx/sunsea.access.log ;;
+    db)
+      if compgen -G '/var/log/postgresql/*.log' >/dev/null; then exec tail "${tailargs[@]}" /var/log/postgresql/*.log; fi
+      exec journalctl -u 'postgresql*' "${jargs[@]}" ;;
+    all) exec journalctl -u sunsea-backend -u nginx -u 'postgresql*' -u fail2ban -t sunsea-health -t sunsea-backup "${jargs[@]}" ;;
+  esac
+}
+
+units_for() { # units_for <target> <action>
+  case "$1" in
+    backend) echo "sunsea-backend" ;;
+    nginx) echo "nginx" ;;
+    db | postgres | postgresql) echo "postgresql" ;;
+    all | "")
+      if [[ $2 == stop ]]; then echo "nginx sunsea-backend postgresql"; else echo "postgresql sunsea-backend nginx"; fi ;;
+    *) die "unknown target '$1' (use backend|nginx|db|all)" ;;
+  esac
+}
+
+cmd_service() { # cmd_service <restart|start|stop> [target]
+  local action=$1 target=${2:-all} u rc=0
+  for u in $(units_for "$target" "$action"); do
+    info "$action $u"
+    systemctl "$action" "$u" || { err "failed to $action $u"; rc=1; }
+  done
+  if [[ $action != stop && ($target == all || $target == backend) ]]; then
+    if health_wait 60; then good "backend healthy"; else warn "backend not answering yet: sunsea logs backend -n 100"; rc=1; fi
+  fi
+  return $rc
+}
+
+# =============================================================================
+# backup / restore
+# =============================================================================
+do_backup() {
+  load_db || return 1
+  install -d -m 700 "$BACKUP_DIR"
+  local ts db up
+  ts=$(date +%Y%m%d-%H%M%S)
+  db="$BACKUP_DIR/sunsea-db-$ts.dump"
+  up="$BACKUP_DIR/sunsea-uploads-$ts.tar.gz"
+  if ! pgx pg_dump -Fc --no-owner --no-acl -f "$db.part"; then
+    rm -f "$db.part"
+    err "pg_dump failed"
+    return 1
+  fi
+  mv "$db.part" "$db"
+  if [[ -d $UPLOADS_DIR ]]; then
+    if tar -C "$DATA_DIR" -czf "$up.part" uploads; then mv "$up.part" "$up"; else rm -f "$up.part"; warn "uploads tar failed"; fi
+  fi
+  chmod 600 "$BACKUP_DIR"/sunsea-*"$ts"* 2>/dev/null || true
+  find "$BACKUP_DIR" -maxdepth 1 -type f \( -name 'sunsea-db-*.dump' -o -name 'sunsea-uploads-*.tar.gz' \) \
+    -mtime "+${BACKUP_KEEP:-14}" -delete
+  LAST_BACKUP_DB=$db
+  return 0
+}
+
+cmd_backup() {
+  require_installed
+  info "Backing up database and uploads ..."
+  if do_backup; then good "Backup written: $LAST_BACKUP_DB ($(du -h "$LAST_BACKUP_DB" | cut -f1))"; else die "Backup failed"; fi
+}
+
+cmd_backups() {
+  if ! compgen -G "$BACKUP_DIR/sunsea-*" >/dev/null; then echo "No backups in $BACKUP_DIR"; return 0; fi
+  printf '%-44s %8s  %s\n' FILE SIZE MODIFIED
+  local f files
+  mapfile -t files < <(find "$BACKUP_DIR" -maxdepth 1 -type f -name 'sunsea-*' -printf '%T@ %p\n' | sort -nr | cut -d' ' -f2-)
+  for f in "${files[@]}"; do
+    printf '%-44s %8s  %s\n' "$(basename "$f")" "$(du -h "$f" | cut -f1)" "$(date -d "@$(stat -c %Y "$f")" '+%F %H:%M')"
+  done
+  echo "Restore with: sunsea restore <db-dump-file>"
+}
+
+cmd_restore() {
+  require_installed
+  local file="" uploads="" ts
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      -y | --yes) ASSUME_YES=1 ;;
+      *) file=$1 ;;
+    esac
+    shift
+  done
+  [[ -n $file ]] || die "usage: sunsea restore <file>   (see: sunsea backups)"
+  if [[ ! -f $file && -f $BACKUP_DIR/$file ]]; then file="$BACKUP_DIR/$file"; fi
+  [[ -f $file ]] || die "No such backup: $file"
+  pg_restore -l "$file" >/dev/null 2>&1 || die "$file is not a valid pg_dump custom-format file"
+  load_db || exit 1
+
+  echo "This REPLACES the current database '$DB_NAME' with: $file"
+  confirm "Stop the backend and restore now?" || die "Aborted"
+  info "Taking a safety backup of the current state first ..."
+  do_backup || die "Safety backup failed; refusing to restore"
+  good "Safety backup: $LAST_BACKUP_DB"
+
+  systemctl stop sunsea-backend
+  info "Restoring ..."
+  if pgx pg_restore --clean --if-exists --no-owner --no-acl --single-transaction -d "$DB_NAME" "$file"; then
+    good "Database restored"
+  else
+    err "pg_restore failed (transaction rolled back; database unchanged). Restarting backend."
+    systemctl start sunsea-backend
+    exit 1
+  fi
+
+  ts=$(basename "$file")
+  ts=${ts#sunsea-db-}
+  ts=${ts%.dump}
+  uploads="$BACKUP_DIR/sunsea-uploads-$ts.tar.gz"
+  if [[ -f $uploads ]] && confirm "Matching uploads archive found ($(basename "$uploads")). Extract it over $UPLOADS_DIR?"; then
+    tar -C "$DATA_DIR" -xzf "$uploads" && chown -R "$APP_USER:$APP_USER" "$UPLOADS_DIR" && good "Uploads restored"
+  fi
+  systemctl start sunsea-backend
+  if health_wait 90; then good "Backend healthy"; else warn "Backend not answering: sunsea logs backend -n 100"; fi
+}
+
+# =============================================================================
+# update / rollback
+# =============================================================================
+fetch_and_checkout() { # fetch_and_checkout <branch> <ref|"">
+  local branch=$1 ref=$2
+  git_app fetch --prune --tags origin "+refs/heads/$branch:refs/remotes/origin/$branch" || {
+    err "git fetch failed (network? private repo token? 'origin' missing?)"
+    return 1
+  }
+  if [[ -n $ref ]]; then
+    git_app checkout -f --detach "$ref" || return 1
+  else
+    git_app checkout -f -B "$branch" "origin/$branch" || return 1
+  fi
+}
+
+deploy_current_tree() { # build + schema + restart for the checked-out commit
+  app_fix_perms
+  info "Building backend ..."
+  build_backend || { err "backend build failed"; return 1; }
+  info "Building frontend ..."
+  build_frontend || { err "frontend build failed"; return 1; }
+  info "Applying database schema (safe mode) ..."
+  if ! db_push; then
+    if [[ $DB_PUSH_DATALOSS -eq 1 ]]; then
+      err "Schema change would lose data. Review it, then run: sunsea db-push --accept-data-loss (takes a backup first)"
+    else
+      err "prisma db push failed"
+    fi
+    return 1
+  fi
+  info "Restarting backend ..."
+  systemctl restart sunsea-backend || return 1
+  systemctl reload nginx 2>/dev/null || true
+  health_wait 120 || { err "backend did not become healthy"; return 1; }
+  return 0
+}
+
+rollback_to() { # rollback_to <sha>
+  info "Rolling back to ${1:0:8} ..."
+  git_app checkout -f --detach "$1" || return 1
+  deploy_current_tree
+}
+
+cmd_update() {
+  require_installed
+  local branch=$BRANCH ref="" force=0 prev new
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --branch) shift; branch=${1:-}; [[ -n $branch ]] || die "--branch needs a value" ;;
+      --ref) shift; ref=${1:-}; [[ -n $ref ]] || die "--ref needs a value" ;;
+      --force) force=1 ;;
+      *) die "update: unknown option $1" ;;
+    esac
+    shift
+  done
+  [[ $branch =~ ^[A-Za-z0-9._/-]+$ ]] || die "invalid branch name"
+  [[ -z $ref || $ref =~ ^[A-Za-z0-9._/-]+$ ]] || die "invalid ref"
+  [[ -d $APP_DIR/.git ]] || die "$APP_DIR is not a git checkout"
+
+  exec 9>"$LOCK_FILE"
+  flock -n 9 || die "another sunsea update is already running"
+
+  prev=$(current_sha) || die "cannot read current commit"
+  info "Current version: $(version_string)"
+  info "Backing up before update ..."
+  do_backup || die "Backup failed; update aborted, nothing was changed"
+  good "Backup: $LAST_BACKUP_DB"
+
+  info "Fetching ${ref:-origin/$branch} ..."
+  if ! fetch_and_checkout "$branch" "$ref"; then
+    git_app checkout -f --detach "$prev" >/dev/null 2>&1
+    die "Could not fetch/checkout; still on ${prev:0:8}"
+  fi
+  new=$(current_sha)
+  if [[ $new == "$prev" && $force -eq 0 ]]; then
+    good "Already up to date ($(version_string)). Use --force to rebuild anyway."
+    return 0
+  fi
+  printf '%s\n' "$prev" >"$PREV_FILE"
+  info "Updating ${prev:0:8} -> ${new:0:8}"
+  git_app log --oneline "${prev}..${new}" 2>/dev/null | head -20
+
+  if deploy_current_tree; then
+    if [[ $branch != "$BRANCH" && -z $ref ]]; then conf_set BRANCH "$branch"; fi
+    good "Update complete: $(version_string)"
+    return 0
+  fi
+
+  err "Update FAILED. Automatically rolling back to ${prev:0:8} ..."
+  if rollback_to "$prev"; then
+    good "ROLLED BACK to ${prev:0:8}; service is healthy on the previous version."
+    echo "Note: a schema change applied before the failure is not reverted. Data backup: $LAST_BACKUP_DB (sunsea restore ...)."
+  else
+    err "ROLLBACK ALSO FAILED. System may be down. Run: sunsea doctor ; sunsea logs backend -n 200 ; sunsea support-bundle"
+  fi
+  exit 1
+}
+
+cmd_rollback() {
+  require_installed
+  [[ ${1:-} == -y || ${1:-} == --yes ]] && ASSUME_YES=1
+  [[ -f $PREV_FILE ]] || die "No previous commit recorded ($PREV_FILE); nothing to roll back to"
+  local target cur
+  target=$(cat "$PREV_FILE")
+  cur=$(current_sha)
+  git_app cat-file -e "${target}^{commit}" 2>/dev/null || die "Recorded commit ${target:0:8} is not in the local repo"
+  echo "Roll back ${cur:0:8} -> ${target:0:8} ($(git_app log -1 --format='%s' "$target"))"
+  confirm "Proceed?" || die "Aborted"
+  exec 9>"$LOCK_FILE"
+  flock -n 9 || die "another sunsea update is running"
+  do_backup || die "Backup failed; rollback aborted"
+  printf '%s\n' "$cur" >"$PREV_FILE"
+  if rollback_to "$target"; then
+    good "Rolled back to $(version_string). (Run 'sunsea rollback' again to return to ${cur:0:8}.)"
+  else
+    die "Rollback failed - see output above; run: sunsea doctor"
+  fi
+}
+
+# =============================================================================
+# env / set-url / db / admin
+# =============================================================================
+mask_env() {
+  awk '
+    /^[[:space:]]*#/ || !/=/ { print; next }
+    {
+      k = $0; sub(/=.*/, "", k); v = $0; sub(/^[^=]*=/, "", v)
+      if (k == "DATABASE_URL") { sub(/:\/\/[^:\/@]+:[^@]*@/, "://USER:********@", v); print k "=" v }
+      else if (k ~ /SECRET|PASS|KEY|TOKEN/ && v != "") print k "=********"
+      else print
+    }' "$ENV_FILE"
+}
+
+cmd_env() {
+  require_installed
+  case "${1:-show}" in
+    show) mask_env ;;
+    edit)
+      local ed=${EDITOR:-} before
+      if [[ -z $ed ]]; then
+        for ed in nano vim vi; do have "$ed" && break; done
+      fi
+      have "$ed" || die "No editor found; set \$EDITOR"
+      before=$(sha256sum "$ENV_FILE" | cut -d' ' -f1)
+      "$ed" "$ENV_FILE"
+      chown root:"$APP_USER" "$ENV_FILE"
+      chmod 640 "$ENV_FILE"
+      ln -sfn "$ENV_FILE" "$APP_DIR/backend/.env"
+      if [[ $before == "$(sha256sum "$ENV_FILE" | cut -d' ' -f1)" ]]; then echo "No changes."; return 0; fi
+      local jwt
+      jwt=$(env_get JWT_ACCESS_SECRET)
+      [[ ${#jwt} -ge 32 ]] || warn "JWT_ACCESS_SECRET is shorter than 32 chars - the backend will refuse to start"
+      [[ -n $(env_get DATABASE_URL) ]] || warn "DATABASE_URL is empty"
+      info "Restarting backend ..."
+      systemctl restart sunsea-backend
+      if health_wait 60; then good "Backend healthy"; else warn "Backend not healthy: sunsea logs backend -n 100"; fi
+      ;;
+    *) die "usage: sunsea env [show|edit]" ;;
+  esac
+}
+
+cmd_set_url() {
+  require_installed
+  local url=${1:-} host new_domain=""
+  url=${url%/}
+  [[ $url =~ ^https?://[A-Za-z0-9._-]+(:[0-9]+)?$ ]] || die "usage: sunsea set-url http(s)://host[:port]   (no path)"
+  PUBLIC_URL=$url
+  host=$(url_host)
+  if ! is_ip "$host"; then new_domain=$host; fi
+  info "Setting public URL to $PUBLIC_URL"
+  conf_set PUBLIC_URL "$PUBLIC_URL"
+  conf_set PUBLIC_URL_EXPLICIT 1
+  conf_set DOMAIN "$new_domain"
+  DOMAIN=$new_domain
+  env_set FRONTEND_URL "$PUBLIC_URL" "$ENV_FILE"
+  env_set BACKEND_URL "$PUBLIC_URL" "$ENV_FILE"
+
+  local sname=${new_domain:-_}
+  if [[ -f $NGINX_SITE ]]; then
+    sed -i -E "s/^([[:space:]]*server_name[[:space:]]+).*;/\1$sname;/" "$NGINX_SITE"
+  fi
+  if [[ $PUBLIC_URL == https://* && $TLS_MODE == letsencrypt && -n $new_domain ]]; then
+    local mail=${EMAIL:-}
+    [[ -n $mail ]] || die "No Let's Encrypt email stored; run: certbot --nginx -d $new_domain"
+    info "Requesting certificate for $new_domain ..."
+    certbot --nginx -d "$new_domain" --non-interactive --agree-tos -m "$mail" --redirect --keep-until-expiring \
+      || warn "certbot failed - DNS for $new_domain must point here and port 80 must be open"
+  elif [[ $PUBLIC_URL == https://* && $TLS_MODE == selfsigned ]]; then
+    warn "Self-signed certificate was issued for the old name; delete $TLS_DIR/selfsigned.* and re-run the installer to regenerate"
+  fi
+  nginx -t || die "nginx config test failed after changing server_name"
+  systemctl reload nginx
+  info "Rebuilding frontend (URLs are compiled in) ..."
+  app_fix_perms
+  build_frontend quick || die "frontend build failed"
+  systemctl restart sunsea-backend
+  if health_wait 90; then good "Done. Public URL is now $PUBLIC_URL"; else warn "Backend not healthy: sunsea logs backend -n 100"; fi
+}
+
+cmd_db_shell() {
+  require_installed
+  load_db || exit 1
+  exec env PGHOST="$DB_HOST" PGPORT="$DB_PORT" PGUSER="$DB_USER" PGPASSWORD="$DB_PASS" PGDATABASE="$DB_NAME" psql
+}
+
+cmd_db_push() {
+  require_installed
+  local extra=()
+  case "${1:-}" in
+    "") ;;
+    --accept-data-loss) extra=(--accept-data-loss) ;;
+    *) die "usage: sunsea db-push [--accept-data-loss]" ;;
+  esac
+  do_backup || die "Backup failed; refusing to touch the schema"
+  good "Backup: $LAST_BACKUP_DB"
+  if db_push "${extra[@]}"; then
+    good "Schema applied"
+    systemctl restart sunsea-backend
+  else
+    if [[ $DB_PUSH_DATALOSS -eq 1 ]]; then
+      err "This change would LOSE DATA. If you have reviewed it and the backup above is good: sunsea db-push --accept-data-loss"
+    fi
+    exit 1
+  fi
+}
+
+cmd_reset_admin_password() {
+  require_installed
+  local target=${1:-} pw out rc
+  [[ -z $target || $target =~ ^[A-Za-z0-9._@-]+$ ]] || die "invalid username"
+  pw=$(openssl rand -base64 48 | tr -dc 'A-Za-z0-9')
+  pw=${pw:0:20}
+  # Model: prisma `Admin` (table admins), username unique, passwordHash bcrypt.
+  # bootstrapAdmin.ts identifies the super admin via prisma.admin; with no argument
+  # we reset the oldest admin (lowest id), which is the bootstrapped one.
+  out=$(as_app "$APP_DIR/backend" env NEW_ADMIN_PASSWORD="$pw" TARGET_USER="$target" node - <<'JS' 2>&1
+require('dotenv').config();
+const { PrismaClient } = require('@prisma/client');
+const bcrypt = require('bcrypt');
+(async () => {
+  const prisma = new PrismaClient();
+  try {
+    const t = process.env.TARGET_USER;
+    const admin = t
+      ? await prisma.admin.findUnique({ where: { username: t } })
+      : await prisma.admin.findFirst({ orderBy: { id: 'asc' } });
+    if (!admin) { console.error('No such admin'); process.exit(3); }
+    const hash = await bcrypt.hash(process.env.NEW_ADMIN_PASSWORD, 12);
+    await prisma.admin.update({ where: { id: admin.id }, data: { passwordHash: hash, status: 'active' } });
+    await prisma.userSession.updateMany({ where: { adminId: admin.id, isActive: true }, data: { isActive: false, logoutAt: new Date() } });
+    await prisma.loginAttempt.deleteMany({ where: { adminId: admin.id, success: false } });
+    console.log('USERNAME=' + admin.username);
+  } catch (e) { console.error(e.message); process.exit(1); }
+  finally { await prisma.$disconnect(); }
+})();
+JS
+  )
+  rc=$?
+  if [[ $rc -ne 0 ]]; then err "Password reset failed: $out"; exit 1; fi
+  out=${out##*USERNAME=}
+  good "Admin password reset (existing sessions were signed out)."
+  echo "  Username: ${out%%$'\n'*}"
+  echo "  Password: $pw"
+  echo "Store it safely; it is not saved anywhere on this server."
+}
+
+# =============================================================================
+# support bundle
+# =============================================================================
+redact_env() {
+  awk '
+    /^[[:space:]]*#/ || !/=/ { print; next }
+    {
+      k = $0; sub(/=.*/, "", k); v = $0; sub(/^[^=]*=/, "", v)
+      if (k == "DATABASE_URL") { sub(/:\/\/[^:\/@]+:[^@]*@/, "://USER:<redacted>@", v); print k "=" v }
+      else if (k ~ /SECRET|PASS|KEY|TOKEN/) print k "=<redacted>"
+      else print
+    }' "$1"
+}
+
+cmd_support_bundle() {
+  require_installed
+  local stamp work out
+  stamp=$(date +%Y%m%d-%H%M%S)
+  work=$(mktemp -d)
+  local d
+  d="$work/sunsea-support-$(hostname -s)-$stamp"
+  mkdir -p "$d"
+  info "Collecting diagnostics ..."
+  cmd_doctor >"$d/doctor.txt" 2>&1 </dev/null
+  cmd_status >"$d/status.txt" 2>&1
+  journalctl -u sunsea-backend -n 2000 --no-pager >"$d/backend-journal.txt" 2>&1
+  tail -n 500 /var/log/nginx/sunsea.error.log >"$d/nginx-error-tail.txt" 2>&1
+  tail -n 200 /var/log/nginx/sunsea.access.log >"$d/nginx-access-tail.txt" 2>&1
+  cp "$INSTALL_LOG" "$d/install.log" 2>/dev/null
+  journalctl -t sunsea-health -n 300 --no-pager >"$d/health-journal.txt" 2>&1
+  {
+    for u in sunsea-backend nginx postgresql fail2ban sunsea-backup.timer sunsea-health.timer; do
+      echo "=== systemctl status $u ==="
+      systemctl status "$u" --no-pager -l 2>&1
+    done
+    systemctl list-timers --all --no-pager 2>&1
+    systemctl --failed --no-pager 2>&1
+  } >"$d/systemctl.txt"
+  {
+    cat /etc/os-release
+    echo; uname -a; echo; uptime; echo
+    echo "=== df -h ==="; df -h
+    echo "=== free -h ==="; free -h
+    echo "=== ip addr ==="; ip addr
+    echo "=== listening ==="; ss -tlnp
+    echo "=== ufw ==="; ufw status verbose 2>&1
+    echo "=== ssh effective ==="; sshd -T 2>/dev/null | grep -Ei '^(port|passwordauthentication|permitrootlogin|pubkeyauthentication) '
+  } >"$d/system.txt" 2>&1
+  {
+    echo "node:     $(node -v 2>&1)"
+    echo "npm:      $(npm -v 2>&1)"
+    echo "psql:     $(psql --version 2>&1)"
+    echo "postgres: $(dpkg-query -W -f='${Version}' postgresql 2>&1)"
+    echo "nginx:    $(nginx -v 2>&1)"
+    echo "chromium: $(/usr/bin/chromium --version 2>&1)"
+    echo "sunsea:   $CLI_VERSION"
+  } >"$d/versions.txt"
+  git_app log -5 --format='%H %ci %an %s' >"$d/git-log.txt" 2>&1
+  git_app status --short >>"$d/git-log.txt" 2>&1
+  redact_env "$ENV_FILE" >"$d/backend.env.redacted"
+  cp "$CONF_FILE" "$d/install.conf" 2>/dev/null
+
+  out="/tmp/sunsea-support-$(hostname -s)-$stamp.tar.gz"
+  tar -C "$work" -czf "$out" "$(basename "$d")"
+  chmod 600 "$out"
+  rm -rf "$work"
+  good "Support bundle: $out ($(du -h "$out" | cut -f1)); secrets are redacted."
+  echo "Download:  scp ${SUDO_USER:-$ADMIN_USER}@$(hostname -I | awk '{print $1}'):$out ."
+  echo "(over Tailscale use the tailnet name/IP instead; delete the file afterwards)"
+}
+
+# =============================================================================
+# UI helpers (whiptail when on a terminal and installed, plain prompts otherwise)
+# =============================================================================
+UI_MODE=plain
+interactive() { [[ -t 0 && -t 1 ]]; }
+ui_init() {
+  UI_MODE=plain
+  if ! interactive; then return 0; fi
+  export TERM=${TERM:-linux}
+  if [[ $TERM != dumb ]] && have whiptail; then UI_MODE=whiptail; fi
+  return 0
+}
+wt() { whiptail "$@" 3>&1 1>&2 2>&3; }
+
+ask() { # ask <prompt> [default]
+  local ans=""
+  printf '%s' "$1${2:+ [$2]}: " >&2
+  IFS= read -r ans </dev/tty || true
+  printf '%s' "${ans:-${2:-}}"
+}
+ui_msg() {
+  if [[ $UI_MODE == whiptail ]]; then wt --title "$1" --msgbox "$2" 20 76 || true; else printf '\n== %s ==\n%s\n' "$1" "$2"; fi
+}
+ui_input() { # title prompt default
+  local out
+  if [[ $UI_MODE == whiptail ]]; then out=$(wt --title "$1" --inputbox "$2" 11 76 "${3:-}") || return 1
+  else out=$(ask "$2" "${3:-}"); fi
+  printf '%s' "$out"
+}
+ui_secret() { # title prompt
+  local ans=""
+  if [[ $UI_MODE == whiptail ]]; then wt --title "$1" --passwordbox "$2" 11 76; return; fi
+  printf '%s: ' "$2" >&2
+  IFS= read -rs ans </dev/tty || return 1
+  printf '\n' >&2
+  printf '%s' "$ans"
+}
+ui_yesno() { # title prompt [default y|n]
+  if [[ $UI_MODE == whiptail ]]; then
+    local a=()
+    if [[ ${3:-n} == n ]]; then a=(--defaultno); fi
+    wt --title "$1" "${a[@]}" --yesno "$2" 12 76
+  else
+    local ans
+    ans=$(ask "$2 (y/n)" "${3:-n}")
+    [[ $ans =~ ^[Yy] ]]
+  fi
+}
+ui_menu() { # title prompt tag desc ... -> tag
+  local title=$1 prompt=$2 n=0 ans
+  shift 2
+  if [[ $UI_MODE == whiptail ]]; then wt --title "$title" --menu "$prompt" 22 76 14 "$@"; return; fi
+  local tags=()
+  printf '\n%s\n' "$prompt" >&2
+  while [[ $# -gt 1 ]]; do
+    n=$((n + 1)); tags+=("$1"); printf '  %d) %s\n' "$n" "$2" >&2; shift 2
+  done
+  ans=$(ask "Choose (empty = back)" "")
+  [[ $ans =~ ^[0-9]+$ && $ans -ge 1 && $ans -le $n ]] || return 1
+  printf '%s' "${tags[$((ans - 1))]}"
+}
+ui_text() { # title file : scrollable viewer
+  if [[ $UI_MODE == whiptail ]]; then wt --title "$1" --scrolltext --textbox "$2" 24 90 || true
+  else ${PAGER:-less} "$2" 2>/dev/null || cat "$2"; fi
+}
+show_cmd() { # show_cmd <title> cmd... : capture output, view it
+  local t=$1 f
+  shift
+  f=$(mktemp)
+  ( "$@" ) >"$f" 2>&1
+  ui_text "$t" "$f"
+  rm -f "$f"
+}
+pause() { if [[ $UI_MODE == whiptail ]]; then printf '\nPress Enter to return to the menu...' >&2; read -r _ </dev/tty || true; fi; }
+
+# prompt for a new password (min 8) or offer a random one; sets NEWPW
+NEWPW=""
+new_password() { # new_password <label>
+  local p1 p2
+  NEWPW=""
+  if ui_yesno "Password" "Generate a random password for $1?" y; then NEWPW=$(rand_pw); return 0; fi
+  while true; do
+    p1=$(ui_secret "Password" "New password for $1 (min 8 chars):") || { NEWPW=$(rand_pw); return 0; }
+    p2=$(ui_secret "Password" "Repeat password:") || { NEWPW=$(rand_pw); return 0; }
+    if [[ ${#p1} -lt 8 ]]; then ui_msg "Password" "Minimum 8 characters."; continue; fi
+    if [[ $p1 != "$p2" ]]; then ui_msg "Password" "Passwords differ."; continue; fi
+    NEWPW=$p1
+    return 0
+  done
+}
+rand_pw() { local s; s=$(openssl rand -base64 48 | tr -dc 'A-Za-z0-9'); printf '%s' "${s:0:20}"; }
+
+# =============================================================================
+# Account helper (deploy/sunsea-admin.cjs, run as the app user from backend/)
+# =============================================================================
+json_str() {
+  local s=$1
+  s=${s//\\/\\\\}; s=${s//\"/\\\"}; s=${s//$'\n'/\\n}; s=${s//$'\r'/\\r}; s=${s//$'\t'/\\t}
+  printf '"%s"' "$s"
+}
+adm() { # adm <json>  (stdin carries secrets; never argv)
+  [[ -d $APP_DIR/backend/node_modules ]] || { err "backend dependencies are not installed"; return 1; }
+  ( cd "$APP_DIR/backend" && printf '%s' "$1" | runuser -u "$APP_USER" -- env HOME="$DATA_DIR" node "$APP_DIR/deploy/sunsea-admin.cjs" )
+}
+jbuild() { # jbuild <action> [key value]... -> JSON (text output)
+  local out="{\"action\":\"$1\",\"out\":\"text\"" action_name=$1
+  shift
+  [[ -n $action_name ]] || return 1
+  while [[ $# -ge 2 ]]; do out+=",\"$1\":$(json_str "$2")"; shift 2; done
+  printf '%s}' "$out"
+}
+role_menu_args() { # prints tag/desc pairs (one per line, alternating) of active roles
+  local code name st
+  while IFS=$'\t' read -r code name st; do
+    if [[ $st == active ]]; then printf '%s\n%s\n' "$code" "$name"; fi
+  done < <(adm '{"action":"roles","out":"tsv"}')
+}
+pick_role() { # pick_role <title> -> role code
+  local args=()
+  mapfile -t args < <(role_menu_args)
+  [[ ${#args[@]} -ge 2 ]] || { err "could not read roles"; return 1; }
+  ui_menu "$1" "Select a role:" "${args[@]}"
+}
+pick_user() { # pick_user <title> -> username
+  local args=() kind u e n r st
+  while IFS=$'\t' read -r kind u e n r st; do args+=("$u" "$kind | $r | $st | $e"); done < <(adm '{"action":"list","out":"tsv"}')
+  [[ ${#args[@]} -ge 2 ]] || { err "no accounts found"; return 1; }
+  ui_menu "$1" "Select an account:" "${args[@]}"
+}
+
+cmd_users() {
+  require_installed
+  local sub=${1:-list}
+  [[ $# -gt 0 ]] && shift
+  local user="" email="" name="" role="" pwstdin=0 pw="" generated=0 positional=()
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --username) shift; user=${1:-} ;;
+      --email) shift; email=${1:-} ;;
+      --name) shift; name=${1:-} ;;
+      --role) shift; role=${1:-} ;;
+      --password-stdin) pwstdin=1 ;;
+      -y | --yes) ASSUME_YES=1 ;;
+      *) positional+=("$1") ;;
+    esac
+    shift
+  done
+  if [[ -z $user && ${#positional[@]} -gt 0 ]]; then user=${positional[0]}; fi
+  if [[ $pwstdin -eq 1 ]]; then IFS= read -r pw; fi
+
+  case "$sub" in
+    list) adm '{"action":"list","out":"tsv"}' | { printf 'KIND\tUSERNAME\tEMAIL\tNAME\tROLE\tSTATUS\n'; cat; } | column -t -s $'\t' ;;
+    roles) adm '{"action":"roles","out":"tsv"}' | { printf 'CODE\tNAME\tSTATUS\n'; cat; } | column -t -s $'\t' ;;
+    add)
+      if interactive; then
+        [[ -n $user ]] || user=$(ui_input "New user" "Username:" "") || return 1
+        [[ -n $email || ${#positional[@]} -gt 1 ]] || email=$(ui_input "New user" "Email (optional):" "") || true
+        [[ -n $name ]] || name=$(ui_input "New user" "Full name:" "$user") || true
+        [[ -n $role ]] || role=$(pick_role "New user") || return 1
+      fi
+      [[ -n $user && -n $role ]] || die "usage: sunsea users add --username U --role CODE [--email E] [--name N] [--password-stdin]"
+      if [[ -z $pw ]]; then
+        if interactive && [[ $pwstdin -eq 0 ]]; then new_password "$user"; pw=$NEWPW; else pw=$(rand_pw); fi
+        generated=1
+      fi
+      adm "$(jbuild add username "$user" email "$email" fullName "${name:-$user}" role "$role" password "$pw")" || exit 1
+      if [[ $generated -eq 1 ]]; then echo "  Password: $pw"; fi ;;
+    passwd)
+      if interactive; then [[ -n $user ]] || user=$(pick_user "Reset password") || return 1; fi
+      [[ -n $user ]] || die "usage: sunsea users passwd <username> [--password-stdin]"
+      if [[ -z $pw ]]; then
+        if interactive && [[ $pwstdin -eq 0 ]]; then new_password "$user"; pw=$NEWPW; else pw=$(rand_pw); fi
+        generated=1
+      fi
+      adm "$(jbuild passwd username "$user" password "$pw")" || exit 1
+      if [[ $generated -eq 1 ]]; then echo "  New password: $pw"; fi ;;
+    role)
+      if interactive; then
+        [[ -n $user ]] || user=$(pick_user "Change role") || return 1
+        [[ -n $role ]] || role=$(pick_role "Role for $user") || return 1
+      fi
+      [[ -n $user && -n $role ]] || die "usage: sunsea users role <username> --role CODE"
+      adm "$(jbuild role username "$user" role "$role")" || exit 1 ;;
+    set)
+      [[ -n $user ]] || die "usage: sunsea users set <username> [--email E] [--name N]"
+      adm "$(jbuild set username "$user" email "$email" fullName "$name")" || exit 1 ;;
+    disable | enable)
+      if interactive; then [[ -n $user ]] || user=$(pick_user "${sub^} account") || return 1; fi
+      [[ -n $user ]] || die "usage: sunsea users $sub <username>"
+      adm "$(jbuild "$sub" username "$user")" || exit 1 ;;
+    delete)
+      if interactive; then [[ -n $user ]] || user=$(pick_user "Delete account") || return 1; fi
+      [[ -n $user ]] || die "usage: sunsea users delete <username>"
+      confirm "Permanently delete account '$user'?" || die "Aborted"
+      adm "$(jbuild delete username "$user")" || exit 1 ;;
+    *) die "usage: sunsea users list|roles|add|passwd|role|set|disable|enable|delete" ;;
+  esac
+}
+
+# =============================================================================
+# SMTP / storage / URL / TLS / remote access / firewall
+# =============================================================================
+restart_backend_checked() {
+  info "Restarting backend ..."
+  systemctl restart sunsea-backend
+  if health_wait 60; then good "Backend healthy"; else warn "Backend not healthy: sunsea logs backend -n 100"; fi
+}
+
+cmd_smtp() {
+  require_installed
+  local sub=${1:-show}
+  [[ $# -gt 0 ]] && shift
+  local host="" port="" user="" from="" fname="" enc="" pw="" pwstdin=0
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --host) shift; host=${1:-} ;; --port) shift; port=${1:-} ;; --user) shift; user=${1:-} ;;
+      --from) shift; from=${1:-} ;; --from-name) shift; fname=${1:-} ;; --encryption) shift; enc=${1:-} ;;
+      --password-stdin) pwstdin=1 ;;
+      *) die "smtp: unknown option $1" ;;
+    esac
+    shift
+  done
+  case "$sub" in
+    show)
+      mask_env | grep -E '^(SMTP_|FROM_NAME)' || echo "SMTP is not configured."
+      echo "Note: a row in the app's email settings (Settings > Email) overrides these values." ;;
+    set)
+      if [[ $pwstdin -eq 1 ]]; then IFS= read -r pw; fi
+      if interactive; then
+        [[ -n $host ]] || host=$(ui_input "SMTP" "SMTP host:" "$(env_get SMTP_HOST)") || return 1
+        [[ -n $port ]] || port=$(ui_input "SMTP" "SMTP port (587 is switched to 465/SSL by the app):" "$(env_get SMTP_PORT || true)") || return 1
+        [[ -n $user ]] || user=$(ui_input "SMTP" "SMTP username:" "$(env_get SMTP_USER)") || return 1
+        if [[ -z $pw ]]; then pw=$(ui_secret "SMTP" "SMTP password (empty = keep current):") || pw=""; fi
+        [[ -n $from ]] || from=$(ui_input "SMTP" "From address:" "$(env_get SMTP_FROM)") || true
+        [[ -n $fname ]] || fname=$(ui_input "SMTP" "From name:" "$(env_get FROM_NAME)") || true
+        [[ -n $enc ]] || enc=$(ui_menu "SMTP" "Encryption:" SSL "SSL / implicit TLS" TLS "TLS / STARTTLS") || true
+      fi
+      [[ -z $port || $port =~ ^[0-9]{1,5}$ ]] || die "invalid port"
+      [[ -z $enc || $enc == SSL || $enc == TLS ]] || die "encryption must be SSL or TLS"
+      [[ -z $host ]] || env_set SMTP_HOST "$host" "$ENV_FILE"
+      [[ -z $port ]] || env_set SMTP_PORT "$port" "$ENV_FILE"
+      [[ -z $user ]] || env_set SMTP_USER "$user" "$ENV_FILE"
+      [[ -z $pw ]] || env_set SMTP_PASS "$pw" "$ENV_FILE"
+      [[ -z $from ]] || env_set SMTP_FROM "$from" "$ENV_FILE"
+      [[ -z $fname ]] || env_set FROM_NAME "$fname" "$ENV_FILE"
+      [[ -z $enc ]] || env_set SMTP_ENCRYPTION "$enc" "$ENV_FILE"
+      restart_backend_checked ;;
+    *) die "usage: sunsea smtp [show|set] [--host H --port P --user U --from A --from-name N --encryption SSL|TLS --password-stdin]" ;;
+  esac
+}
+
+cmd_imagekit() {
+  require_installed
+  local sub=${1:-show}
+  [[ $# -gt 0 ]] && shift
+  local pub="" url="" priv="" privstdin=0
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --public-key) shift; pub=${1:-} ;; --url) shift; url=${1:-} ;; --private-key-stdin) privstdin=1 ;;
+      *) die "imagekit: unknown option $1" ;;
+    esac
+    shift
+  done
+  case "$sub" in
+    show)
+      echo "Storage driver: $(env_get STORAGE_DRIVER)  (local = $(env_get UPLOAD_DIR))"
+      mask_env | grep -E '^IMAGEKIT_' || echo "ImageKit keys: not set" ;;
+    local)
+      env_set STORAGE_DRIVER local "$ENV_FILE"
+      env_set UPLOAD_DIR "$UPLOADS_DIR" "$ENV_FILE"
+      good "Image storage set to LOCAL ($UPLOADS_DIR). Existing ImageKit images: sunsea migrate-images"
+      restart_backend_checked ;;
+    set | enable)
+      if [[ $privstdin -eq 1 ]]; then IFS= read -r priv; fi
+      if interactive; then
+        [[ -n $pub ]] || pub=$(ui_input "ImageKit" "Public key:" "$(env_get IMAGEKIT_PUBLIC_KEY)") || return 1
+        if [[ -z $priv ]]; then priv=$(ui_secret "ImageKit" "Private key (empty = keep current):") || priv=""; fi
+        [[ -n $url ]] || url=$(ui_input "ImageKit" "URL endpoint:" "$(env_get IMAGEKIT_URL_ENDPOINT)") || return 1
+      fi
+      [[ -z $pub ]] || env_set IMAGEKIT_PUBLIC_KEY "$pub" "$ENV_FILE"
+      [[ -z $priv ]] || env_set IMAGEKIT_PRIVATE_KEY "$priv" "$ENV_FILE"
+      [[ -z $url ]] || env_set IMAGEKIT_URL_ENDPOINT "$url" "$ENV_FILE"
+      env_set STORAGE_DRIVER imagekit "$ENV_FILE"
+      good "Image storage set to IMAGEKIT"
+      restart_backend_checked ;;
+    *) die "usage: sunsea imagekit [show|local|set] [--public-key K --url U --private-key-stdin]" ;;
+  esac
+}
+
+cmd_migrate_images() {
+  require_installed
+  local apply=0 a
+  for a in "$@"; do [[ $a == --apply ]] && apply=1; done
+  if [[ $apply -eq 1 ]]; then
+    info "Backing up before migrating images ..."
+    do_backup || die "Backup failed; migration aborted"
+    good "Backup: $LAST_BACKUP_DB"
+  else
+    info "Dry run (add --apply to actually migrate; a backup is taken first)"
+  fi
+  [[ -f $APP_DIR/backend/scripts/migrate-imagekit-to-local.ts ]] || die "backend/scripts/migrate-imagekit-to-local.ts not found in this version; run: sunsea update"
+  as_app "$APP_DIR/backend" npx --no-install ts-node --transpile-only scripts/migrate-imagekit-to-local.ts "$@"
+}
+
+cmd_tls() {
+  require_installed
+  local sub=${1:-status}
+  [[ $# -gt 0 ]] && shift
+  case "$sub" in
+    status)
+      echo "TLS mode: $TLS_MODE   URL: $PUBLIC_URL"
+      if have certbot; then certbot certificates 2>/dev/null | grep -E 'Certificate Name|Domains|Expiry' || echo "No Let's Encrypt certificates."; fi
+      D_PASS=0 QUIET=0 check_tls ;;
+    get)
+      local domain=${1:-$DOMAIN} mail=${2:-$EMAIL}
+      [[ $TLS_MODE != selfsigned ]] || die "This server uses a self-signed certificate; re-run the installer with --domain and --email to switch to Let's Encrypt"
+      if interactive; then
+        [[ -n $domain ]] || domain=$(ui_input "Let's Encrypt" "Domain (DNS must point to this server):" "") || return 1
+        [[ -n $mail ]] || mail=$(ui_input "Let's Encrypt" "Contact email:" "") || return 1
+      fi
+      [[ $domain =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] || die "usage: sunsea tls get <domain> <email>"
+      [[ $mail =~ ^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$ ]] || die "a valid contact email is required"
+      have certbot || { apt-get install -y -qq certbot python3-certbot-nginx || die "could not install certbot"; }
+      conf_set EMAIL "$mail"
+      conf_set TLS_MODE letsencrypt
+      EMAIL=$mail TLS_MODE=letsencrypt
+      cmd_set_url "https://$domain" ;;
+    renew)
+      have certbot || die "certbot is not installed"
+      certbot renew && systemctl reload nginx && good "Renewal check done" ;;
+    *) die "usage: sunsea tls [status|get <domain> <email>|renew]" ;;
+  esac
+}
+
+# ---- SSH keys for the support admin user --------------------------------------
+is_pubkey() {
+  [[ $1 =~ ^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com)\ [A-Za-z0-9+/=]+(\ [^[:cntrl:]]*)?$ ]]
+}
+admin_ak() {
+  local home
+  home=$(getent passwd "$ADMIN_USER" | cut -d: -f6)
+  [[ -n $home ]] || return 1
+  printf '%s/.ssh/authorized_keys' "$home"
+}
+
+cmd_ssh_key() {
+  local sub=${1:-list} ak
+  [[ $# -gt 0 ]] && shift
+  ak=$(admin_ak) || die "Support user '$ADMIN_USER' does not exist; re-run the installer with --ssh-key"
+  case "$sub" in
+    list)
+      [[ -s $ak ]] || { echo "No keys for $ADMIN_USER."; return 0; }
+      local i=0 line fp tmp
+      while IFS= read -r line; do
+        is_pubkey "$line" || continue
+        i=$((i + 1))
+        tmp=$(mktemp); printf '%s\n' "$line" >"$tmp"
+        fp=$(ssh-keygen -lf "$tmp" 2>/dev/null)
+        rm -f "$tmp"
+        printf '%2d) %s\n' "$i" "$fp"
+      done <"$ak" ;;
+    add)
+      local key="" body
+      case "${1:-}" in
+        --github) [[ ${2:-} =~ ^[A-Za-z0-9-]{1,39}$ ]] || die "invalid GitHub username"; set -- --url "https://github.com/$2.keys" ;;
+      esac
+      case "${1:-}" in
+        --url)
+          [[ ${2:-} =~ ^https://[^[:space:]]+$ ]] || die "url must be https://"
+          body=$(curl -fsSL --max-time 20 "$2") || die "could not fetch $2" ;;
+        "") interactive || die "usage: sunsea ssh-key add \"<pubkey>\" | --github USER | --url URL"
+            body=$(ui_input "SSH key" "Paste the public key, or a GitHub username:" "") || return 1
+            if [[ $body =~ ^[A-Za-z0-9-]{1,39}$ ]]; then body=$(curl -fsSL --max-time 20 "https://github.com/$body.keys") || die "could not fetch keys"; fi ;;
+        *) body=$*; key=$body ;;
+      esac
+      local added=0 line
+      install -d -m 700 -o "$ADMIN_USER" -g "$ADMIN_USER" "$(dirname "$ak")"
+      touch "$ak"
+      while IFS= read -r line; do
+        line=${line%$'\r'}
+        is_pubkey "$line" || continue
+        if ! grep -qxF "$line" "$ak"; then printf '%s\n' "$line" >>"$ak"; added=$((added + 1)); fi
+      done <<<"$body"
+      chown "$ADMIN_USER:$ADMIN_USER" "$ak"; chmod 600 "$ak"
+      [[ $added -gt 0 || -n $key ]] || die "no valid public keys found"
+      good "Added $added key(s) for $ADMIN_USER" ;;
+    remove)
+      local n=${1:-} force=0 total
+      [[ ${2:-} == --force ]] && force=1
+      if [[ -z $n ]] && interactive; then n=$(ask "Key number to remove (see: sunsea ssh-key list)" ""); fi
+      [[ $n =~ ^[0-9]+$ ]] || die "usage: sunsea ssh-key remove <number> [--force]"
+      total=$(grep -Ec '^(ssh-|ecdsa-|sk-)' "$ak")
+      [[ $n -ge 1 && $n -le $total ]] || die "no key #$n"
+      if [[ $total -le 1 && $force -eq 0 ]] && sshd -T 2>/dev/null | grep -qi '^passwordauthentication no'; then
+        die "Refusing to remove the last key while password login is disabled (lockout). Use --force to override."
+      fi
+      awk -v n="$n" '/^(ssh-|ecdsa-|sk-)/ { c++; if (c == n) next } { print }' "$ak" >"$ak.new" && cat "$ak.new" >"$ak" && rm -f "$ak.new"
+      good "Removed key #$n" ;;
+    *) die "usage: sunsea ssh-key list|add|remove" ;;
+  esac
+}
+
+cmd_tailscale() {
+  local sub=${1:-status}
+  [[ $# -gt 0 ]] && shift
+  have tailscale || die "Tailscale is not installed; re-run the installer with --tailscale-authkey <key>"
+  case "$sub" in
+    status) tailscale status; echo; echo "IPv4: $(tailscale ip -4 2>/dev/null | head -1)" ;;
+    ip) tailscale ip ;;
+    up)
+      local key=${1:-}
+      if [[ -z $key ]] && interactive; then key=$(ui_secret "Tailscale" "Auth key (tskey-...):") || return 1; fi
+      [[ $key =~ ^[A-Za-z0-9_-]+$ ]] || die "usage: sunsea tailscale up <authkey>"
+      tailscale up --authkey="$key" --ssh --hostname "sunsea-$(hostname -s)" && good "Tailscale connected" ;;
+    *) die "usage: sunsea tailscale [status|ip|up <authkey>]" ;;
+  esac
+}
+
+ssh_ports() {
+  local p
+  p=$(sshd -T 2>/dev/null | awk '$1=="port"{print $2}' | sort -un | tr '\n' ' ')
+  printf '%s' "${p:-22}"
+}
+
+cmd_firewall() {
+  local sub=${1:-show} spec=${2:-} port p
+  have ufw || die "ufw is not installed"
+  case "$sub" in
+    show) ufw status verbose; echo; ufw status numbered ;;
+    open | close)
+      if [[ -z $spec ]] && interactive; then spec=$(ask "Port (e.g. 8080 or 8080/tcp)" ""); fi
+      [[ $spec =~ ^[0-9]{1,5}(/(tcp|udp))?$ ]] || die "usage: sunsea firewall $sub <port[/tcp|udp]>"
+      port=${spec%%/*}
+      [[ $port -ge 1 && $port -le 65535 ]] || die "port out of range"
+      if [[ $sub == open ]]; then
+        ufw allow "$spec" comment 'opened via sunsea' && good "Opened $spec"
+      else
+        for p in $(ssh_ports); do [[ $port == "$p" ]] && die "Refusing to close SSH port $p"; done
+        if [[ $port == 80 || $port == 443 ]]; then confirm "Closing $port will make the site unreachable. Continue?" || die "Aborted"; fi
+        ufw delete allow "$spec" && good "Closed $spec"
+      fi ;;
+    *) die "usage: sunsea firewall [show|open <port>|close <port>]" ;;
+  esac
+}
+
+# =============================================================================
+# Interactive main menu (whiptail) - `sunsea` with no arguments
+# =============================================================================
+run_sub() { ( "$@" ); }       # subshell so die()/exit does not kill the menu
+act() { run_sub "$@"; pause; }
+
+menu_users() {
+  local c
+  while c=$(ui_menu "Users" "Manage ERP login accounts" list "List accounts" add "Add user" role "Change role" \
+    email "Change email" passwd "Reset password" disable "Disable" enable "Enable" delete "Delete"); do
+    case "$c" in
+      list) show_cmd "Accounts" cmd_users list ;;
+      add) act cmd_users add ;;
+      role) act cmd_users role ;;
+      email)
+        local u e
+        u=$(pick_user "Change email") && e=$(ui_input "Email" "New email for $u:" "") && act cmd_users set "$u" --email "$e" ;;
+      passwd) act cmd_users passwd ;;
+      disable) act cmd_users disable ;;
+      enable) act cmd_users enable ;;
+      delete) act cmd_users delete ;;
+    esac
+  done
+}
+
+menu_admin() {
+  local c u e
+  while c=$(ui_menu "Admin credentials" "The bootstrapped ERP super administrator" pw "Reset admin password (random)" \
+    set "Change admin password" mail "Change admin email" name "Change admin username"); do
+    case "$c" in
+      pw) act cmd_reset_admin_password ;;
+      set) u=$(pick_user "Admin account") && act cmd_users passwd "$u" ;;
+      mail) u=$(pick_user "Admin account") && e=$(ui_input "Email" "New email for $u:" "") && act cmd_users set "$u" --email "$e" ;;
+      name) u=$(pick_user "Admin account") && e=$(ui_input "Username" "New username for $u:" "") && \
+        act adm "$(jbuild set username "$u" newUsername "$e")" ;;
+    esac
+  done
+}
+
+menu_tls() {
+  local c u
+  while c=$(ui_menu "Domain / URL & TLS" "Current: $PUBLIC_URL ($TLS_MODE)" seturl "Change public URL" get "Get a Let's Encrypt certificate" \
+    renew "Renew certificates" status "Certificate status"); do
+    case "$c" in
+      seturl) u=$(ui_input "Public URL" "New public URL (https://host or http://ip):" "$PUBLIC_URL") && act cmd_set_url "$u" ;;
+      get) act cmd_tls get ;;
+      renew) act cmd_tls renew ;;
+      status) show_cmd "TLS status" cmd_tls status ;;
+    esac
+  done
+}
+
+menu_backups() {
+  local c f args
+  while c=$(ui_menu "Backups" "Last: $(last_backup_text)" now "Back up now" list "List backups" restore "Restore a backup"); do
+    case "$c" in
+      now) act cmd_backup ;;
+      list) show_cmd "Backups" cmd_backups ;;
+      restore)
+        args=()
+        while IFS= read -r f; do args+=("$(basename "$f")" "$(du -h "$f" | cut -f1)"); done \
+          < <(find "$BACKUP_DIR" -maxdepth 1 -name 'sunsea-db-*.dump' -printf '%T@ %p\n' | sort -nr | cut -d' ' -f2-)
+        [[ ${#args[@]} -gt 0 ]] || { ui_msg "Restore" "No backups found."; continue; }
+        f=$(ui_menu "Restore" "Choose a database backup:" "${args[@]}") && act cmd_restore "$f" ;;
+    esac
+  done
+}
+
+menu_logs() {
+  local c
+  while c=$(ui_menu "Logs" "View the last 500 lines" backend "Backend" nginx "nginx (error + access)" db "PostgreSQL" health "Health watchdog" install "Install log"); do
+    show_cmd "Log: $c" cmd_logs_dump "$c"
+  done
+}
+cmd_logs_dump() { # non-following, no exec
+  case "$1" in
+    backend) journalctl -u sunsea-backend -n 500 --no-pager ;;
+    health) journalctl -t sunsea-health -n 500 --no-pager ;;
+    install) tail -n 500 "$INSTALL_LOG" ;;
+    nginx) tail -n 250 /var/log/nginx/sunsea.error.log; echo "----- access -----"; tail -n 250 /var/log/nginx/sunsea.access.log ;;
+    db) if compgen -G '/var/log/postgresql/*.log' >/dev/null; then tail -n 500 /var/log/postgresql/*.log; else journalctl -u 'postgresql*' -n 500 --no-pager; fi ;;
+  esac
+}
+
+menu_remote() {
+  local c n
+  while c=$(ui_menu "Remote access" "Support user: $ADMIN_USER" add "Add SSH key" list "List SSH keys" remove "Remove SSH key" \
+    tsup "Tailscale: connect (auth key)" tsstat "Tailscale: status" ips "Show IP addresses"); do
+    case "$c" in
+      add) act cmd_ssh_key add ;;
+      list) show_cmd "SSH keys" cmd_ssh_key list ;;
+      remove) n=$(ui_input "Remove key" "Key number (see list):" "") && act cmd_ssh_key remove "$n" ;;
+      tsup) act cmd_tailscale up ;;
+      tsstat) show_cmd "Tailscale" cmd_tailscale status ;;
+      ips) show_cmd "IP addresses" ip -br addr ;;
+    esac
+  done
+}
+
+menu_services() {
+  local c t
+  while c=$(ui_menu "Services" "Control services" restart "Restart" stop "Stop" start "Start"); do
+    t=$(ui_menu "Services: $c" "Which service?" all "Everything" backend "Backend" nginx "nginx" db "PostgreSQL") || continue
+    act cmd_service "$c" "$t"
+  done
+}
+
+menu_firewall() {
+  local c p
+  while c=$(ui_menu "Firewall" "ufw rules" show "Show rules" open "Open a port" close "Close a port"); do
+    case "$c" in
+      show) show_cmd "Firewall" cmd_firewall show ;;
+      open | close) p=$(ui_input "Firewall" "Port (e.g. 8080 or 8080/tcp):" "") && act cmd_firewall "$c" "$p" ;;
+    esac
+  done
+}
+
+menu_update() {
+  local c
+  while c=$(ui_menu "Update / Rollback" "Version: $(version_string)" update "Update to the latest version" rollback "Roll back to the previous version"); do
+    case "$c" in
+      update) act cmd_update ;;
+      rollback) act cmd_rollback ;;
+    esac
+  done
+}
+
+status_and_doctor() { cmd_status; echo; cmd_doctor; }
+
+cmd_menu() {
+  require_installed
+  interactive || { cmd_help; return 0; }
+  ui_init
+  [[ $UI_MODE == whiptail ]] || warn "whiptail not installed (apt-get install whiptail); using plain prompts"
+  local c
+  while c=$(ui_menu "SUNSEA ERP - $(hostname -s)" "$PUBLIC_URL   |   $(version_string)   |   uploads: $(uploads_size)" \
+    status "Status & Doctor" users "Users" admin "Admin credentials" smtp "Email / SMTP settings" images "Image storage (local / ImageKit)" \
+    tls "Domain / URL & TLS" backups "Backups" logs "Logs viewer" update "Update / Rollback" remote "Remote access" \
+    services "Services (restart / stop / start)" bundle "Support bundle" firewall "Firewall"); do
+    case "$c" in
+      status) show_cmd "Status & Doctor" status_and_doctor ;;
+      users) menu_users ;;
+      admin) menu_admin ;;
+      smtp) act cmd_smtp set ;;
+      images)
+        c=$(ui_menu "Image storage" "Current: $(env_get STORAGE_DRIVER)" local "Use local storage on this server" ik "Use ImageKit cloud storage" mig "Migrate ImageKit images to local (dry run)") || continue
+        case "$c" in local) act cmd_imagekit local ;; ik) act cmd_imagekit set ;; mig) act cmd_migrate_images ;; esac ;;
+      tls) menu_tls ;;
+      backups) menu_backups ;;
+      logs) menu_logs ;;
+      update) menu_update ;;
+      remote) menu_remote ;;
+      services) menu_services ;;
+      bundle) act cmd_support_bundle ;;
+      firewall) menu_firewall ;;
+    esac
+  done
+}
+
+# =============================================================================
+# help / dispatch
+# =============================================================================
+cmd_help() {
+  cat <<'EOF'
+sunsea - SUNSEA ERP operations
+
+  status                       services, ports, URL, version, disk/memory, last backup
+  doctor [--quiet]             health checklist with fix hints (non-zero exit on failure)
+  logs [backend|nginx|db|install|health|all] [-f] [-n N]
+  restart|start|stop [backend|nginx|db|all]
+  update [--branch X] [--ref SHA] [--force]
+                               backup, pull, rebuild, db push, restart; auto-rollback on failure
+  rollback [-y]                go back to the commit recorded before the last update
+  backup | backups | restore <file> [-y]
+  env [show|edit]              show (secrets masked) or edit .env and restart the backend
+  set-url <http(s)://host>     change the public URL (rebuilds the frontend, updates nginx)
+  db-shell                     psql as the application user
+  db-push [--accept-data-loss] apply the Prisma schema (backup first)
+  reset-admin-password [user]  generate and set a new ERP admin password
+  support-bundle               redacted diagnostics tarball in /tmp for remote support
+  users list|roles|add|passwd|role|set|disable|enable|delete
+                               ERP login accounts (last admin is protected)
+  smtp [show|set]              outgoing email settings
+  imagekit [show|local|set]    image storage: local disk (default) or ImageKit
+  migrate-images [--apply]     copy ImageKit images to local storage (backup first with --apply)
+  tls [status|get <domain> <email>|renew]
+  ssh-key list|add|remove      SSH keys of the support user
+  tailscale [status|ip|up <key>]
+  firewall [show|open <port>|close <port>]
+  (no arguments)               interactive menu
+  version | help
+EOF
+}
+
+main() {
+  local cmd=${1:-menu}
+  [[ $# -gt 0 ]] && shift
+  case "$cmd" in
+    help | -h | --help) cmd_help; return 0 ;;
+    version | -v | --version) cmd_version; return 0 ;;
+  esac
+  ensure_root "$cmd" "$@"
+  case "$cmd" in
+    status) cmd_status ;;
+    motd) cmd_motd ;;
+    doctor) cmd_doctor "$@" ;;
+    logs) cmd_logs "$@" ;;
+    restart | start | stop) cmd_service "$cmd" "${1:-all}" ;;
+    update) cmd_update "$@" ;;
+    rollback) cmd_rollback "$@" ;;
+    backup) cmd_backup ;;
+    backups) cmd_backups ;;
+    restore) cmd_restore "$@" ;;
+    env) cmd_env "$@" ;;
+    set-url) cmd_set_url "$@" ;;
+    db-shell) cmd_db_shell ;;
+    db-push) cmd_db_push "$@" ;;
+    reset-admin-password) cmd_reset_admin_password "$@" ;;
+    support-bundle) cmd_support_bundle ;;
+    users) cmd_users "$@" ;;
+    smtp) cmd_smtp "$@" ;;
+    imagekit) cmd_imagekit "$@" ;;
+    migrate-images) cmd_migrate_images "$@" ;;
+    tls) cmd_tls "$@" ;;
+    ssh-key) cmd_ssh_key "$@" ;;
+    tailscale) cmd_tailscale "$@" ;;
+    firewall) cmd_firewall "$@" ;;
+    menu) cmd_menu ;;
+    *) err "unknown command '$cmd'"; cmd_help; return 2 ;;
+  esac
+}
+
+main "$@"
