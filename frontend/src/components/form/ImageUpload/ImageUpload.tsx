@@ -1,5 +1,6 @@
 import React from "react";
 import { FaCloudUploadAlt, FaCheckCircle } from "react-icons/fa";
+import { getImageUrl } from "../../../utils/ImageUrls";
 import "./ImageUpload.css";
 
 interface ImageUploadProps {
@@ -17,7 +18,7 @@ const ImageUpload: React.FC<ImageUploadProps> = ({ label, name, currentImageUrl,
 
   React.useEffect(() => {
     if (currentImageUrl && !fileName) {
-      setPreviewUrl(currentImageUrl);
+      setPreviewUrl(getImageUrl(currentImageUrl));
     }
   }, [currentImageUrl, fileName]);
 

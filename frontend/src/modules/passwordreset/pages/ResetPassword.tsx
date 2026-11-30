@@ -20,6 +20,7 @@ import TextInput from "../../../components/form/TextInput/TextInput";
 import Button from "../../../components/ui/Button/Button";
 import authService from "../../../services/authService";
 import { useFormKeyboardNav } from "../../../hooks/useFormKeyboardNav";
+import { getImageUrl } from "../../../utils/ImageUrls";
 
 type Step = "EMAIL" | "OTP" | "PASSWORD" | "SUCCESS";
 
@@ -79,7 +80,7 @@ const ResetPassword = () => {
     }, [step]);
 
     // Company logo resolution from API with robust fallback to /loaderimage.png and Logo
-    const logoSrc = company?.logoUrl?.trim() ? company.logoUrl : "/loaderimage.png";
+    const logoSrc = company?.logoUrl?.trim() ? getImageUrl(company.logoUrl) : "/loaderimage.png";
     const companyDisplayName = company?.companyName && company.companyName !== "Default Company" ? company.companyName : "Sun Sea ERP";
 
     const handleLogoError = (e: React.SyntheticEvent<HTMLImageElement>) => {

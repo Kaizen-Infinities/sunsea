@@ -16,7 +16,21 @@ if (isProduction) {
 }
 
 /** CORS Configuration*/
-app.use("/uploads", express.static(path.join(__dirname, "../uploads")));
+// Uploaded files (local storage driver). Files have unique UUID names, so they are immutable.
+app.use(
+  "/uploads",
+  express.static(env.UPLOAD_DIR, {
+    fallthrough: true,
+    dotfiles: "deny",
+    index: false,
+    maxAge: "365d",
+    immutable: true,
+    setHeaders: (res) => {
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+    },
+  })
+);
 
 // Build CORS origin list from environment variables
 const allowedOrigins = [

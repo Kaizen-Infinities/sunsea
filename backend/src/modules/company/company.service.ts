@@ -1,7 +1,7 @@
 import { prisma } from "../../config/prisma";
 import { logAudit } from "../../utils/auditLog.util";
 import { ApiError } from "../../utils/ApiError";
-import { uploadToImageKit } from "../../utils/Imagekit";
+import { saveFile } from "../../services/storage";
 import { UpdateCompanyInput } from "./company.validation";
 import fs from "fs";
 import path from "path";
@@ -60,31 +60,13 @@ class CompanyService {
     // Check if a new logo file was uploaded
     if (logoFile) {
       const fileName = `logo_${Date.now()}${path.extname(logoFile.originalname)}`;
-      companyData.logoUrl = await uploadToImageKit(logoFile.buffer || logoFile.path, fileName, "/company-logos")
-
-      // Clean up the local temp file after upload
-      if (logoFile.path) {
-        try {
-          fs.unlinkSync(logoFile.path);
-        } catch (err) {
-          console.error("Failed to delete temp file:", logoFile.path, err);
-        }
-      }
+      companyData.logoUrl = (await saveFile({ buffer: logoFile.buffer, originalName: fileName, mimetype: logoFile.mimetype, folder: "company-logos" })).url;
     }
 
     // Check if a new favicon file was uploaded
     if (faviconFile) {
       const fileName = `favicon_${Date.now()}${path.extname(faviconFile.originalname)}`;
-      companyData.faviconUrl = await uploadToImageKit(faviconFile.buffer || faviconFile.path, fileName, "/company-logos")
-
-      // Clean up the local temp file after upload
-      if (faviconFile.path) {
-        try {
-          fs.unlinkSync(faviconFile.path);
-        } catch (err) {
-          console.error("Failed to delete temp file:", faviconFile.path, err);
-        }
-      }
+      companyData.faviconUrl = (await saveFile({ buffer: faviconFile.buffer, originalName: fileName, mimetype: faviconFile.mimetype, folder: "company-logos" })).url;
     }
 
     // Ensure mobile is stored as JSON string if passed as an object or array

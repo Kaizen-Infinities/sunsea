@@ -9,6 +9,7 @@ import Footer from '../common/Footer';
 import ShortcutPanel from '../ui/ShortcutPanel/ShortcutPanel';
 import Calculator from '../ui/Calculator/Calculator';
 import { useGlobalShortcuts } from '../../hooks/useGlobalShortcuts';
+import { getImageUrl } from "../../utils/ImageUrls";
 
 const BaseLayout = () => {
   const [showSidebar, setShowSidebar] = useState(false);
@@ -64,7 +65,7 @@ const BaseLayout = () => {
         link.rel = 'icon';
         document.head.appendChild(link);
       }
-      link.href = company.faviconUrl;
+      link.href = getImageUrl(company.faviconUrl);
     }
   }, [company?.faviconUrl]);
 
