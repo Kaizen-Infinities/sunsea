@@ -80,7 +80,7 @@ Run as root or via sudo (non-root invocations re-run themselves with sudo).
 | `sunsea rollback` | Back to the commit recorded before the last update |
 | `sunsea backup` / `backups` / `restore <file>` | pg_dump -Fc + uploads tar; restore asks for confirmation and takes a safety backup first |
 | `sunsea env [show\|edit]` | `show` masks secrets; `edit` opens `$EDITOR` then restarts the backend |
-| `sunsea set-url <url>` | Change the public URL: updates env + nginx, rebuilds the frontend (URLs are compiled in) |
+| `sunsea set-url <url>` | Change the public URL: updates env + nginx, rebuilds the frontend. The URL is used for email links and CORS; the web app itself uses same-origin URLs |
 | `sunsea db-shell` | `psql` as the app user |
 | `sunsea db-push [--accept-data-loss]` | Apply Prisma schema (backup first) |
 | `sunsea reset-admin-password [user]` | New random password for the ERP admin (table `admins`); prints it, signs out its sessions |
@@ -139,7 +139,7 @@ Start with `sudo sunsea doctor`; every failure prints a `fix:` line. Then:
 |---|---|---|
 | Site down / 502 from nginx | `sunsea doctor`; `sunsea logs backend -n 100` | Backend crashed: bad `.env` (`sunsea env edit`), DB down (`sunsea restart db`), out of memory (`dmesg \| grep -i oom`) |
 | Backend crash-loops | `systemctl status sunsea-backend`; `journalctl -u sunsea-backend -n 200` | `JWT_ACCESS_SECRET` missing/<32 chars, `DATABASE_URL` wrong, schema missing (`sunsea db-push`) |
-| Login/images/WebSocket broken after moving to a new domain/IP | `sunsea env show \| grep URL`; open DevTools network tab | Frontend has the old absolute URL baked in: `sunsea set-url https://new.example` |
+| Login/images/WebSocket broken after moving to a new domain/IP (or opened via a NAT public IP) | `grep VITE_ /opt/sunsea/app/frontend/.env.production`; DevTools network tab | Installs before same-origin builds baked an absolute URL (the LAN IP behind NAT): `sunsea update` or `sunsea set-url http://<public-ip>` rebuilds with relative URLs |
 | `update` failed | Read its output; it already rolled back and says so | Fix cause, retry; `sunsea logs install`; `sunsea rollback` if you want the old version manually |
 | `db push` refused (data loss) | `sunsea backups`, review output | After checking the backup: `sunsea db-push --accept-data-loss` |
 | HTTPS certificate failed/expiring | `sunsea doctor`; `certbot renew --dry-run`; `systemctl status certbot.timer` | DNS A record not pointing here, port 80 blocked; re-run installer with same `--domain/--email` |
