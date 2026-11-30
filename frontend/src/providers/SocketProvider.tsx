@@ -24,8 +24,14 @@ export const SocketProvider: React.FC<SocketProviderProps> = ({ children }) => {
   const [isConnected, setIsConnected] = useState(false);
 
   useEffect(() => {
-    // Get base URL without /api path (e.g. http://localhost:5000)
-    const baseUrl = import.meta.env.VITE_IMAGE_URL || import.meta.env.VITE_API_URL?.replace('/api', '') || "http://localhost:5000";
+    // Base URL without the /api path (e.g. http://localhost:5000). A relative VITE_API_URL
+    // ("/api", used by server installs) means the backend is same-origin behind nginx, so the
+    // page works from any address it is opened at (LAN IP, public IP behind NAT, domain).
+    const apiUrl: string | undefined = import.meta.env.VITE_API_URL;
+    const baseUrl =
+      import.meta.env.VITE_IMAGE_URL ||
+      apiUrl?.replace(/\/api\/?$/, "") ||
+      (apiUrl ? window.location.origin : "http://localhost:5000");
 
     // Initialize Socket.io connection.
     // Perf tuning:
