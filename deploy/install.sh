@@ -2,7 +2,7 @@
 # =============================================================================
 # SUNSEA ERP - one-command installer for Debian 12/13
 #
-#   curl -fsSL https://raw.githubusercontent.com/THeK1DUNBXR/sunsea/main/deploy/install.sh \
+#   curl -fsSL https://raw.githubusercontent.com/Kaizen-Infinities/sunsea/main/deploy/install.sh \
 #     | sudo bash -s -- [flags]
 #   sudo bash deploy/install.sh [flags]          (from a checkout)
 #
@@ -49,7 +49,7 @@ EMAIL=""
 PUBLIC_URL=""
 PUBLIC_URL_EXPLICIT=0
 BRANCH="main"
-REPO="https://github.com/THeK1DUNBXR/sunsea"
+REPO="https://github.com/Kaizen-Infinities/sunsea"
 SOURCE="git"
 ADMIN_USER="sunsea-admin"
 SELF_SIGNED=0
@@ -57,6 +57,7 @@ SKIP_FIREWALL=0
 BACKUP_KEEP=14
 APP_ADMIN_EMAIL=""
 TLS_MODE="none"
+REPO_MIGRATED=0
 # flag-only (never persisted)
 GIT_TOKEN=""
 SSH_KEYS=()
@@ -1534,7 +1535,7 @@ step_services() {
   write_if_changed 644 root:root /etc/systemd/system/sunsea-backend.service <<'EOF' || true
 [Unit]
 Description=SUNSEA ERP backend (Node.js)
-Documentation=https://github.com/THeK1DUNBXR/sunsea
+Documentation=https://github.com/Kaizen-Infinities/sunsea
 After=network-online.target postgresql.service
 Wants=network-online.target postgresql.service
 StartLimitIntervalSec=0
@@ -1865,6 +1866,7 @@ main() {
   [[ $EUID -eq 0 ]] || { echo "Must run as root (use: sudo bash install.sh ...)" >&2; exit 1; }
   detect_local_checkout
   setup_logging
+  if [[ $REPO_MIGRATED -eq 1 ]]; then log "Repository moved: using $REPO (was THeK1DUNBXR/sunsea in $CONF_FILE)"; fi
   validate_args
   export DEBIAN_FRONTEND=noninteractive
   if [[ $ASSUME_YES -ne 1 ]] && tty_available; then INTERACTIVE=1; fi
@@ -1899,6 +1901,14 @@ load_saved_conf() {
   if [[ -f $CONF_FILE ]]; then
     # shellcheck source=/dev/null
     . "$CONF_FILE"
+  fi
+  # The repository moved from THeK1DUNBXR/sunsea to Kaizen-Infinities/sunsea: migrate the URL
+  # saved by older installs (the checkout's origin is reset to $REPO in step_fetch_source).
+  local legacy=${REPO,,}
+  legacy=${legacy%.git}
+  if [[ $legacy == https://github.com/thek1dunbxr/sunsea ]]; then
+    REPO="https://github.com/Kaizen-Infinities/sunsea"
+    REPO_MIGRATED=1
   fi
 }
 

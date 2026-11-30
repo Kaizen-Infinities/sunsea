@@ -7,7 +7,7 @@ firewall, remote-support access. Re-running it upgrades in place and never touch
 ## Install
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/THeK1DUNBXR/sunsea/main/deploy/install.sh \
+curl -fsSL https://raw.githubusercontent.com/Kaizen-Infinities/sunsea/main/deploy/install.sh \
   | sudo bash -s -- --domain erp.client.com --email ops@you.com --ssh-key-url https://github.com/<you>.keys -y
 ```
 

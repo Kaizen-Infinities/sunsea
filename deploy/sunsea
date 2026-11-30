@@ -652,6 +652,20 @@ rollback_to() { # rollback_to <sha>
   deploy_current_tree
 }
 
+# The repository moved from THeK1DUNBXR/sunsea to Kaizen-Infinities/sunsea. Point older
+# checkouts (and install.conf) at the new URL before fetching.
+migrate_repo_url() {
+  local url
+  url=$(git_app remote get-url origin 2>/dev/null) || return 0
+  url=${url,,}
+  url=${url%.git}
+  if [[ $url == https://github.com/thek1dunbxr/sunsea ]]; then
+    git_app remote set-url origin "https://github.com/Kaizen-Infinities/sunsea"
+    conf_set REPO "https://github.com/Kaizen-Infinities/sunsea"
+    info "Repository moved: origin is now https://github.com/Kaizen-Infinities/sunsea"
+  fi
+}
+
 cmd_update() {
   require_installed
   local branch=$BRANCH ref="" force=0 prev new
@@ -671,6 +685,7 @@ cmd_update() {
   exec 9>"$LOCK_FILE"
   flock -n 9 || die "another sunsea update is already running"
 
+  migrate_repo_url
   prev=$(current_sha) || die "cannot read current commit"
   info "Current version: $(version_string)"
   info "Backing up before update ..."
