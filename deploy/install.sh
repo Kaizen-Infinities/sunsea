@@ -771,8 +771,21 @@ wiz_remote() {
           if is_pubkey "$k"; then SSH_KEYS+=("$k"); else ui_msg "SSH key" "That is not a valid OpenSSH public key."; continue; fi
           ;;
         github)
-          gh=$(ui_input_re "SSH key" "GitHub username (keys from https://github.com/<user>.keys):" "" '^[A-Za-z0-9-]{1,39}$' 0 "Enter a GitHub username")
-          SSH_KEY_URL="https://github.com/$gh.keys"
+          gh=$(ui_input_re "SSH key" "Personal GitHub username (keys from https://github.com/<user>.keys):" "" '^[A-Za-z0-9-]{1,39}$' 0 "Enter a GitHub username")
+          # Fetch and validate now, so a wrong name never aborts the install after the summary.
+          local body line n=0
+          body=$(curl -fsSL --max-time 20 "https://github.com/$gh.keys" 2>/dev/null) || body=""
+          while IFS= read -r line; do
+            line=${line%$'\r'}
+            if is_pubkey "$line"; then SSH_KEYS+=("$line"); n=$((n + 1)); fi
+          done <<<"$body"
+          if [[ $n -eq 0 ]]; then
+            ui_msg "SSH key" "No SSH public keys found for GitHub user '$gh'.
+
+This only works for a personal account that has keys under GitHub > Settings > SSH and GPG keys (organizations have none). Paste a key instead, or skip and add one later with: sudo sunsea ssh-key add"
+            continue
+          fi
+          ui_msg "SSH key" "Added $n key(s) from github.com/$gh."
           ;;
       esac
       if [[ $choice == skip ]] || ! ui_yesno "SSH key" "Add another key?" n; then break; fi

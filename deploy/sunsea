@@ -1349,7 +1349,7 @@ cmd_ssh_key() {
         if ! grep -qxF "$line" "$ak"; then printf '%s\n' "$line" >>"$ak"; added=$((added + 1)); fi
       done <<<"$body"
       chown "$ADMIN_USER:$ADMIN_USER" "$ak"; chmod 600 "$ak"
-      [[ $added -gt 0 || -n $key ]] || die "no valid public keys found"
+      [[ $added -gt 0 || -n $key ]] || die "no valid public keys found (a --github name must be a personal account with keys under GitHub > Settings > SSH and GPG keys; organizations have none)"
       good "Added $added key(s) for $ADMIN_USER" ;;
     remove)
       local n=${1:-} force=0 total
