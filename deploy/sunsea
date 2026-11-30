@@ -609,6 +609,323 @@ cmd_restore() {
 }
 
 # =============================================================================
+# migrate-from: import the data of another SUNSEA PostgreSQL database
+# =============================================================================
+mask_url() { # mask_url <url> : hide the password (":pass@" -> ":****@")
+  sed -E 's#^([A-Za-z][A-Za-z0-9+.-]*://[^:/@]*):[^/]*@#\1:****@#' <<<"$1"
+}
+
+urldecode() { printf '%b' "${1//%/\\x}"; }
+
+# Source database connection (filled by parse_src_url, used by srcx)
+SRC_HOST="" SRC_PORT="" SRC_USER="" SRC_PASS="" SRC_DB=""
+declare -A SRC_ENV=()
+parse_src_url() { # parse_src_url <url> : split into SRC_* (libpq reads them from the environment, never argv)
+  local re='^postgres(ql)?://(([^:@/?]*)(:([^@/]*))?@)?([^:/?]+)(:([0-9]+))?(/([^?]*))?(\?(.*))?$'
+  local q kv k v
+  [[ $1 =~ $re ]] || return 1
+  SRC_USER=$(urldecode "${BASH_REMATCH[3]}")
+  SRC_PASS=$(urldecode "${BASH_REMATCH[5]}")
+  SRC_HOST=${BASH_REMATCH[6]}
+  SRC_PORT=${BASH_REMATCH[8]:-5432}
+  SRC_DB=$(urldecode "${BASH_REMATCH[10]}")
+  SRC_DB=${SRC_DB:-${SRC_USER:-postgres}}
+  q=${BASH_REMATCH[12]}
+  SRC_ENV=()
+  while [[ -n $q ]]; do
+    kv=${q%%&*}
+    if [[ $q == *'&'* ]]; then q=${q#*&}; else q=""; fi
+    k=${kv%%=*}
+    v=$(urldecode "${kv#*=}")
+    case "$k" in
+      sslmode) SRC_ENV[PGSSLMODE]=$v ;;
+      sslrootcert) SRC_ENV[PGSSLROOTCERT]=$v ;;
+      sslcert) SRC_ENV[PGSSLCERT]=$v ;;
+      sslkey) SRC_ENV[PGSSLKEY]=$v ;;
+      channel_binding) SRC_ENV[PGCHANNELBINDING]=$v ;;
+      options) SRC_ENV[PGOPTIONS]=$v ;;
+      application_name) SRC_ENV[PGAPPNAME]=$v ;;
+      "" | connect_timeout) ;;
+      *) warn "ignoring unsupported connection option '$k' in the source URL" ;;
+    esac
+  done
+  return 0
+}
+# srcx <cmd...> : run a libpq tool against the SOURCE database
+srcx() {
+  (
+    local k
+    export PGCONNECT_TIMEOUT=15 PGHOST=$SRC_HOST PGPORT=$SRC_PORT PGDATABASE=$SRC_DB
+    [[ -z $SRC_USER ]] || export PGUSER=$SRC_USER
+    [[ -z $SRC_PASS ]] || export PGPASSWORD=$SRC_PASS
+    for k in "${!SRC_ENV[@]}"; do export "$k=${SRC_ENV[$k]}"; done
+    "$@"
+  )
+}
+
+MIG_KEY_TABLES=(admins users customers products vouchers sales_orders)
+print_counts() { # print_counts <srcx|pgx> <tables-list>
+  local runner=$1 list=$2 t n
+  for t in "${MIG_KEY_TABLES[@]}"; do
+    grep -qx "$t" <<<"$list" || continue
+    n=$($runner psql -XtAc "select count(*) from public.\"$t\"" 2>/dev/null | tr -d '[:space:]')
+    printf '    %-14s %s\n' "$t" "${n:-?}"
+  done
+}
+
+newest_pg_major() { # highest installed PostgreSQL major that has pg_dump
+  local d m best=0
+  for d in /usr/lib/postgresql/*/bin/pg_dump; do
+    [[ -x $d ]] || continue
+    m=${d#/usr/lib/postgresql/}
+    m=${m%%/*}
+    [[ $m =~ ^[0-9]+$ && $m -gt $best ]] && best=$m
+  done
+  printf '%s' "$best"
+}
+
+install_pgdg_client() { # install_pgdg_client <major> : postgresql-client-<major> from apt.postgresql.org
+  local major=$1 key list=/etc/apt/sources.list.d/pgdg.list codename
+  have curl || die "curl is required to add the PostgreSQL apt repository"
+  # shellcheck disable=SC1091
+  codename=$(. /etc/os-release 2>/dev/null && printf '%s' "${VERSION_CODENAME:-}")
+  [[ -n $codename ]] || die "Cannot determine the OS codename (VERSION_CODENAME) for the PostgreSQL apt repository"
+  if [[ -d /usr/share/postgresql-common/pgdg ]]; then key=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc; else key=/usr/share/keyrings/pgdg.asc; fi
+  if ! grep -rqs 'apt.postgresql.org' /etc/apt/sources.list /etc/apt/sources.list.d/ 2>/dev/null; then
+    info "Adding the official PostgreSQL (PGDG) apt repository ($codename-pgdg) ..."
+    [[ -s $key ]] || curl -fsSL --max-time 60 -o "$key" https://www.postgresql.org/media/keys/ACCC4CF8.asc || die "Could not download the PGDG signing key"
+    chmod 644 "$key"
+    printf 'deb [signed-by=%s] https://apt.postgresql.org/pub/repos/apt %s-pgdg main\n' "$key" "$codename" >"$list"
+  fi
+  info "Installing postgresql-client-$major (the source server is newer than the local client tools) ..."
+  export DEBIAN_FRONTEND=noninteractive
+  apt-get update -qq || warn "apt-get update reported problems"
+  apt-get install -y -qq --no-install-recommends "postgresql-client-$major" || die "Could not install postgresql-client-$major"
+}
+
+PG_BIN=""
+ensure_pg_client() { # ensure_pg_client <source-major> : sets PG_BIN to a bin dir whose pg_dump can read the source
+  local have_major
+  have_major=$(newest_pg_major)
+  if [[ $have_major -lt $1 ]]; then
+    install_pgdg_client "$1"
+    have_major=$(newest_pg_major)
+  fi
+  [[ $have_major -ge $1 ]] || die "No pg_dump >= $1 available (found: ${have_major:-none}); install postgresql-client-$1 manually"
+  PG_BIN=/usr/lib/postgresql/$have_major/bin
+  [[ -x $PG_BIN/pg_restore ]] || die "$PG_BIN/pg_restore is missing"
+}
+
+# Drop what breaks on an older local server or clashes with our own schema creation.
+filter_restore_sql() {
+  grep -v -E -e '^SET transaction_timeout' -e '^CREATE SCHEMA public;' -e '^COMMENT ON SCHEMA public ' \
+    -e '^\\(un)?restrict ' || [[ $? -eq 1 ]]
+}
+
+migrate_uploads() { # migrate_uploads <dir|.tar.gz> : copy into the uploads dir, never deleting anything
+  local src=$1 ud dir tmp="" n
+  ud=$(env_get UPLOAD_DIR)
+  ud=${ud:-$UPLOADS_DIR}
+  if [[ -d $src ]]; then
+    dir=$src
+  elif [[ -f $src && $src =~ \.(tar\.gz|tgz)$ ]]; then
+    tmp=$(mktemp -d)
+    info "Extracting $src ..."
+    if ! tar --no-same-owner -xzf "$src" -C "$tmp"; then rm -rf "$tmp"; warn "Could not extract $src"; return 1; fi
+    dir=$tmp
+    if [[ -d $tmp/uploads ]]; then dir=$tmp/uploads
+    else
+      n=$(find "$tmp" -maxdepth 3 -type d -name uploads | head -n1)
+      [[ -z $n ]] || dir=$n
+    fi
+  else
+    warn "--uploads: '$src' is neither a directory nor a .tar.gz/.tgz file; images were NOT copied"
+    return 1
+  fi
+  install -d -m 755 -o "$APP_USER" -g "$APP_USER" "$ud"
+  n=$(find "$dir" -type f | wc -l)
+  info "Copying $n uploaded file(s) into $ud ..."
+  if have rsync; then rsync -rt --no-links "$dir"/ "$ud"/ || { [[ -z $tmp ]] || rm -rf "$tmp"; warn "Copying uploads failed"; return 1; }
+  else
+    cp -a "$dir"/. "$ud"/ || { [[ -z $tmp ]] || rm -rf "$tmp"; warn "Copying uploads failed"; return 1; }
+    find "$ud" -type l -delete       # rsync skips symlinks; keep the fallback equivalent
+  fi
+  [[ -z $tmp ]] || rm -rf "$tmp"
+  chown -R "$APP_USER:$APP_USER" "$ud"
+  find "$ud" -type d -exec chmod 755 {} +
+  find "$ud" -type f -exec chmod 644 {} +
+  good "Uploads copied ($n files)"
+}
+
+cmd_migrate_from() {
+  require_installed
+  local urlstdin=0 dry=0 uploads="" url="" jwt=${SUNSEA_SOURCE_JWT_SECRET:-}
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --url-stdin) urlstdin=1 ;;
+      --uploads) shift; uploads=${1:-}; [[ -n $uploads ]] || die "--uploads needs a value" ;;
+      --dry-run) dry=1 ;;
+      -y | --yes) ASSUME_YES=1 ;;
+      *) die "usage: sunsea migrate-from [--url-stdin] [--uploads <dir|tar.gz>] [--dry-run] [-y]   (env: SUNSEA_SOURCE_DATABASE_URL, SUNSEA_SOURCE_JWT_SECRET)" ;;
+    esac
+    shift
+  done
+  [[ -z $uploads || -e $uploads ]] || die "--uploads: no such file or directory: $uploads"
+  [[ -z $jwt || ${#jwt} -ge 32 ]] || die "SUNSEA_SOURCE_JWT_SECRET must be at least 32 characters"
+  have psql || die "psql is not installed"
+
+  # --- source URL: stdin, environment, or a silent prompt (never argv) ---
+  if [[ $urlstdin -eq 1 ]]; then
+    IFS= read -r url || true
+  else
+    url=${SUNSEA_SOURCE_DATABASE_URL:-}
+  fi
+  if [[ -z $url ]]; then
+    interactive || die "No source database URL: use --url-stdin or set SUNSEA_SOURCE_DATABASE_URL"
+    ui_init
+    url=$(ui_secret "Migrate" "Source PostgreSQL URL (postgresql://user:pass@host/db?sslmode=require)") || die "Aborted"
+  fi
+  url=${url//[$'\r\n']/}
+  url=${url#psql }                       # accept Neon's copy-paste: psql 'postgresql://...'
+  url=${url#[\'\"]}
+  url=${url%[\'\"]}
+  url=${url#"${url%%[![:space:]]*}"}
+  url=${url%"${url##*[![:space:]]}"}
+  [[ $url =~ ^postgres(ql)?:// ]] || die "The source URL must start with postgres:// or postgresql://"
+  parse_src_url "$url" || die "Cannot parse the source URL: $(mask_url "$url")"
+  local murl
+  murl=$(mask_url "$url")
+
+  load_db || exit 1
+  exec 9>"$LOCK_FILE"
+  flock -n 9 || die "another sunsea update/migration is already running"
+
+  # --- connect + sanity check ---
+  info "Connecting to $murl ..."
+  local vnum out tables nt size
+  if ! out=$(srcx psql -XtAc 'show server_version_num' 2>&1); then
+    err "Cannot connect to the source database: $murl"
+    printf '%s\n' "$out" >&2
+    echo "Hints: Neon and most cloud databases need TLS (add ?sslmode=require); check the password, the" >&2
+    echo "database name, and any firewall / IP allow-list on the source (allow this server's public IP)." >&2
+    exit 1
+  fi
+  vnum=$(tr -d '[:space:]' <<<"$out")
+  [[ $vnum =~ ^[0-9]+$ ]] || die "Unexpected answer from the source database: $out"
+  local smajor=$((vnum / 10000))
+  tables=$(srcx psql -XtAc "select table_name from information_schema.tables where table_schema='public' and table_type='BASE TABLE' order by 1" 2>/dev/null) \
+    || die "Could not list the tables of the source database"
+  nt=$(grep -c . <<<"$tables" || true)
+  grep -qx admins <<<"$tables" || die "The source does not look like a SUNSEA database (no public.admins table, $nt tables found)"
+  local core=0 t
+  for t in users customers products vouchers sales_orders; do
+    if grep -qx "$t" <<<"$tables"; then core=$((core + 1)); fi
+  done
+  [[ $core -ge 3 ]] || die "The source does not look like a SUNSEA database (only $core of 5 core tables present)"
+  size=$(srcx psql -XtAc 'select pg_size_pretty(pg_database_size(current_database()))' 2>/dev/null | tr -d '\n')
+  echo "Source database : $murl"
+  echo "  PostgreSQL    : $smajor (server_version_num $vnum)   size: ${size:-?}   tables: $nt"
+  echo "  Row counts:"
+  print_counts srcx "$tables"
+  if [[ $dry -eq 1 ]]; then good "Dry run: nothing was changed."; return 0; fi
+
+  # --- client tools matching the source version ---
+  ensure_pg_client "$smajor"
+  info "Using $PG_BIN/pg_dump ($("$PG_BIN/pg_dump" --version))"
+
+  echo
+  echo "This REPLACES all data in this server's database '$DB_NAME' with the data from $murl."
+  echo "Logins become those of the source system (the local admin account is replaced)."
+  confirm "Stop the backend and migrate now?" || die "Aborted"
+
+  local ts dump log sqlf
+  ts=$(date +%Y%m%d-%H%M%S)
+  info "Taking a safety backup of the current state first ..."
+  do_backup || die "Safety backup failed; refusing to migrate"
+  local safety=$LAST_BACKUP_DB
+  good "Safety backup: $safety"
+
+  dump="$BACKUP_DIR/migrate-source-$ts.dump"
+  log="$BACKUP_DIR/migrate-$ts.log"
+  sqlf="$BACKUP_DIR/.migrate-restore-$ts.sql"
+  info "Dumping the source database (this can take a while) ..."
+  if ! ( umask 077; srcx "$PG_BIN/pg_dump" --format=custom --no-owner --no-acl --schema=public -f "$dump.part" ); then
+    rm -f "$dump.part"
+    die "pg_dump of the source failed (nothing was changed locally)"
+  fi
+  mv "$dump.part" "$dump"
+  chmod 600 "$dump"
+  good "Source dump: $dump ($(du -h "$dump" | cut -f1))"
+
+  # Build the SQL first so a failing pg_restore can never lead to a half-applied stream.
+  if ! ( umask 077
+         { printf 'DROP SCHEMA IF EXISTS public CASCADE;\nCREATE SCHEMA public;\n'
+           "$PG_BIN/pg_restore" --no-owner --no-acl -f - "$dump" | filter_restore_sql
+         } >"$sqlf" ); then
+    rm -f "$sqlf"
+    die "pg_restore could not read the dump (nothing was changed locally)"
+  fi
+
+  systemctl stop sunsea-backend
+  info "Replacing the local data (single transaction) ..."
+  if ! ( umask 077; pgx psql -X -q -v ON_ERROR_STOP=1 --single-transaction -f "$sqlf" ) >"$log" 2>&1; then
+    rm -f "$sqlf"
+    err "Restore failed; the transaction was rolled back and the previous data is intact. Restarting backend."
+    tail -n 15 "$log" >&2
+    echo "Full log: $log" >&2
+    systemctl start sunsea-backend
+    exit 1
+  fi
+  rm -f "$sqlf"
+  good "Data replaced (log: $log)"
+
+  # --- schema upgrade to this app version ---
+  local pushfail=0
+  info "Applying the current schema (prisma db push) ..."
+  if ! db_push; then
+    pushfail=1
+    warn "Schema update did not complete (see output above)."
+  fi
+
+  # --- uploads ---
+  if [[ -n $uploads ]]; then
+    migrate_uploads "$uploads" || true
+  else
+    echo "Note: images stored on the old server's disk (/uploads/...) must be copied:"
+    echo "  sunsea migrate-from ... --uploads <dir|tar.gz>   (or rsync them into $(env_get UPLOAD_DIR))."
+    echo "  ImageKit URLs keep working."
+  fi
+
+  # --- JWT secret ---
+  if [[ -n $jwt ]]; then
+    env_set JWT_ACCESS_SECRET "$jwt" "$ENV_FILE"
+    echo "JWT_ACCESS_SECRET replaced with the source's (all users are logged out; stored WhatsApp tokens decrypt again)."
+  else
+    echo "Note: WhatsApp access tokens are encrypted with JWT_ACCESS_SECRET; re-enter them in the app, or re-run with"
+    echo "  SUNSEA_SOURCE_JWT_SECRET=<old secret> to carry the old key over."
+  fi
+
+  systemctl start sunsea-backend
+  if health_wait 90; then good "Backend healthy"; else warn "Backend not answering: sunsea logs backend -n 100"; fi
+
+  echo
+  echo "Local database now:"
+  print_counts pgx "$(pgx psql -XtAc "select table_name from information_schema.tables where table_schema='public'" 2>/dev/null)"
+  echo "Undo: sunsea restore $safety"
+  echo "Source dump kept: $dump"
+  if [[ $pushfail -eq 1 ]]; then
+    if [[ $DB_PUSH_DATALOSS -eq 1 ]]; then
+      err "The schema update would LOSE DATA and was NOT applied. Review the output above, then either run"
+      err "  sunsea db-push --accept-data-loss      or undo with: sunsea restore $safety"
+    else
+      err "The schema update failed (output above). Fix the cause and run: sunsea db-push   -- or undo with: sunsea restore $safety"
+    fi
+    exit 1
+  fi
+  good "Migration complete. Log in with the accounts of the source system."
+}
+
+# =============================================================================
 # update / rollback
 # =============================================================================
 fetch_and_checkout() { # fetch_and_checkout <branch> <ref|"">
@@ -1349,7 +1666,7 @@ cmd_ssh_key() {
         if ! grep -qxF "$line" "$ak"; then printf '%s\n' "$line" >>"$ak"; added=$((added + 1)); fi
       done <<<"$body"
       chown "$ADMIN_USER:$ADMIN_USER" "$ak"; chmod 600 "$ak"
-      [[ $added -gt 0 || -n $key ]] || die "no valid public keys found"
+      [[ $added -gt 0 || -n $key ]] || die "no valid public keys found (a --github name must be a personal account with keys under GitHub > Settings > SSH and GPG keys; organizations have none)"
       good "Added $added key(s) for $ADMIN_USER" ;;
     remove)
       local n=${1:-} force=0 total
@@ -1462,9 +1779,23 @@ menu_tls() {
   done
 }
 
+migrate_run() { # migrate_run <uploads-path|""> <old-jwt-secret|"">
+  local a=()
+  [[ -z $1 ]] || a=(--uploads "$1")
+  SUNSEA_SOURCE_JWT_SECRET=${2:-${SUNSEA_SOURCE_JWT_SECRET:-}} cmd_migrate_from "${a[@]}"
+}
+menu_migrate() {
+  local up jwt
+  ui_msg "Migrate" "Replace ALL data on this server with the data of another SUNSEA database (e.g. the old cloud/Neon database).
+Logins become those of the source system. A safety backup is taken first (undo: sunsea restore)."
+  up=$(ui_input "Migrate" "Uploads directory or .tar.gz from the old server (empty = skip):" "") || up=""
+  jwt=$(ui_secret "Migrate" "JWT_ACCESS_SECRET of the old server (empty = skip; keeps WhatsApp tokens readable):") || jwt=""
+  act migrate_run "$up" "$jwt"
+}
+
 menu_backups() {
   local c f args
-  while c=$(ui_menu "Backups" "Last: $(last_backup_text)" now "Back up now" list "List backups" restore "Restore a backup"); do
+  while c=$(ui_menu "Backups" "Last: $(last_backup_text)" now "Back up now" list "List backups" restore "Restore a backup" migrate "Migrate from another SUNSEA database"); do
     case "$c" in
       now) act cmd_backup ;;
       list) show_cmd "Backups" cmd_backups ;;
@@ -1474,6 +1805,7 @@ menu_backups() {
           < <(find "$BACKUP_DIR" -maxdepth 1 -name 'sunsea-db-*.dump' -printf '%T@ %p\n' | sort -nr | cut -d' ' -f2-)
         [[ ${#args[@]} -gt 0 ]] || { ui_msg "Restore" "No backups found."; continue; }
         f=$(ui_menu "Restore" "Choose a database backup:" "${args[@]}") && act cmd_restore "$f" ;;
+      migrate) menu_migrate ;;
     esac
   done
 }
@@ -1584,6 +1916,10 @@ sunsea - SUNSEA ERP operations
                                backup, pull, rebuild, db push, restart; auto-rollback on failure
   rollback [-y]                go back to the commit recorded before the last update
   backup | backups | restore <file> [-y]
+  migrate-from [--url-stdin] [--uploads <dir|tar.gz>] [--dry-run] [-y]
+                               replace local data with another SUNSEA database (e.g. Neon);
+                               URL via stdin or env SUNSEA_SOURCE_DATABASE_URL, optional
+                               SUNSEA_SOURCE_JWT_SECRET; safety backup first (undo: restore)
   env [show|edit]              show (secrets masked) or edit .env and restart the backend
   set-url <http(s)://host>     change the public URL (rebuilds the frontend, updates nginx)
   db-shell                     psql as the application user
@@ -1623,6 +1959,7 @@ main() {
     backup) cmd_backup ;;
     backups) cmd_backups ;;
     restore) cmd_restore "$@" ;;
+    migrate-from) cmd_migrate_from "$@" ;;
     env) cmd_env "$@" ;;
     set-url) cmd_set_url "$@" ;;
     db-shell) cmd_db_shell ;;
