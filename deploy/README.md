@@ -32,7 +32,6 @@ only). Credentials are also saved in `/root/sunsea-credentials.txt` (mode 600).
 | `--domain NAME` / `--email ADDR` | With both: Let's Encrypt via certbot, HTTP->HTTPS redirect, auto-renew. Domain alone: HTTP with that server_name |
 | `--public-url URL` | Override public URL (`http(s)://host[:port]`, no path). Default `https://<domain>` or `http://<server IPv4>` |
 | `--self-signed` | LAN-only HTTPS with a self-signed certificate |
-| `--cloudflare-tunnel HOST` | Public access through a Cloudflare Tunnel (see below). Token via `SUNSEA_CF_TUNNEL_TOKEN` (env only). Conflicts with `--self-signed` and `--email`; 80/443 are not opened in ufw |
 | `--branch B` (main) / `--repo URL` | What to deploy |
 | `--git-token T` | Private repo: stored in `/etc/sunsea/git-credentials` (600) and used through a git credential helper, so `sunsea update` works; never echoed |
 | `--source local` | Deploy the checkout the script lives in instead of cloning |
@@ -84,7 +83,6 @@ Run as root or via sudo (non-root invocations re-run themselves with sudo).
 | `sunsea db-shell` | `psql` as the app user |
 | `sunsea db-push [--accept-data-loss]` | Apply Prisma schema (backup first) |
 | `sunsea reset-admin-password [user]` | New random password for the ERP admin (table `admins`); prints it, signs out its sessions |
-| `sunsea tunnel [status\|token [--token-stdin]\|restart]` | Cloudflare Tunnel: unit state + last log lines, replace the token (read from stdin/prompt, never argv), restart. `sunsea logs tunnel` shows its log |
 | `sunsea support-bundle` | Redacted `.tar.gz` in `/tmp` for remote support; prints an `scp` hint |
 
 ## Remote access for support (choose at least one)
@@ -95,24 +93,6 @@ Run as root or via sudo (non-root invocations re-run themselves with sudo).
 2. **SSH keys** - `--ssh-key "ssh-ed25519 AAAA..."` or `--ssh-key-url https://github.com/<you>.keys`. Needs the server's SSH port reachable (port-forward at the client site).
    Add `--harden-ssh` once you have confirmed key login works in a second terminal (re-run the installer with the same flags plus `--harden-ssh`).
 3. Without either, support is only possible through someone on site: run `sunsea support-bundle` and send the file.
-
-## Cloudflare Tunnel (no open ports)
-
-A remotely-managed tunnel: `cloudflared` on the server dials out to Cloudflare, so no inbound ports are needed
-(ufw keeps 80/443 closed). nginx keeps serving plain HTTP on :80 and Cloudflare terminates TLS.
-
-1. Cloudflare Zero Trust dashboard > Networks > Tunnels > Create tunnel > Cloudflared. Copy the token from the install command shown.
-2. Add a public hostname (e.g. `erp.example.com`) with service `HTTP` -> `localhost:80`.
-3. Run the installer (or pick "Cloudflare Tunnel" in the wizard):
-
-```bash
-SUNSEA_CF_TUNNEL_TOKEN=eyJ... sudo -E bash install.sh --cloudflare-tunnel erp.example.com -y
-```
-
-The token is stored in `/etc/sunsea/cloudflared.env` (600) and used by the `sunsea-cloudflared` systemd unit; it never appears
-in argv or `install.conf`. Re-runs keep the existing token if `SUNSEA_CF_TUNNEL_TOKEN` is not set. Rotate it with `sunsea tunnel token`.
-Recommended in Cloudflare: SSL/TLS > Edge Certificates > **Always Use HTTPS**. If you change the hostname later, update it in the
-dashboard too (`sunsea set-url` only changes the server side).
 
 ## Troubleshooting playbook
 
@@ -126,7 +106,6 @@ Start with `sudo sunsea doctor`; every failure prints a `fix:` line. Then:
 | `update` failed | Read its output; it already rolled back and says so | Fix cause, retry; `sunsea logs install`; `sunsea rollback` if you want the old version manually |
 | `db push` refused (data loss) | `sunsea backups`, review output | After checking the backup: `sunsea db-push --accept-data-loss` |
 | HTTPS certificate failed/expiring | `sunsea doctor`; `certbot renew --dry-run`; `systemctl status certbot.timer` | DNS A record not pointing here, port 80 blocked; re-run installer with same `--domain/--email` |
-| Cloudflare error 502 / 1033 on the public hostname | `sunsea tunnel status`; `sunsea logs tunnel -n 100` | Tunnel down (bad/rotated token: `sunsea tunnel token`) or the hostname's service is not `http://localhost:80` in the dashboard |
 | PDF generation fails | `ls -l /usr/bin/chromium`; `sunsea logs backend \| grep -i puppeteer` | Chromium missing, out of RAM/swap (`sunsea status`) |
 | Disk almost full | `df -h`; `du -xh / --max-depth=2 \| sort -h \| tail`; `sunsea backups` | Lower `--backup-keep`, `journalctl --vacuum-size=200M`, `apt-get clean` |
 | Locked out of SSH | Console access; `fail2ban-client status sshd` | `fail2ban-client unban <ip>`; check `/etc/ssh/sshd_config.d/00-sunsea-hardening.conf` |
@@ -141,7 +120,6 @@ Start with `sudo sunsea doctor`; every failure prints a `fix:` line. Then:
 | `/etc/sunsea/backend.env` | Backend environment (640 root:sunsea); `backend/.env` is a symlink to it |
 | `/etc/sunsea/install.conf` | Installer choices (domain, URL, branch, TLS mode, ...) read by `sunsea` |
 | `/etc/sunsea/git-credentials` | Git token for private repos (600, only if `--git-token` used) |
-| `/etc/sunsea/cloudflared.env` | Cloudflare tunnel token `TUNNEL_TOKEN=...` (600 root, only with `--cloudflare-tunnel`); unit `sunsea-cloudflared.service` |
 | `/etc/sunsea/tls/` | Self-signed certificate (`--self-signed`) |
 | `/var/lib/sunsea/uploads` | Uploaded images/files (`UPLOAD_DIR`; `backend/uploads` symlinks here; survives updates; served by nginx) |
 | `/opt/sunsea/app/deploy/sunsea-admin.cjs` | Account-management helper used by the CLI/installer |
