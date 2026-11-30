@@ -2,7 +2,7 @@
 # =============================================================================
 # SUNSEA ERP - one-command installer for Debian 12/13
 #
-#   curl -fsSL https://raw.githubusercontent.com/THeK1DUNBXR/sunsea/main/deploy/install.sh \
+#   curl -fsSL https://raw.githubusercontent.com/Kaizen-Infinities/sunsea/main/deploy/install.sh \
 #     | sudo bash -s -- [flags]
 #   sudo bash deploy/install.sh [flags]          (from a checkout)
 #
@@ -49,7 +49,7 @@ EMAIL=""
 PUBLIC_URL=""
 PUBLIC_URL_EXPLICIT=0
 BRANCH="main"
-REPO="https://github.com/THeK1DUNBXR/sunsea"
+REPO="https://github.com/Kaizen-Infinities/sunsea"
 SOURCE="git"
 ADMIN_USER="sunsea-admin"
 SELF_SIGNED=0
@@ -1506,7 +1506,7 @@ step_services() {
   write_if_changed 644 root:root /etc/systemd/system/sunsea-backend.service <<'EOF' || true
 [Unit]
 Description=SUNSEA ERP backend (Node.js)
-Documentation=https://github.com/THeK1DUNBXR/sunsea
+Documentation=https://github.com/Kaizen-Infinities/sunsea
 After=network-online.target postgresql.service
 Wants=network-online.target postgresql.service
 StartLimitIntervalSec=0
