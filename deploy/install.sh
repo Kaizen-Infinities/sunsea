@@ -41,6 +41,9 @@ readonly DB_USER="sunsea"
 readonly APP_PORT=5000
 readonly CF_ENV_FILE="$CONF_DIR/cloudflared.env"
 readonly CF_UNIT="/etc/systemd/system/sunsea-cloudflared.service"
+readonly CF_DIR="$CONF_DIR/cloudflared"        # 711: the DynamicUser service must traverse it to read config.yml
+readonly CF_CERT="$CF_DIR/cert.pem"            # account cert for the zone (600 root), only for installer-created tunnels
+readonly CF_CONFIG="$CF_DIR/config.yml"        # ingress -> nginx (644; contains no secrets)
 readonly NGINX_SITE="/etc/nginx/sites-available/sunsea"
 readonly NGINX_SNIPPET="/etc/nginx/snippets/sunsea-app.conf"
 readonly STEP_TOTAL=15
@@ -57,6 +60,7 @@ ADMIN_USER="sunsea-admin"
 SELF_SIGNED=0
 CF_TUNNEL=0
 CF_HOSTNAME=""
+CF_TUNNEL_NAME=""
 SKIP_FIREWALL=0
 BACKUP_KEEP=14
 APP_ADMIN_EMAIL=""
@@ -293,7 +297,8 @@ Site / TLS
   --public-url URL         Override the public URL (http(s)://host[:port], no path)
   --self-signed            LAN-only HTTPS with a self-signed certificate
   --cloudflare-tunnel HOST Public access via a Cloudflare Tunnel (no open ports; HTTPS by
-                           Cloudflare). Needs the tunnel token in SUNSEA_CF_TUNNEL_TOKEN
+                           Cloudflare). Creates the tunnel via a Cloudflare browser login,
+                           or uses SUNSEA_CF_TUNNEL_TOKEN from a dashboard tunnel
 Source
   --branch NAME            Git branch to deploy (default: main)
   --repo URL               Git repository URL
@@ -416,8 +421,8 @@ validate_args() {
     [[ -z $EMAIL ]] || die "--cloudflare-tunnel cannot be combined with --email (Let's Encrypt); Cloudflare terminates TLS"
     if [[ -n $CF_TOKEN ]]; then
       [[ $CF_TOKEN =~ ^[A-Za-z0-9_=.-]+$ && ${#CF_TOKEN} -ge 50 ]] || die "SUNSEA_CF_TUNNEL_TOKEN looks invalid (expected the long token from the Cloudflare dashboard)"
-    elif [[ ! -s $CF_ENV_FILE ]] && { [[ $ASSUME_YES -eq 1 ]] || ! tty_available; }; then
-      die "--cloudflare-tunnel needs the tunnel token: set SUNSEA_CF_TUNNEL_TOKEN"
+    elif [[ ! -s $CF_ENV_FILE ]] && ! tty_available; then
+      die "no SUNSEA_CF_TUNNEL_TOKEN and no terminal for the Cloudflare login link"
     fi
   fi
   if [[ -n $EMAIL && -z $DOMAIN ]]; then warn "--email without --domain is ignored (Let's Encrypt needs a domain)"; fi
@@ -678,16 +683,8 @@ wiz_site() {
         '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$' 0 "Enter a valid email address")
       ;;
     cloudflare)
-      ui_msg "Cloudflare Tunnel" "In the Cloudflare dashboard:
- 1. Zero Trust > Networks > Tunnels > Create tunnel > Cloudflared
- 2. Add a public hostname (e.g. erp.example.com) with service
-    type HTTP and URL  localhost:80
- 3. Copy the token from the install command shown there
-    (the long string after 'cloudflared service install').
-
-No inbound ports are needed; HTTPS is handled by Cloudflare."
       CF_TUNNEL=1
-      CF_HOSTNAME=$(ui_input_re "Cloudflare Tunnel" "Public hostname configured in the tunnel:" "" \
+      CF_HOSTNAME=$(ui_input_re "Cloudflare Tunnel" "Public hostname for SUNSEA (e.g. erp.example.com):" "" \
         '^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$' 0 "Enter a valid hostname, e.g. erp.example.com")
       DOMAIN=$CF_HOSTNAME
       if [[ -s $CF_ENV_FILE ]]; then
@@ -697,11 +694,30 @@ No inbound ports are needed; HTTPS is handled by Cloudflare."
           CF_TOKEN=""
         fi
       else
-        while :; do
-          CF_TOKEN=$(ui_secret "Cloudflare Tunnel" "Tunnel token (long string from the Cloudflare dashboard):") || CF_TOKEN=""
-          if [[ $CF_TOKEN =~ ^[A-Za-z0-9_=.-]+$ && ${#CF_TOKEN} -ge 50 ]]; then break; fi
-          ui_msg "Cloudflare Tunnel" "That does not look like a tunnel token (letters, digits, _ = . - ; at least 50 characters)."
-        done
+        local cfm
+        cfm=$(ui_menu "Cloudflare Tunnel" "How should the tunnel be created?" \
+          login "Automatic: log in to Cloudflare in a browser (recommended)" \
+          token "Paste a token from a tunnel created in the dashboard") || cfm=login
+        if [[ $cfm == token ]]; then
+          ui_msg "Cloudflare Tunnel" "In the Cloudflare dashboard:
+ 1. Zero Trust > Networks > Tunnels > Create tunnel > Cloudflared
+ 2. Add a public hostname ($CF_HOSTNAME) with service
+    type HTTP and URL  localhost:80
+ 3. Copy the token from the install command shown there
+    (the long string after 'cloudflared service install').
+
+No inbound ports are needed; HTTPS is handled by Cloudflare."
+          while :; do
+            CF_TOKEN=$(ui_secret "Cloudflare Tunnel" "Tunnel token (long string from the Cloudflare dashboard):") || CF_TOKEN=""
+            if [[ $CF_TOKEN =~ ^[A-Za-z0-9_=.-]+$ && ${#CF_TOKEN} -ge 50 ]]; then break; fi
+            ui_msg "Cloudflare Tunnel" "That does not look like a tunnel token (letters, digits, _ = . - ; at least 50 characters)."
+          done
+        else
+          CF_TOKEN=""
+          ui_msg "Cloudflare Tunnel" "During installation a cloudflare.com link is shown; open it on any device, sign in and choose the domain (zone) that contains $CF_HOSTNAME. The installer then creates the tunnel, the DNS record and routing to nginx.
+
+No inbound ports are needed; HTTPS is handled by Cloudflare."
+        fi
       fi
       ;;
     selfsigned)
@@ -878,7 +894,7 @@ wiz_summary_text() {
   printf 'Harden SSH      : %s\n' "$([[ $HARDEN_SSH -eq 1 ]] && echo yes || echo no)"
   printf 'Tailscale       : %s\n' "$([[ -n $TS_AUTHKEY ]] && echo 'yes (key hidden)' || echo no)"
   if [[ $CF_TUNNEL -eq 1 ]]; then
-    printf 'Cloudflare      : tunnel for %s (token %s)\n' "$CF_HOSTNAME" "$([[ -n $CF_TOKEN ]] && echo '********' || echo 'existing, kept')"
+    printf 'Cloudflare      : %s -> %s\n' "$CF_HOSTNAME" "$(cf_method_desc)"
   fi
   printf 'Backups         : daily, keep %s days\n' "$BACKUP_KEEP"
   printf 'Firewall        : %s\n' "$([[ $SKIP_FIREWALL -eq 1 ]] && echo skipped || echo "ufw: SSH ($(ssh_ports))$([[ $CF_TUNNEL -eq 1 ]] && echo ', 80/443 stay closed (tunnel)' || echo ', 80, 443')")"
@@ -1038,7 +1054,7 @@ print_plan() {
   Admin (SSH)    : $ADMIN_USER  (keys to add: ${#SSH_KEYS[@]}$([[ -n $SSH_KEY_URL ]] && echo ' + url'))
   Harden SSH     : $([[ $HARDEN_SSH -eq 1 ]] && echo yes || echo no)
   Tailscale      : $([[ -n $TS_AUTHKEY ]] && echo yes || echo no)
-  Cloudflare     : $([[ $CF_TUNNEL -eq 1 ]] && echo "tunnel for $CF_HOSTNAME (no inbound ports)" || echo no)
+  Cloudflare     : $([[ $CF_TUNNEL -eq 1 ]] && echo "tunnel for $CF_HOSTNAME, $(cf_method_desc) (no inbound ports)" || echo no)
   Firewall (ufw) : $([[ $SKIP_FIREWALL -eq 1 ]] && echo skipped || echo "enabled (SSH port(s): $(ssh_ports)$([[ $CF_TUNNEL -eq 1 ]] && echo ', 80/443 closed' || echo ', 80, 443'))")
   Timezone       : ${TIMEZONE:-keep current}
   Backups        : daily 02:30, keep $BACKUP_KEEP days
@@ -1439,6 +1455,66 @@ EOF
   fi
 }
 
+# Default tunnel name: sunsea-<hostname with dots as dashes>
+cf_default_name() { printf 'sunsea-%s' "${CF_HOSTNAME//./-}"; }
+
+# cf_method -> login | token  (how the tunnel is / was created)
+cf_method() {
+  if [[ -n $CF_TOKEN ]]; then echo token
+  elif [[ -f $CF_CERT ]] || [[ ! -s $CF_ENV_FILE ]]; then echo login
+  else echo token; fi
+}
+cf_method_desc() {
+  if [[ $(cf_method) == login ]]; then
+    echo "tunnel ${CF_TUNNEL_NAME:-$(cf_default_name)} (created by the installer via browser login)"
+  else
+    echo "token from dashboard"
+  fi
+}
+
+# Create (or reuse) the tunnel + DNS record via a browser login; sets CF_TOKEN.
+cf_create_tunnel() {
+  local cf=(cloudflared tunnel --origincert "$CF_CERT") home="$CF_DIR/home"
+  install -d -m 711 -o root -g root "$CF_DIR"
+  if [[ -z $CF_TUNNEL_NAME ]]; then CF_TUNNEL_NAME=$(cf_default_name); fi
+
+  if [[ ! -f $CF_CERT ]]; then
+    log "Open the link below in a browser, log in to Cloudflare and authorize the zone for $CF_HOSTNAME. Waiting..."
+    # cloudflared writes ~/.cloudflared/cert.pem: use a throwaway HOME so root's own is untouched.
+    # stdout+stderr go through the installer's tee, so the login URL is visible on the terminal.
+    rm -rf "$home"
+    install -d -m 700 -o root -g root "$home"
+    HOME=$home cloudflared tunnel login </dev/null 2>&1 || true
+    if [[ -s $home/.cloudflared/cert.pem ]]; then
+      mv -f "$home/.cloudflared/cert.pem" "$CF_CERT"
+      chmod 600 "$CF_CERT"
+    fi
+    rm -rf "$home"
+    [[ -s $CF_CERT ]] || die "Cloudflare login did not complete; re-run the installer (or use SUNSEA_CF_TUNNEL_TOKEN)"
+  fi
+
+  if "${cf[@]}" info "$CF_TUNNEL_NAME" >/dev/null 2>&1; then
+    log "Reusing existing Cloudflare tunnel $CF_TUNNEL_NAME"
+  else
+    log "Creating Cloudflare tunnel $CF_TUNNEL_NAME"
+    "${cf[@]}" create --credentials-file "$CF_DIR/creds.json" "$CF_TUNNEL_NAME" || die "Could not create the Cloudflare tunnel $CF_TUNNEL_NAME"
+    rm -f "$CF_DIR/creds.json"   # not needed: the service authenticates with the token
+  fi
+
+  if ! "${cf[@]}" route dns "$CF_TUNNEL_NAME" "$CF_HOSTNAME"; then
+    if [[ $ASSUME_YES -ne 1 ]] && tty_available \
+      && ui_yesno "Cloudflare DNS" "A DNS record for $CF_HOSTNAME already exists. Replace it so it points to this tunnel?" n; then
+      "${cf[@]}" route dns --overwrite-dns "$CF_TUNNEL_NAME" "$CF_HOSTNAME" \
+        || warn "DNS routing failed; fix later with: sunsea tunnel route $CF_HOSTNAME"
+    else
+      warn "DNS for $CF_HOSTNAME was not changed (existing record?). Point it at this tunnel later with: sunsea tunnel route $CF_HOSTNAME"
+    fi
+  fi
+
+  CF_TOKEN=$("${cf[@]}" token "$CF_TUNNEL_NAME") || die "Could not fetch the token of tunnel $CF_TUNNEL_NAME"
+  [[ $CF_TOKEN =~ ^[A-Za-z0-9_=.-]+$ && ${#CF_TOKEN} -ge 50 ]] || die "cloudflared returned an unexpected tunnel token"
+}
+
 setup_cloudflared() {
   local bin i
   if ! have cloudflared; then
@@ -1451,6 +1527,18 @@ EOF
     apt_install cloudflared
   fi
   bin=$(command -v cloudflared) || die "cloudflared not found after installation"
+
+  if [[ -z $CF_TOKEN && ! -s $CF_ENV_FILE ]]; then cf_create_tunnel; fi
+  if [[ -z $CF_TUNNEL_NAME && -f $CF_CERT ]]; then CF_TUNNEL_NAME=$(cf_default_name); fi
+
+  # Ingress for locally-created tunnels (ignored for dashboard-managed ones). World-readable
+  # on purpose: the unit runs as a DynamicUser; no secrets in it.
+  install -d -m 711 -o root -g root "$CF_DIR"
+  write_file 644 root:root "$CF_CONFIG" <<'EOF'
+# Managed by the SUNSEA installer. Ignored for tunnels configured in the Cloudflare dashboard.
+ingress:
+  - service: http://localhost:80
+EOF
 
   # Token lives in an EnvironmentFile (never in argv / the unit file).
   if [[ -n $CF_TOKEN ]]; then
@@ -1470,7 +1558,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 EnvironmentFile=$CF_ENV_FILE
-ExecStart=$bin --no-autoupdate tunnel run
+ExecStart=$bin --no-autoupdate --config $CF_CONFIG tunnel run
 Restart=on-failure
 RestartSec=5
 SyslogIdentifier=sunsea-cloudflared
@@ -1491,7 +1579,7 @@ EOF
     sleep 2
   done
   if systemctl is-active --quiet sunsea-cloudflared; then
-    log "Cloudflare Tunnel running (public hostname: $CF_HOSTNAME -> http://localhost:80)"
+    log "Cloudflare Tunnel running ($CF_HOSTNAME -> http://localhost:80)"
   else
     warn "sunsea-cloudflared is not active (bad token?). Check: journalctl -u sunsea-cloudflared -n 30"
     journalctl -u sunsea-cloudflared -n 30 --no-pager 2>&1 || true
@@ -1588,6 +1676,7 @@ EOF
   conf_set SELF_SIGNED "$SELF_SIGNED"
   conf_set CF_TUNNEL "$CF_TUNNEL"
   conf_set CF_HOSTNAME "$CF_HOSTNAME"
+  conf_set CF_TUNNEL_NAME "$CF_TUNNEL_NAME"
   conf_set SKIP_FIREWALL "$SKIP_FIREWALL"
   conf_set BACKUP_KEEP "$BACKUP_KEEP"
   if [[ $FIRST_INSTALL -eq 1 ]]; then conf_set INSTALLED_AT "$(date -Is)"; fi
@@ -1954,8 +2043,12 @@ step_finalize() {
   lines+=("URL              : $PUBLIC_URL")
   if [[ $CF_TUNNEL -eq 1 ]]; then
     lines+=("Cloudflare Tunnel: sunsea-cloudflared (sunsea tunnel status)")
-    lines+=("  Reminder: the tunnel's public hostname $CF_HOSTNAME must point at http://localhost:80")
-    lines+=("  (Cloudflare dashboard; also enable SSL/TLS > Edge Certificates > Always Use HTTPS)")
+    if [[ $(cf_method) == login ]]; then
+      lines+=("  DNS: $CF_HOSTNAME -> tunnel $CF_TUNNEL_NAME  (sunsea tunnel route to re-point)")
+    else
+      lines+=("  Reminder: the tunnel's public hostname $CF_HOSTNAME must point at http://localhost:80")
+      lines+=("  (Cloudflare dashboard; also enable SSL/TLS > Edge Certificates > Always Use HTTPS)")
+    fi
   fi
   if [[ -n $ADMIN_PASSWORD_GENERATED ]]; then
     lines+=("ERP admin user   : $(env_get ADMIN_USERNAME "$ENV_FILE")")
