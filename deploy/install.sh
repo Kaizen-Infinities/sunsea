@@ -2,7 +2,7 @@
 # =============================================================================
 # SUNSEA ERP - one-command installer for Debian 12/13
 #
-#   curl -fsSL https://raw.githubusercontent.com/THeK1DUNBXR/sunsea/main/deploy/install.sh \
+#   curl -fsSL https://raw.githubusercontent.com/Kaizen-Infinities/sunsea/main/deploy/install.sh \
 #     | sudo bash -s -- [flags]
 #   sudo bash deploy/install.sh [flags]          (from a checkout)
 #
@@ -39,11 +39,6 @@ readonly ROOT_CRED_FILE="/root/sunsea-credentials.txt"
 readonly DB_NAME="sunsea_erp"
 readonly DB_USER="sunsea"
 readonly APP_PORT=5000
-readonly CF_ENV_FILE="$CONF_DIR/cloudflared.env"
-readonly CF_UNIT="/etc/systemd/system/sunsea-cloudflared.service"
-readonly CF_DIR="$CONF_DIR/cloudflared"        # 711: the DynamicUser service must traverse it to read config.yml
-readonly CF_CERT="$CF_DIR/cert.pem"            # account cert for the zone (600 root), only for installer-created tunnels
-readonly CF_CONFIG="$CF_DIR/config.yml"        # ingress -> nginx (644; contains no secrets)
 readonly NGINX_SITE="/etc/nginx/sites-available/sunsea"
 readonly NGINX_SNIPPET="/etc/nginx/snippets/sunsea-app.conf"
 readonly STEP_TOTAL=15
@@ -54,18 +49,15 @@ EMAIL=""
 PUBLIC_URL=""
 PUBLIC_URL_EXPLICIT=0
 BRANCH="main"
-REPO="https://github.com/THeK1DUNBXR/sunsea"
+REPO="https://github.com/Kaizen-Infinities/sunsea"
 SOURCE="git"
 ADMIN_USER="sunsea-admin"
 SELF_SIGNED=0
-CF_TUNNEL=0
-CF_HOSTNAME=""
-CF_TUNNEL_NAME=""
 SKIP_FIREWALL=0
 BACKUP_KEEP=14
 APP_ADMIN_EMAIL=""
 TLS_MODE="none"
-SITE_FLAG_CF=0 SITE_FLAG_LE=0 SITE_FLAG_SS=0
+REPO_MIGRATED=0
 # flag-only (never persisted)
 GIT_TOKEN=""
 SSH_KEYS=()
@@ -82,7 +74,6 @@ SMTP_HOST="" SMTP_PORT="" SMTP_USER="" SMTP_FROM="" SMTP_FROM_NAME="" SMTP_ENC="
 SMTP_PASS="${SUNSEA_SMTP_PASS:-}"
 IK_PUBLIC="" IK_URL=""
 IK_PRIVATE="${SUNSEA_IMAGEKIT_PRIVATE_KEY:-}"
-CF_TOKEN="${SUNSEA_CF_TUNNEL_TOKEN:-}"               # Cloudflare tunnel token: env only, never persisted to install.conf
 
 # ---- runtime state ---------------------------------------------------------
 STEP_NO=0
@@ -297,9 +288,6 @@ Site / TLS
   --email ADDR             Let's Encrypt contact (with --domain => certbot + redirect)
   --public-url URL         Override the public URL (http(s)://host[:port], no path)
   --self-signed            LAN-only HTTPS with a self-signed certificate
-  --cloudflare-tunnel HOST Public access via a Cloudflare Tunnel (no open ports; HTTPS by
-                           Cloudflare). Creates the tunnel via a Cloudflare browser login,
-                           or uses SUNSEA_CF_TUNNEL_TOKEN from a dashboard tunnel
 Source
   --branch NAME            Git branch to deploy (default: main)
   --repo URL               Git repository URL
@@ -319,7 +307,7 @@ System
   --smtp-host H --smtp-port P --smtp-user U --smtp-from ADDR --smtp-encryption SSL|TLS
   --imagekit-public-key K --imagekit-url URL   Use ImageKit cloud storage instead of local
   (secrets are read from the environment, not argv: SUNSEA_ADMIN_PASSWORD,
-   SUNSEA_SMTP_PASS, SUNSEA_IMAGEKIT_PRIVATE_KEY, SUNSEA_CF_TUNNEL_TOKEN)
+   SUNSEA_SMTP_PASS, SUNSEA_IMAGEKIT_PRIVATE_KEY)
   --plain                  Use plain prompts instead of the whiptail wizard
   --skip-firewall          Do not configure ufw
   -y, --yes                Non-interactive; accept non-Debian / warnings
@@ -341,7 +329,7 @@ parse_args() {
     fi
     case "$a" in
       --domain)             need_val "$a" "$#"; DOMAIN=$1; PUBLIC_URL_EXPLICIT=0; shift ;;
-      --email)              need_val "$a" "$#"; EMAIL=$1; SITE_FLAG_LE=1; shift ;;
+      --email)              need_val "$a" "$#"; EMAIL=$1; shift ;;
       --public-url)         need_val "$a" "$#"; PUBLIC_URL=${1%/}; PUBLIC_URL_EXPLICIT=1; shift ;;
       --branch)             need_val "$a" "$#"; BRANCH=$1; shift ;;
       --repo)               need_val "$a" "$#"; REPO=$1; shift ;;
@@ -353,8 +341,7 @@ parse_args() {
       --harden-ssh)         HARDEN_SSH=1 ;;
       --tailscale-authkey)  need_val "$a" "$#"; TS_AUTHKEY=$1; shift ;;
       --timezone)           need_val "$a" "$#"; TIMEZONE=$1; shift ;;
-      --self-signed)        SELF_SIGNED=1; SITE_FLAG_SS=1 ;;
-      --cloudflare-tunnel)  need_val "$a" "$#"; CF_TUNNEL=1; CF_HOSTNAME=$1; SITE_FLAG_CF=1; shift ;;
+      --self-signed)        SELF_SIGNED=1 ;;
       --backup-keep)        need_val "$a" "$#"; BACKUP_KEEP=$1; shift ;;
       --admin-email)        need_val "$a" "$#"; APP_ADMIN_EMAIL=$1; shift ;;
       --app-admin-user)     need_val "$a" "$#"; APP_ADMIN_USER=$1; shift ;;
@@ -373,18 +360,6 @@ parse_args() {
       *) printf 'Unknown option: %s\n\n' "$a" >&2; usage >&2; exit 2 ;;
     esac
   done
-}
-
-# A site mode given on the command line replaces the one saved in install.conf
-# (e.g. switching an existing Let's Encrypt install to a Cloudflare Tunnel).
-resolve_site_mode() {
-  if [[ $SITE_FLAG_CF -eq 1 ]]; then
-    if [[ $SITE_FLAG_LE -ne 1 ]]; then EMAIL=""; fi
-    if [[ $SITE_FLAG_SS -ne 1 ]]; then SELF_SIGNED=0; fi
-    DOMAIN=$CF_HOSTNAME
-  elif [[ $SITE_FLAG_LE -eq 1 || $SITE_FLAG_SS -eq 1 ]]; then
-    CF_TUNNEL=0
-  fi
 }
 
 need_val() { # need_val <flag> <remaining-arg-count>
@@ -415,17 +390,6 @@ validate_args() {
   [[ -z $SMTP_PORT || $SMTP_PORT =~ ^[0-9]{1,5}$ ]] || die "Invalid --smtp-port"
   [[ -z $SMTP_ENC || $SMTP_ENC == SSL || $SMTP_ENC == TLS ]] || die "--smtp-encryption must be SSL or TLS"
   [[ -z $IK_URL || $IK_URL =~ ^https?://[^[:space:]]+$ ]] || die "Invalid --imagekit-url"
-  [[ -z $CF_HOSTNAME || $CF_HOSTNAME =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] || die "Invalid --cloudflare-tunnel hostname: $CF_HOSTNAME"
-  if [[ $CF_TUNNEL -eq 1 ]]; then
-    [[ -n $CF_HOSTNAME ]] || die "--cloudflare-tunnel needs the public hostname (e.g. erp.example.com)"
-    [[ $SELF_SIGNED -ne 1 ]] || die "--cloudflare-tunnel cannot be combined with --self-signed (Cloudflare terminates TLS)"
-    [[ -z $EMAIL ]] || die "--cloudflare-tunnel cannot be combined with --email (Let's Encrypt); Cloudflare terminates TLS"
-    if [[ -n $CF_TOKEN ]]; then
-      [[ $CF_TOKEN =~ ^[A-Za-z0-9_=.-]+$ && ${#CF_TOKEN} -ge 50 ]] || die "SUNSEA_CF_TUNNEL_TOKEN looks invalid (expected the long token from the Cloudflare dashboard)"
-    elif [[ ! -s $CF_ENV_FILE ]] && ! tty_available; then
-      die "no SUNSEA_CF_TUNNEL_TOKEN and no terminal for the Cloudflare login link"
-    fi
-  fi
   if [[ -n $EMAIL && -z $DOMAIN ]]; then warn "--email without --domain is ignored (Let's Encrypt needs a domain)"; fi
   if [[ $SELF_SIGNED -eq 1 && -n $DOMAIN && -n $EMAIL ]]; then
     warn "--self-signed given together with --domain/--email: using the self-signed certificate"
@@ -668,7 +632,7 @@ Every screen has defaults: press Enter to accept, Cancel/Esc to skip. Nothing is
 }
 
 wiz_site() {
-  if [[ -n $DOMAIN || $PUBLIC_URL_EXPLICIT -eq 1 || $SELF_SIGNED -eq 1 || $CF_TUNNEL -eq 1 ]]; then return 0; fi
+  if [[ -n $DOMAIN || $PUBLIC_URL_EXPLICIT -eq 1 || $SELF_SIGNED -eq 1 ]]; then return 0; fi
   local choice
   local nat=()
   if [[ -n $PUBLIC_IP ]]; then
@@ -678,7 +642,6 @@ wiz_site() {
     "${nat[@]}" \
     http "Plain HTTP on the server IP ($PRIMARY_IP$([[ -n $PUBLIC_IP ]] && echo ', LAN only'))" \
     letsencrypt "Domain name + free Let's Encrypt HTTPS" \
-    cloudflare "Cloudflare Tunnel (no open ports, HTTPS via Cloudflare)" \
     selfsigned "Self-signed HTTPS (LAN only, browser warning)" \
     url "Custom public URL (behind another proxy/tunnel)") || choice=http
   case "$choice" in
@@ -691,44 +654,6 @@ wiz_site() {
         '^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$' 0 "Enter a valid domain name, e.g. erp.example.com")
       EMAIL=$(ui_input_re "Let's Encrypt" "Contact email for certificate notices:" "" \
         '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$' 0 "Enter a valid email address")
-      ;;
-    cloudflare)
-      CF_TUNNEL=1
-      CF_HOSTNAME=$(ui_input_re "Cloudflare Tunnel" "Public hostname for SUNSEA (e.g. erp.example.com):" "" \
-        '^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$' 0 "Enter a valid hostname, e.g. erp.example.com")
-      DOMAIN=$CF_HOSTNAME
-      if [[ -s $CF_ENV_FILE ]]; then
-        CF_TOKEN=$(ui_secret "Cloudflare Tunnel" "Tunnel token (blank = keep the existing one):") || CF_TOKEN=""
-        if [[ -n $CF_TOKEN && ! ( $CF_TOKEN =~ ^[A-Za-z0-9_=.-]+$ && ${#CF_TOKEN} -ge 50 ) ]]; then
-          ui_msg "Cloudflare Tunnel" "That does not look like a tunnel token; keeping the existing one."
-          CF_TOKEN=""
-        fi
-      else
-        local cfm
-        cfm=$(ui_menu "Cloudflare Tunnel" "How should the tunnel be created?" \
-          login "Automatic: log in to Cloudflare in a browser (recommended)" \
-          token "Paste a token from a tunnel created in the dashboard") || cfm=login
-        if [[ $cfm == token ]]; then
-          ui_msg "Cloudflare Tunnel" "In the Cloudflare dashboard:
- 1. Zero Trust > Networks > Tunnels > Create tunnel > Cloudflared
- 2. Add a public hostname ($CF_HOSTNAME) with service
-    type HTTP and URL  localhost:80
- 3. Copy the token from the install command shown there
-    (the long string after 'cloudflared service install').
-
-No inbound ports are needed; HTTPS is handled by Cloudflare."
-          while :; do
-            CF_TOKEN=$(ui_secret "Cloudflare Tunnel" "Tunnel token (long string from the Cloudflare dashboard):") || CF_TOKEN=""
-            if [[ $CF_TOKEN =~ ^[A-Za-z0-9_=.-]+$ && ${#CF_TOKEN} -ge 50 ]]; then break; fi
-            ui_msg "Cloudflare Tunnel" "That does not look like a tunnel token (letters, digits, _ = . - ; at least 50 characters)."
-          done
-        else
-          CF_TOKEN=""
-          ui_msg "Cloudflare Tunnel" "During installation a cloudflare.com link is shown; open it on any device, sign in and choose the domain (zone) that contains $CF_HOSTNAME. The installer then creates the tunnel, the DNS record and routing to nginx.
-
-No inbound ports are needed; HTTPS is handled by Cloudflare."
-        fi
-      fi
       ;;
     selfsigned)
       SELF_SIGNED=1
@@ -903,11 +828,8 @@ wiz_summary_text() {
   if [[ -n $SSH_KEY_URL ]]; then printf 'SSH key URL     : %s\n' "$SSH_KEY_URL"; fi
   printf 'Harden SSH      : %s\n' "$([[ $HARDEN_SSH -eq 1 ]] && echo yes || echo no)"
   printf 'Tailscale       : %s\n' "$([[ -n $TS_AUTHKEY ]] && echo 'yes (key hidden)' || echo no)"
-  if [[ $CF_TUNNEL -eq 1 ]]; then
-    printf 'Cloudflare      : %s -> %s\n' "$CF_HOSTNAME" "$(cf_method_desc)"
-  fi
   printf 'Backups         : daily, keep %s days\n' "$BACKUP_KEEP"
-  printf 'Firewall        : %s\n' "$([[ $SKIP_FIREWALL -eq 1 ]] && echo skipped || echo "ufw: SSH ($(ssh_ports))$([[ $CF_TUNNEL -eq 1 ]] && echo ', 80/443 stay closed (tunnel)' || echo ', 80, 443')")"
+  printf 'Firewall        : %s\n' "$([[ $SKIP_FIREWALL -eq 1 ]] && echo skipped || echo "ufw: SSH ($(ssh_ports)), 80, 443")"
   printf 'Source          : %s\n' "$([[ $SOURCE == local ]] && echo "local checkout $LOCAL_ROOT" || echo "$REPO @ $BRANCH")"
   printf 'Mode            : %s\n' "$([[ $FIRST_INSTALL -eq 1 ]] && echo 'first install' || echo 'upgrade (secrets/data kept)')"
 }
@@ -1045,10 +967,7 @@ detect_nat() {
 }
 
 compute_tls_and_url() {
-  if [[ $CF_TUNNEL -eq 1 ]]; then
-    TLS_MODE=cloudflare
-    DOMAIN=$CF_HOSTNAME
-  elif [[ $SELF_SIGNED -eq 1 ]]; then
+  if [[ $SELF_SIGNED -eq 1 ]]; then
     TLS_MODE=selfsigned
   elif [[ -n $DOMAIN && -n $EMAIL ]]; then
     TLS_MODE=letsencrypt
@@ -1058,7 +977,6 @@ compute_tls_and_url() {
   if [[ $PUBLIC_URL_EXPLICIT -ne 1 ]]; then
     local scheme=http host=${DOMAIN:-$PRIMARY_IP}
     if [[ $TLS_MODE != none ]]; then scheme=https; fi
-    if [[ $TLS_MODE == cloudflare ]]; then host=$CF_HOSTNAME; fi
     PUBLIC_URL="$scheme://$host"
   fi
 }
@@ -1080,8 +998,7 @@ print_plan() {
   Admin (SSH)    : $ADMIN_USER  (keys to add: ${#SSH_KEYS[@]}$([[ -n $SSH_KEY_URL ]] && echo ' + url'))
   Harden SSH     : $([[ $HARDEN_SSH -eq 1 ]] && echo yes || echo no)
   Tailscale      : $([[ -n $TS_AUTHKEY ]] && echo yes || echo no)
-  Cloudflare     : $([[ $CF_TUNNEL -eq 1 ]] && echo "tunnel for $CF_HOSTNAME, $(cf_method_desc) (no inbound ports)" || echo no)
-  Firewall (ufw) : $([[ $SKIP_FIREWALL -eq 1 ]] && echo skipped || echo "enabled (SSH port(s): $(ssh_ports)$([[ $CF_TUNNEL -eq 1 ]] && echo ', 80/443 closed' || echo ', 80, 443'))")
+  Firewall (ufw) : $([[ $SKIP_FIREWALL -eq 1 ]] && echo skipped || echo "enabled (SSH port(s): $(ssh_ports), 80, 443)")
   Timezone       : ${TIMEZONE:-keep current}
   Backups        : daily 02:30, keep $BACKUP_KEEP days
   Log file       : $LOG_FILE
@@ -1444,7 +1361,6 @@ step_nginx_tls() {
   sname=${DOMAIN:-_}
   if [[ $PUBLIC_URL_EXPLICIT -eq 1 ]] && ! is_ip "$host"; then sname=$host; fi
   write_nginx_snippet
-  write_cf_realip
   rm -f /etc/nginx/sites-enabled/default
 
   if [[ $TLS_MODE == selfsigned ]]; then make_selfsigned_cert "$host"; fi
@@ -1461,155 +1377,6 @@ step_nginx_tls() {
   systemctl restart nginx
 
   if [[ $TLS_MODE == letsencrypt ]]; then setup_letsencrypt; fi
-  if [[ $CF_TUNNEL -eq 1 ]]; then setup_cloudflared; fi
-}
-
-# Behind the tunnel every request reaches nginx from cloudflared on localhost, so the
-# backend (login audit, OTP throttling) would see 127.0.0.1 for everyone. Take the
-# client IP from CF-Connecting-IP, trusted ONLY on connections from localhost.
-write_cf_realip() {
-  local f=/etc/nginx/conf.d/sunsea-cloudflare-realip.conf
-  if [[ $CF_TUNNEL -eq 1 ]]; then
-    write_if_changed 644 root:root "$f" <<'EOF' || true
-# Managed by the SUNSEA installer (Cloudflare Tunnel): real client IP from cloudflared
-set_real_ip_from 127.0.0.1;
-set_real_ip_from ::1;
-real_ip_header CF-Connecting-IP;
-EOF
-  else
-    rm -f "$f"
-  fi
-}
-
-# Default tunnel name: sunsea-<hostname with dots as dashes>
-cf_default_name() { printf 'sunsea-%s' "${CF_HOSTNAME//./-}"; }
-
-# cf_method -> login | token  (how the tunnel is / was created)
-cf_method() {
-  if [[ -n $CF_TOKEN ]]; then echo token
-  elif [[ -f $CF_CERT ]] || [[ ! -s $CF_ENV_FILE ]]; then echo login
-  else echo token; fi
-}
-cf_method_desc() {
-  if [[ $(cf_method) == login ]]; then
-    echo "tunnel ${CF_TUNNEL_NAME:-$(cf_default_name)} (created by the installer via browser login)"
-  else
-    echo "token from dashboard"
-  fi
-}
-
-# Create (or reuse) the tunnel + DNS record via a browser login; sets CF_TOKEN.
-cf_create_tunnel() {
-  local cf=(cloudflared tunnel --origincert "$CF_CERT") home="$CF_DIR/home"
-  install -d -m 711 -o root -g root "$CF_DIR"
-  if [[ -z $CF_TUNNEL_NAME ]]; then CF_TUNNEL_NAME=$(cf_default_name); fi
-
-  if [[ ! -f $CF_CERT ]]; then
-    log "Open the link below in a browser, log in to Cloudflare and authorize the zone for $CF_HOSTNAME. Waiting..."
-    # cloudflared writes ~/.cloudflared/cert.pem: use a throwaway HOME so root's own is untouched.
-    # stdout+stderr go through the installer's tee, so the login URL is visible on the terminal.
-    rm -rf "$home"
-    install -d -m 700 -o root -g root "$home"
-    HOME=$home cloudflared tunnel login </dev/null 2>&1 || true
-    if [[ -s $home/.cloudflared/cert.pem ]]; then
-      mv -f "$home/.cloudflared/cert.pem" "$CF_CERT"
-      chmod 600 "$CF_CERT"
-    fi
-    rm -rf "$home"
-    [[ -s $CF_CERT ]] || die "Cloudflare login did not complete; re-run the installer (or use SUNSEA_CF_TUNNEL_TOKEN)"
-  fi
-
-  if "${cf[@]}" info "$CF_TUNNEL_NAME" >/dev/null 2>&1; then
-    log "Reusing existing Cloudflare tunnel $CF_TUNNEL_NAME"
-  else
-    log "Creating Cloudflare tunnel $CF_TUNNEL_NAME"
-    "${cf[@]}" create --credentials-file "$CF_DIR/creds.json" "$CF_TUNNEL_NAME" || die "Could not create the Cloudflare tunnel $CF_TUNNEL_NAME"
-    rm -f "$CF_DIR/creds.json"   # not needed: the service authenticates with the token
-  fi
-
-  if ! "${cf[@]}" route dns "$CF_TUNNEL_NAME" "$CF_HOSTNAME"; then
-    if [[ $ASSUME_YES -ne 1 ]] && tty_available \
-      && ui_yesno "Cloudflare DNS" "A DNS record for $CF_HOSTNAME already exists. Replace it so it points to this tunnel?" n; then
-      "${cf[@]}" route dns --overwrite-dns "$CF_TUNNEL_NAME" "$CF_HOSTNAME" \
-        || warn "DNS routing failed; fix later with: sunsea tunnel route $CF_HOSTNAME"
-    else
-      warn "DNS for $CF_HOSTNAME was not changed (existing record?). Point it at this tunnel later with: sunsea tunnel route $CF_HOSTNAME"
-    fi
-  fi
-
-  CF_TOKEN=$("${cf[@]}" token "$CF_TUNNEL_NAME") || die "Could not fetch the token of tunnel $CF_TUNNEL_NAME"
-  [[ $CF_TOKEN =~ ^[A-Za-z0-9_=.-]+$ && ${#CF_TOKEN} -ge 50 ]] || die "cloudflared returned an unexpected tunnel token"
-}
-
-setup_cloudflared() {
-  local bin i
-  if ! have cloudflared; then
-    install -d -m 755 /usr/share/keyrings
-    retry 3 curl -fsSL https://pkg.cloudflare.com/cloudflare-main.gpg -o /usr/share/keyrings/cloudflare-main.gpg
-    write_file 644 root:root /etc/apt/sources.list.d/cloudflared.list <<'EOF'
-deb [signed-by=/usr/share/keyrings/cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared any main
-EOF
-    APT_UPDATED=0
-    apt_install cloudflared
-  fi
-  bin=$(command -v cloudflared) || die "cloudflared not found after installation"
-
-  if [[ -z $CF_TOKEN && ! -s $CF_ENV_FILE ]]; then cf_create_tunnel; fi
-  if [[ -z $CF_TUNNEL_NAME && -f $CF_CERT ]]; then CF_TUNNEL_NAME=$(cf_default_name); fi
-
-  # Ingress for locally-created tunnels (ignored for dashboard-managed ones). World-readable
-  # on purpose: the unit runs as a DynamicUser; no secrets in it.
-  install -d -m 711 -o root -g root "$CF_DIR"
-  write_file 644 root:root "$CF_CONFIG" <<'EOF'
-# Managed by the SUNSEA installer. Ignored for tunnels configured in the Cloudflare dashboard.
-ingress:
-  - service: http://localhost:80
-EOF
-
-  # Token lives in an EnvironmentFile (never in argv / the unit file).
-  if [[ -n $CF_TOKEN ]]; then
-    printf 'TUNNEL_TOKEN=%s\n' "$CF_TOKEN" | write_file 600 root:root "$CF_ENV_FILE"
-  elif [[ ! -s $CF_ENV_FILE ]]; then
-    die "No Cloudflare tunnel token: set SUNSEA_CF_TUNNEL_TOKEN"
-  fi
-  chmod 600 "$CF_ENV_FILE"
-
-  write_file 644 root:root "$CF_UNIT" <<EOF
-# Managed by the SUNSEA installer (Cloudflare Tunnel). Token: $CF_ENV_FILE
-[Unit]
-Description=SUNSEA Cloudflare Tunnel (cloudflared)
-After=network-online.target nginx.service
-Wants=network-online.target
-
-[Service]
-Type=simple
-EnvironmentFile=$CF_ENV_FILE
-ExecStart=$bin --no-autoupdate --config $CF_CONFIG tunnel run
-Restart=on-failure
-RestartSec=5
-SyslogIdentifier=sunsea-cloudflared
-DynamicUser=yes
-NoNewPrivileges=yes
-ProtectSystem=strict
-ProtectHome=yes
-PrivateTmp=yes
-
-[Install]
-WantedBy=multi-user.target
-EOF
-  systemctl daemon-reload
-  systemctl enable sunsea-cloudflared >/dev/null 2>&1
-  systemctl restart sunsea-cloudflared || true
-  for ((i = 0; i < 15; i++)); do
-    if systemctl is-active --quiet sunsea-cloudflared; then break; fi
-    sleep 2
-  done
-  if systemctl is-active --quiet sunsea-cloudflared; then
-    log "Cloudflare Tunnel running ($CF_HOSTNAME -> http://localhost:80)"
-  else
-    warn "sunsea-cloudflared is not active (bad token?). Check: journalctl -u sunsea-cloudflared -n 30"
-    journalctl -u sunsea-cloudflared -n 30 --no-pager 2>&1 || true
-  fi
 }
 
 setup_letsencrypt() {
@@ -1700,9 +1467,6 @@ EOF
   conf_set ADMIN_USER "$ADMIN_USER"
   conf_set TLS_MODE "$TLS_MODE"
   conf_set SELF_SIGNED "$SELF_SIGNED"
-  conf_set CF_TUNNEL "$CF_TUNNEL"
-  conf_set CF_HOSTNAME "$CF_HOSTNAME"
-  conf_set CF_TUNNEL_NAME "$CF_TUNNEL_NAME"
   conf_set SKIP_FIREWALL "$SKIP_FIREWALL"
   conf_set BACKUP_KEEP "$BACKUP_KEEP"
   if [[ $FIRST_INSTALL -eq 1 ]]; then conf_set INSTALLED_AT "$(date -Is)"; fi
@@ -1771,7 +1535,7 @@ step_services() {
   write_if_changed 644 root:root /etc/systemd/system/sunsea-backend.service <<'EOF' || true
 [Unit]
 Description=SUNSEA ERP backend (Node.js)
-Documentation=https://github.com/THeK1DUNBXR/sunsea
+Documentation=https://github.com/Kaizen-Infinities/sunsea
 After=network-online.target postgresql.service
 Wants=network-online.target postgresql.service
 StartLimitIntervalSec=0
@@ -1906,18 +1670,10 @@ EOF
   ufw default deny incoming >/dev/null
   ufw default allow outgoing >/dev/null
   for p in $ports; do ufw allow "$p/tcp" comment 'SSH' >/dev/null; done
-  if [[ $CF_TUNNEL -eq 1 ]]; then
-    log "Cloudflare Tunnel needs no inbound ports: not opening 80/443 (nginx stays reachable on localhost for cloudflared)"
-  else
-    ufw allow 80/tcp comment 'HTTP' >/dev/null
-    ufw allow 443/tcp comment 'HTTPS' >/dev/null
-  fi
+  ufw allow 80/tcp comment 'HTTP' >/dev/null
+  ufw allow 443/tcp comment 'HTTPS' >/dev/null
   ufw --force enable >/dev/null
-  if [[ $CF_TUNNEL -eq 1 ]]; then
-    log "ufw enabled: SSH($ports); everything else denied"
-  else
-    log "ufw enabled: SSH($ports), 80, 443; everything else denied"
-  fi
+  log "ufw enabled: SSH($ports), 80, 443; everything else denied"
 }
 
 install_admin_keys() {
@@ -2069,15 +1825,6 @@ step_finalize() {
   lines+=("SUNSEA ERP is installed (v$INSTALLER_VERSION)")
   lines+=("")
   lines+=("URL              : $PUBLIC_URL")
-  if [[ $CF_TUNNEL -eq 1 ]]; then
-    lines+=("Cloudflare Tunnel: sunsea-cloudflared (sunsea tunnel status)")
-    if [[ $(cf_method) == login ]]; then
-      lines+=("  DNS: $CF_HOSTNAME -> tunnel $CF_TUNNEL_NAME  (sunsea tunnel route to re-point)")
-    else
-      lines+=("  Reminder: the tunnel's public hostname $CF_HOSTNAME must point at http://localhost:80")
-      lines+=("  (Cloudflare dashboard; also enable SSL/TLS > Edge Certificates > Always Use HTTPS)")
-    fi
-  fi
   if [[ -n $ADMIN_PASSWORD_GENERATED ]]; then
     lines+=("ERP admin user   : $(env_get ADMIN_USERNAME "$ENV_FILE")")
     lines+=("ERP admin email  : $(env_get ADMIN_EMAIL "$ENV_FILE")")
@@ -2116,10 +1863,10 @@ step_finalize() {
 main() {
   load_saved_conf
   parse_args "$@"
-  resolve_site_mode
   [[ $EUID -eq 0 ]] || { echo "Must run as root (use: sudo bash install.sh ...)" >&2; exit 1; }
   detect_local_checkout
   setup_logging
+  if [[ $REPO_MIGRATED -eq 1 ]]; then log "Repository moved: using $REPO (was THeK1DUNBXR/sunsea in $CONF_FILE)"; fi
   validate_args
   export DEBIAN_FRONTEND=noninteractive
   if [[ $ASSUME_YES -ne 1 ]] && tty_available; then INTERACTIVE=1; fi
@@ -2154,6 +1901,14 @@ load_saved_conf() {
   if [[ -f $CONF_FILE ]]; then
     # shellcheck source=/dev/null
     . "$CONF_FILE"
+  fi
+  # The repository moved from THeK1DUNBXR/sunsea to Kaizen-Infinities/sunsea: migrate the URL
+  # saved by older installs (the checkout's origin is reset to $REPO in step_fetch_source).
+  local legacy=${REPO,,}
+  legacy=${legacy%.git}
+  if [[ $legacy == https://github.com/thek1dunbxr/sunsea ]]; then
+    REPO="https://github.com/Kaizen-Infinities/sunsea"
+    REPO_MIGRATED=1
   fi
 }
 

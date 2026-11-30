@@ -23,17 +23,12 @@ readonly PREV_FILE="$DATA_DIR/previous-commit"
 readonly BACKUP_DIR="/var/backups/sunsea"
 readonly INSTALL_LOG="/var/log/sunsea-install.log"
 readonly NGINX_SITE="/etc/nginx/sites-available/sunsea"
-readonly CF_ENV_FILE="/etc/sunsea/cloudflared.env"
-readonly CF_UNIT_FILE="/etc/systemd/system/sunsea-cloudflared.service"
-readonly CF_CERT="/etc/sunsea/cloudflared/cert.pem"   # present only for tunnels created by the installer
 readonly LOCK_FILE="/var/lock/sunsea-update.lock"
 
 # ---- config defaults, then install.conf ------------------------------------
 # shellcheck disable=SC2034  # PUBLIC_URL_EXPLICIT is read from install.conf, used by the installer
 DOMAIN="" EMAIL="" PUBLIC_URL="" PUBLIC_URL_EXPLICIT=0 BRANCH="main"
 SOURCE="git" TLS_MODE="none" BACKUP_KEEP=14 SKIP_FIREWALL=0 ADMIN_USER="sunsea-admin"
-# shellcheck disable=SC2034  # CF_TUNNEL is read from install.conf, used by the installer
-CF_TUNNEL=0 CF_HOSTNAME="" CF_TUNNEL_NAME=""
 if [[ -f $CONF_FILE ]]; then
   # shellcheck source=/dev/null
   . "$CONF_FILE"
@@ -254,7 +249,6 @@ cmd_status() {
   printf '\n%sServices%s\n' "$C_BLD" "$C_RST"
   local units=(sunsea-backend nginx postgresql fail2ban)
   if systemctl list-unit-files tailscaled.service >/dev/null 2>&1 && have tailscale; then units+=(tailscaled); fi
-  if [[ -f $CF_UNIT_FILE ]]; then units+=(sunsea-cloudflared); fi
   for u in "${units[@]}"; do
     st=$(unit_state "$u")
     printf '  %-18s %s\n' "$u" "$(paint_state "$st")"
@@ -326,11 +320,6 @@ check_services() {
   st=$(unit_state fail2ban)
   if [[ $st == active ]]; then chk ok "service fail2ban" "active"
   else chk warn "service fail2ban" "state: ${st:-unknown}" "systemctl restart fail2ban"; fi
-  if [[ -f $CF_UNIT_FILE ]]; then
-    st=$(unit_state sunsea-cloudflared)
-    if [[ $st == active ]]; then chk ok "service sunsea-cloudflared" "active"
-    else chk fail "service sunsea-cloudflared" "state: ${st:-unknown}" "sunsea logs tunnel -n 100; check the token in $CF_ENV_FILE"; fi
-  fi
   if have tailscale; then
     if tailscale ip -4 >/dev/null 2>&1; then chk ok "tailscale" "connected ($(tailscale ip -4 | head -1))"
     else chk warn "tailscale" "installed but not connected" "tailscale up --ssh (needs a fresh auth key)"; fi
@@ -351,7 +340,7 @@ check_nginx() {
   else chk fail "nginx config test" "$(tail -1 <<<"$out")" "nginx -t ; edit $NGINX_SITE or /etc/nginx/snippets/sunsea-app.conf"; fi
 
   host=$(url_host)
-  if [[ $PUBLIC_URL == https://* && $TLS_MODE != cloudflare ]]; then
+  if [[ $PUBLIC_URL == https://* ]]; then
     base="https://$host"
     curl_args=(-k --resolve "$host:443:127.0.0.1")
   else
@@ -415,7 +404,6 @@ check_resources() {
 check_tls() {
   local f="" end days
   case "$TLS_MODE" in
-    cloudflare)  chk ok "TLS" "terminated by Cloudflare (tunnel)"; return 0 ;;
     letsencrypt) f="/etc/letsencrypt/live/$DOMAIN/fullchain.pem" ;;
     selfsigned)  f="$TLS_DIR/selfsigned.crt" ;;
     *) return 0 ;;
@@ -488,11 +476,11 @@ cmd_logs() {
   local target=backend follow=0 n=100
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      backend | nginx | db | install | health | tunnel | all) target=$1 ;;
+      backend | nginx | db | install | health | all) target=$1 ;;
       -f | --follow) follow=1 ;;
       -n) shift; n=${1:-100} ;;
       -n*) n=${1#-n} ;;
-      *) die "logs: unknown argument '$1' (usage: sunsea logs [backend|nginx|db|install|health|tunnel|all] [-f] [-n N])" ;;
+      *) die "logs: unknown argument '$1' (usage: sunsea logs [backend|nginx|db|install|health|all] [-f] [-n N])" ;;
     esac
     shift
   done
@@ -502,13 +490,12 @@ cmd_logs() {
   case "$target" in
     backend) exec journalctl -u sunsea-backend "${jargs[@]}" ;;
     health)  exec journalctl -t sunsea-health "${jargs[@]}" ;;
-    tunnel)  exec journalctl -u sunsea-cloudflared "${jargs[@]}" ;;
     install) exec tail "${tailargs[@]}" "$INSTALL_LOG" ;;
     nginx)   exec tail "${tailargs[@]}" /var/log/nginx/sunsea.error.log /var/log/nginx/sunsea.access.log ;;
     db)
       if compgen -G '/var/log/postgresql/*.log' >/dev/null; then exec tail "${tailargs[@]}" /var/log/postgresql/*.log; fi
       exec journalctl -u 'postgresql*' "${jargs[@]}" ;;
-    all) exec journalctl -u sunsea-backend -u nginx -u 'postgresql*' -u fail2ban -u sunsea-cloudflared -t sunsea-health -t sunsea-backup "${jargs[@]}" ;;
+    all) exec journalctl -u sunsea-backend -u nginx -u 'postgresql*' -u fail2ban -t sunsea-health -t sunsea-backup "${jargs[@]}" ;;
   esac
 }
 
@@ -516,11 +503,10 @@ units_for() { # units_for <target> <action>
   case "$1" in
     backend) echo "sunsea-backend" ;;
     nginx) echo "nginx" ;;
-    tunnel | cloudflared) echo "sunsea-cloudflared" ;;
     db | postgres | postgresql) echo "postgresql" ;;
     all | "")
       if [[ $2 == stop ]]; then echo "nginx sunsea-backend postgresql"; else echo "postgresql sunsea-backend nginx"; fi ;;
-    *) die "unknown target '$1' (use backend|nginx|db|tunnel|all)" ;;
+    *) die "unknown target '$1' (use backend|nginx|db|all)" ;;
   esac
 }
 
@@ -666,6 +652,20 @@ rollback_to() { # rollback_to <sha>
   deploy_current_tree
 }
 
+# The repository moved from THeK1DUNBXR/sunsea to Kaizen-Infinities/sunsea. Point older
+# checkouts (and install.conf) at the new URL before fetching.
+migrate_repo_url() {
+  local url
+  url=$(git_app remote get-url origin 2>/dev/null) || return 0
+  url=${url,,}
+  url=${url%.git}
+  if [[ $url == https://github.com/thek1dunbxr/sunsea ]]; then
+    git_app remote set-url origin "https://github.com/Kaizen-Infinities/sunsea"
+    conf_set REPO "https://github.com/Kaizen-Infinities/sunsea"
+    info "Repository moved: origin is now https://github.com/Kaizen-Infinities/sunsea"
+  fi
+}
+
 cmd_update() {
   require_installed
   local branch=$BRANCH ref="" force=0 prev new
@@ -685,6 +685,7 @@ cmd_update() {
   exec 9>"$LOCK_FILE"
   flock -n 9 || die "another sunsea update is already running"
 
+  migrate_repo_url
   prev=$(current_sha) || die "cannot read current commit"
   info "Current version: $(version_string)"
   info "Backing up before update ..."
@@ -812,11 +813,6 @@ cmd_set_url() {
       || warn "certbot failed - DNS for $new_domain must point here and port 80 must be open"
   elif [[ $PUBLIC_URL == https://* && $TLS_MODE == selfsigned ]]; then
     warn "Self-signed certificate was issued for the old name; delete $TLS_DIR/selfsigned.* and re-run the installer to regenerate"
-  fi
-  if [[ $TLS_MODE == cloudflare && -f $CF_CERT ]]; then
-    if cf_route_dns "$new_domain"; then conf_set CF_HOSTNAME "$new_domain"; CF_HOSTNAME=$new_domain; fi
-  elif [[ $TLS_MODE == cloudflare ]]; then
-    warn "Cloudflare Tunnel: change the tunnel's public hostname in the Cloudflare dashboard to match ($PUBLIC_URL -> http://localhost:80)"
   fi
   nginx -t || die "nginx config test failed after changing server_name"
   systemctl reload nginx
@@ -1387,70 +1383,6 @@ cmd_tailscale() {
   esac
 }
 
-# cf_route_dns HOST : point HOST's DNS at the installer-created tunnel (overwrites after confirm)
-cf_route_dns() {
-  local host=$1 name=${CF_TUNNEL_NAME:-}
-  [[ -n $host ]] || { warn "No hostname to route"; return 1; }
-  [[ -n $name ]] || name="sunsea-${CF_HOSTNAME//./-}"
-  local cf=(cloudflared tunnel --origincert "$CF_CERT")
-  info "Routing DNS $host -> tunnel $name ..."
-  if "${cf[@]}" route dns "$name" "$host"; then good "DNS: $host -> tunnel $name"; return 0; fi
-  if confirm "A DNS record for $host may already exist. Replace it so it points to tunnel $name?"; then
-    "${cf[@]}" route dns --overwrite-dns "$name" "$host" && { good "DNS: $host -> tunnel $name"; return 0; }
-  fi
-  warn "DNS for $host was not changed (retry: sunsea tunnel route $host)"
-  return 1
-}
-
-cmd_tunnel() {
-  local sub=${1:-status}
-  [[ $# -gt 0 ]] && shift
-  [[ -f $CF_UNIT_FILE ]] || die "Cloudflare Tunnel is not set up; re-run the installer with --cloudflare-tunnel <hostname> (creates the tunnel via browser login, or token in SUNSEA_CF_TUNNEL_TOKEN)"
-  case "$sub" in
-    status)
-      printf 'Tunnel unit : sunsea-cloudflared  [%s]\n' "$(paint_state "$(unit_state sunsea-cloudflared)")"
-      if [[ -f $CF_CERT ]]; then
-        printf 'Public host : %s  (DNS -> tunnel %s, created by the installer)\n\n' "${CF_HOSTNAME:-unknown}" "${CF_TUNNEL_NAME:-unknown}"
-      else
-        printf 'Public host : %s  (must point at http://localhost:80 in the Cloudflare dashboard)\n\n' "${CF_HOSTNAME:-unknown}"
-      fi
-      journalctl -u sunsea-cloudflared -n 10 --no-pager ;;
-    restart)
-      systemctl restart sunsea-cloudflared && good "Tunnel restarted" ;;
-    route)
-      local rh=""
-      while [[ $# -gt 0 ]]; do
-        case "$1" in
-          -y | --yes) ASSUME_YES=1 ;;
-          -*) die "usage: sunsea tunnel route [HOST] [--yes]" ;;
-          *) rh=$1 ;;
-        esac
-        shift
-      done
-      [[ -f $CF_CERT ]] || die "sunsea tunnel route is only for tunnels created by the installer (no $CF_CERT); for a dashboard tunnel set the public hostname there"
-      rh=${rh:-$CF_HOSTNAME}
-      [[ $rh =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] || die "Invalid hostname: ${rh:-<none>}"
-      cf_route_dns "$rh" || exit 1 ;;
-    token)
-      local tok=""
-      case "${1:-}" in
-        --token-stdin) IFS= read -r tok || true ;;
-        "") interactive || die "usage: echo TOKEN | sunsea tunnel token --token-stdin"
-            tok=$(ui_secret "Cloudflare Tunnel" "New tunnel token:") || return 1 ;;
-        *) die "usage: sunsea tunnel token [--token-stdin]   (the token is never taken from argv)" ;;
-      esac
-      tok=${tok//[[:space:]]/}
-      [[ $tok =~ ^[A-Za-z0-9_=.-]+$ && ${#tok} -ge 50 ]] || die "That does not look like a tunnel token (letters, digits, _ = . - ; at least 50 characters)"
-      (umask 077; printf 'TUNNEL_TOKEN=%s\n' "$tok" >"$CF_ENV_FILE.new")
-      chown root:root "$CF_ENV_FILE.new"
-      chmod 600 "$CF_ENV_FILE.new"
-      mv -f "$CF_ENV_FILE.new" "$CF_ENV_FILE"
-      systemctl restart sunsea-cloudflared || die "tunnel failed to restart: sunsea logs tunnel -n 100"
-      good "Tunnel token updated and tunnel restarted" ;;
-    *) die "usage: sunsea tunnel [status|route [HOST] [--yes]|token [--token-stdin]|restart]" ;;
-  esac
-}
-
 ssh_ports() {
   local p
   p=$(sshd -T 2>/dev/null | awk '$1=="port"{print $2}' | sort -un | tr '\n' ' ')
@@ -1548,7 +1480,7 @@ menu_backups() {
 
 menu_logs() {
   local c
-  while c=$(ui_menu "Logs" "View the last 500 lines" backend "Backend" nginx "nginx (error + access)" db "PostgreSQL" health "Health watchdog" tunnel "Cloudflare Tunnel" install "Install log"); do
+  while c=$(ui_menu "Logs" "View the last 500 lines" backend "Backend" nginx "nginx (error + access)" db "PostgreSQL" health "Health watchdog" install "Install log"); do
     show_cmd "Log: $c" cmd_logs_dump "$c"
   done
 }
@@ -1556,7 +1488,6 @@ cmd_logs_dump() { # non-following, no exec
   case "$1" in
     backend) journalctl -u sunsea-backend -n 500 --no-pager ;;
     health) journalctl -t sunsea-health -n 500 --no-pager ;;
-    tunnel) journalctl -u sunsea-cloudflared -n 500 --no-pager ;;
     install) tail -n 500 "$INSTALL_LOG" ;;
     nginx) tail -n 250 /var/log/nginx/sunsea.error.log; echo "----- access -----"; tail -n 250 /var/log/nginx/sunsea.access.log ;;
     db) if compgen -G '/var/log/postgresql/*.log' >/dev/null; then tail -n 500 /var/log/postgresql/*.log; else journalctl -u 'postgresql*' -n 500 --no-pager; fi ;;
@@ -1564,21 +1495,15 @@ cmd_logs_dump() { # non-following, no exec
 }
 
 menu_remote() {
-  local c n h
+  local c n
   while c=$(ui_menu "Remote access" "Support user: $ADMIN_USER" add "Add SSH key" list "List SSH keys" remove "Remove SSH key" \
-    tsup "Tailscale: connect (auth key)" tsstat "Tailscale: status" cfstat "Cloudflare Tunnel: status" cftok "Cloudflare Tunnel: new token" \
-    cfroute "Cloudflare Tunnel: route DNS" \
-    cfrst "Cloudflare Tunnel: restart" ips "Show IP addresses"); do
+    tsup "Tailscale: connect (auth key)" tsstat "Tailscale: status" ips "Show IP addresses"); do
     case "$c" in
       add) act cmd_ssh_key add ;;
       list) show_cmd "SSH keys" cmd_ssh_key list ;;
       remove) n=$(ui_input "Remove key" "Key number (see list):" "") && act cmd_ssh_key remove "$n" ;;
       tsup) act cmd_tailscale up ;;
       tsstat) show_cmd "Tailscale" cmd_tailscale status ;;
-      cfstat) show_cmd "Cloudflare Tunnel" cmd_tunnel status ;;
-      cftok) act cmd_tunnel token ;;
-      cfroute) h=$(ui_input "Cloudflare Tunnel" "Hostname to route to the tunnel:" "$CF_HOSTNAME") && act cmd_tunnel route "$h" ;;
-      cfrst) act cmd_tunnel restart ;;
       ips) show_cmd "IP addresses" ip -br addr ;;
     esac
   done
@@ -1587,7 +1512,7 @@ menu_remote() {
 menu_services() {
   local c t
   while c=$(ui_menu "Services" "Control services" restart "Restart" stop "Stop" start "Start"); do
-    t=$(ui_menu "Services: $c" "Which service?" all "Everything" backend "Backend" nginx "nginx" db "PostgreSQL" tunnel "Cloudflare Tunnel") || continue
+    t=$(ui_menu "Services: $c" "Which service?" all "Everything" backend "Backend" nginx "nginx" db "PostgreSQL") || continue
     act cmd_service "$c" "$t"
   done
 }
@@ -1653,8 +1578,8 @@ sunsea - SUNSEA ERP operations
 
   status                       services, ports, URL, version, disk/memory, last backup
   doctor [--quiet]             health checklist with fix hints (non-zero exit on failure)
-  logs [backend|nginx|db|install|health|tunnel|all] [-f] [-n N]
-  restart|start|stop [backend|nginx|db|tunnel|all]
+  logs [backend|nginx|db|install|health|all] [-f] [-n N]
+  restart|start|stop [backend|nginx|db|all]
   update [--branch X] [--ref SHA] [--force]
                                backup, pull, rebuild, db push, restart; auto-rollback on failure
   rollback [-y]                go back to the commit recorded before the last update
@@ -1673,9 +1598,6 @@ sunsea - SUNSEA ERP operations
   tls [status|get <domain> <email>|renew]
   ssh-key list|add|remove      SSH keys of the support user
   tailscale [status|ip|up <key>]
-  tunnel [status|route [HOST] [--yes]|token [--token-stdin]|restart]
-                               Cloudflare Tunnel: state + log, point DNS at the tunnel
-                               (installer-created tunnels), replace token, restart
   firewall [show|open <port>|close <port>]
   (no arguments)               interactive menu
   version | help
@@ -1714,7 +1636,6 @@ main() {
     tls) cmd_tls "$@" ;;
     ssh-key) cmd_ssh_key "$@" ;;
     tailscale) cmd_tailscale "$@" ;;
-    tunnel) cmd_tunnel "$@" ;;
     firewall) cmd_firewall "$@" ;;
     menu) cmd_menu ;;
     *) err "unknown command '$cmd'"; cmd_help; return 2 ;;
