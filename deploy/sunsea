@@ -963,6 +963,17 @@ deploy_current_tree() { # build + schema + restart for the checked-out commit
   return 0
 }
 
+# Install this checkout's CLI as /usr/local/bin/sunsea, so new commands arrive with
+# `sunsea update` / `sunsea rollback` (previously only the installer did this).
+refresh_cli() {
+  local src=$APP_DIR/deploy/sunsea dst=/usr/local/bin/sunsea
+  [[ -f $src ]] || return 0
+  if ! bash -n "$src" 2>/dev/null; then warn "New CLI has syntax errors; keeping the current $dst"; return 0; fi
+  cmp -s "$src" "$dst" && return 0
+  install -m 755 -o root -g root "$src" "$dst.new" && mv -f "$dst.new" "$dst" \
+    && info "Updated the sunsea command ($dst)"
+}
+
 rollback_to() { # rollback_to <sha>
   info "Rolling back to ${1:0:8} ..."
   git_app checkout -f --detach "$1" || return 1
@@ -1025,6 +1036,7 @@ cmd_update() {
 
   if deploy_current_tree; then
     if [[ $branch != "$BRANCH" && -z $ref ]]; then conf_set BRANCH "$branch"; fi
+    refresh_cli
     good "Update complete: $(version_string)"
     return 0
   fi
@@ -1054,6 +1066,7 @@ cmd_rollback() {
   do_backup || die "Backup failed; rollback aborted"
   printf '%s\n' "$cur" >"$PREV_FILE"
   if rollback_to "$target"; then
+    refresh_cli
     good "Rolled back to $(version_string). (Run 'sunsea rollback' again to return to ${cur:0:8}.)"
   else
     die "Rollback failed - see output above; run: sunsea doctor"
