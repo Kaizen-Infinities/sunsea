@@ -41,7 +41,7 @@ readonly DB_USER="sunsea"
 readonly APP_PORT=5000
 readonly NGINX_SITE="/etc/nginx/sites-available/sunsea"
 readonly NGINX_SNIPPET="/etc/nginx/snippets/sunsea-app.conf"
-readonly STEP_TOTAL=15
+readonly STEP_TOTAL=16
 
 # ---- options (defaults; overridden by install.conf, then by flags) ---------
 DOMAIN=""
@@ -74,6 +74,9 @@ SMTP_HOST="" SMTP_PORT="" SMTP_USER="" SMTP_FROM="" SMTP_FROM_NAME="" SMTP_ENC="
 SMTP_PASS="${SUNSEA_SMTP_PASS:-}"
 IK_PUBLIC="" IK_URL=""
 IK_PRIVATE="${SUNSEA_IMAGEKIT_PRIVATE_KEY:-}"
+MIGRATE_FROM_ENV=0                                    # --migrate-from-env: source URL is read from the environment
+MIGRATE_URL=""                                        # source PostgreSQL URL (env or wizard; never argv, never persisted)
+MIGRATE_UPLOADS=""
 
 # ---- runtime state ---------------------------------------------------------
 STEP_NO=0
@@ -87,6 +90,7 @@ SSH_KEYS_INSTALLED=0
 APT_UPDATED=0
 TLS_NOTE=""
 BACKEND_OK=0
+MIGRATED_OK=0
 UI_MODE=plain
 EXISTING_ADMIN=0
 ADMIN_UPDATE=0
@@ -308,6 +312,11 @@ System
   --imagekit-public-key K --imagekit-url URL   Use ImageKit cloud storage instead of local
   (secrets are read from the environment, not argv: SUNSEA_ADMIN_PASSWORD,
    SUNSEA_SMTP_PASS, SUNSEA_IMAGEKIT_PRIVATE_KEY)
+Migrating existing data (first install only; see also: sunsea migrate-from)
+  --migrate-from-env       After installing, copy all data from the SUNSEA PostgreSQL database whose
+                           URL is in the environment variable SUNSEA_SOURCE_DATABASE_URL
+                           (optional SUNSEA_SOURCE_JWT_SECRET keeps WhatsApp tokens readable)
+  --migrate-uploads PATH   Uploads directory or .tar.gz of the old server to copy as well
   --plain                  Use plain prompts instead of the whiptail wizard
   --skip-firewall          Do not configure ufw
   -y, --yes                Non-interactive; accept non-Debian / warnings
@@ -352,6 +361,8 @@ parse_args() {
       --smtp-encryption)    need_val "$a" "$#"; SMTP_ENC=$1; shift ;;
       --imagekit-public-key) need_val "$a" "$#"; IK_PUBLIC=$1; shift ;;
       --imagekit-url)       need_val "$a" "$#"; IK_URL=$1; shift ;;
+      --migrate-from-env)   MIGRATE_FROM_ENV=1 ;;
+      --migrate-uploads)    need_val "$a" "$#"; MIGRATE_UPLOADS=$1; shift ;;
       --plain)              FORCE_PLAIN=1 ;;
       --skip-firewall)      SKIP_FIREWALL=1 ;;
       -y | --yes)           ASSUME_YES=1 ;;
@@ -390,6 +401,12 @@ validate_args() {
   [[ -z $SMTP_PORT || $SMTP_PORT =~ ^[0-9]{1,5}$ ]] || die "Invalid --smtp-port"
   [[ -z $SMTP_ENC || $SMTP_ENC == SSL || $SMTP_ENC == TLS ]] || die "--smtp-encryption must be SSL or TLS"
   [[ -z $IK_URL || $IK_URL =~ ^https?://[^[:space:]]+$ ]] || die "Invalid --imagekit-url"
+  if [[ $MIGRATE_FROM_ENV -eq 1 ]]; then
+    MIGRATE_URL=${SUNSEA_SOURCE_DATABASE_URL:-}
+    [[ -n $MIGRATE_URL ]] || die "--migrate-from-env needs the source URL in the environment variable SUNSEA_SOURCE_DATABASE_URL"
+    [[ $MIGRATE_URL =~ ^postgres(ql)?:// ]] || die "SUNSEA_SOURCE_DATABASE_URL must start with postgres:// or postgresql://"
+  fi
+  [[ -z $MIGRATE_UPLOADS || -e $MIGRATE_UPLOADS ]] || die "--migrate-uploads: no such file or directory: $MIGRATE_UPLOADS"
   if [[ -n $EMAIL && -z $DOMAIN ]]; then warn "--email without --domain is ignored (Let's Encrypt needs a domain)"; fi
   if [[ $SELF_SIGNED -eq 1 && -n $DOMAIN && -n $EMAIL ]]; then
     warn "--self-signed given together with --domain/--email: using the self-signed certificate"
@@ -806,6 +823,31 @@ You need an auth key from https://login.tailscale.com/admin/settings/keys" n; th
   fi
 }
 
+mask_url() { # mask_url <url> : hide the password
+  sed -E 's#^([A-Za-z][A-Za-z0-9+.-]*://[^:/@]*):[^/]*@#\1:****@#' <<<"$1"
+}
+
+wiz_migrate() { # first install only: offer to copy data from an existing SUNSEA database
+  [[ $FIRST_INSTALL -eq 1 && -z $MIGRATE_URL ]] || return 0
+  ui_yesno "Bring existing data?" "Copy data from an existing SUNSEA database (e.g. your cloud/Neon database or another server)?
+Logins (users and passwords) then come from that database." n || return 0
+  local u up
+  u=$(ui_secret "Source database" "Source PostgreSQL URL (postgresql://user:pass@host/db?sslmode=require):") || u=""
+  u=${u//[$'\r\n']/}
+  if [[ -z $u ]]; then return 0; fi
+  if [[ ! $u =~ ^postgres(ql)?:// ]]; then
+    ui_msg "Source database" "That does not look like a PostgreSQL URL (must start with postgresql://). Migration skipped; you can run it later with: sunsea migrate-from"
+    return 0
+  fi
+  MIGRATE_URL=$u
+  up=$(ui_input "Uploads" "Directory or .tar.gz with the old server's uploaded images (empty = skip):" "$MIGRATE_UPLOADS")
+  if [[ -n $up && ! -e $up ]]; then
+    ui_msg "Uploads" "'$up' does not exist; images will not be copied now (use: sunsea migrate-from --uploads PATH)."
+    up=""
+  fi
+  MIGRATE_UPLOADS=$up
+}
+
 wiz_backup() {
   BACKUP_KEEP=$(ui_input_re "Backups" "Keep daily backups for how many days?" "$BACKUP_KEEP" '^[1-9][0-9]*$' 0 "Enter a positive number")
 }
@@ -835,6 +877,10 @@ wiz_summary_text() {
   else
     printf 'SMTP            : not configured\n'
   fi
+  if [[ -n $MIGRATE_URL ]]; then
+    printf 'Migrate data    : from %s (replaces the fresh database; logins come from the source)\n' "$(mask_url "$MIGRATE_URL")"
+    printf 'Migrate uploads : %s\n' "${MIGRATE_UPLOADS:-none}"
+  fi
   printf 'Image storage   : %s\n' "$([[ -n $IK_PUBLIC ]] && echo "ImageKit (${IK_URL:-no endpoint})" || echo "local ($UPLOADS_DIR)")"
   printf 'Timezone        : %s\n' "${TIMEZONE:-keep current}"
   printf 'Support user    : %s (keys: %d)\n' "$ADMIN_USER" "${#SSH_KEYS[@]}"
@@ -853,8 +899,11 @@ run_wizard() {
   ui_init
   wiz_welcome
   wiz_site
-  wiz_admin
-  wiz_users
+  wiz_migrate
+  if [[ -z $MIGRATE_URL ]]; then
+    wiz_admin
+    wiz_users
+  fi
   wiz_integrations
   wiz_remote
   wiz_backup
@@ -960,6 +1009,9 @@ preflight() {
     die "--source local needs install.sh to be run from inside a checkout (not via curl)"
   fi
   if [[ -f $ENV_FILE ]]; then FIRST_INSTALL=0; else FIRST_INSTALL=1; fi
+  if [[ $FIRST_INSTALL -eq 0 && ( $MIGRATE_FROM_ENV -eq 1 || -n $MIGRATE_UPLOADS ) ]]; then
+    die "Data migration during installation is for first installs only. On an installed server run: sunsea migrate-from"
+  fi
   PRIMARY_IP=$(primary_ip)
   detect_nat
 }
@@ -1014,7 +1066,7 @@ print_plan() {
   Firewall (ufw) : $([[ $SKIP_FIREWALL -eq 1 ]] && echo skipped || echo "enabled (SSH port(s): $(ssh_ports), 80, 443)")
   Timezone       : ${TIMEZONE:-keep current}
   Backups        : daily 02:30, keep $BACKUP_KEEP days
-  Log file       : $LOG_FILE
+$([[ -n $MIGRATE_URL ]] && printf '  Migrate data   : from %s%s\n' "$(mask_url "$MIGRATE_URL")" "${MIGRATE_UPLOADS:+ (+ uploads)}")  Log file       : $LOG_FILE
 ===============================================================
 EOF
 }
@@ -1781,6 +1833,27 @@ step_remote_access() {
   if [[ $HARDEN_SSH -eq 1 ]]; then harden_ssh; fi
 }
 
+# ---- optional data migration (first install; the URL travels via environment only) ----
+step_migrate() {
+  if [[ -z $MIGRATE_URL ]]; then
+    if [[ -n $MIGRATE_UPLOADS ]]; then warn "--migrate-uploads ignored: no source database (use --migrate-from-env)"; fi
+    return 0
+  fi
+  if [[ $BACKEND_OK -ne 1 ]]; then
+    warn "Backend is not healthy; data migration skipped. When it is: SUNSEA_SOURCE_DATABASE_URL='<url>' sunsea migrate-from"
+    return 0
+  fi
+  local args=(migrate-from -y)
+  if [[ -n $MIGRATE_UPLOADS ]]; then args+=(--uploads "$MIGRATE_UPLOADS"); fi
+  log "Migrating from $(mask_url "$MIGRATE_URL") ..."
+  if SUNSEA_SOURCE_DATABASE_URL=$MIGRATE_URL "$CLI_PATH" "${args[@]}"; then
+    MIGRATED_OK=1
+  else
+    warn "Data migration FAILED (the fresh installation is intact). Fix the cause (see above), then run:"
+    warn "  SUNSEA_SOURCE_DATABASE_URL='<url>' sudo -E sunsea migrate-from${MIGRATE_UPLOADS:+ --uploads $MIGRATE_UPLOADS}"
+  fi
+}
+
 # ---- finish ------------------------------------------------------------------
 write_credentials_file() {
   [[ $FIRST_INSTALL -eq 1 || ! -f $ROOT_CRED_FILE ]] || return 0
@@ -1791,7 +1864,7 @@ SUNSEA ERP credentials - generated $(date -Is) - keep private
 URL                  : $PUBLIC_URL
 ERP admin username   : $(env_get ADMIN_USERNAME "$ENV_FILE")
 ERP admin email      : $(env_get ADMIN_EMAIL "$ENV_FILE")
-ERP admin password   : $(env_get ADMIN_PASSWORD "$ENV_FILE")   (initial password; change it in the app, or run: sunsea reset-admin-password)
+ERP admin password   : $(if [[ $MIGRATED_OK -eq 1 ]]; then echo "n/a - data was migrated; logins are those of the source system (reset: sunsea reset-admin-password)"; else echo "$(env_get ADMIN_PASSWORD "$ENV_FILE")   (initial password; change it in the app, or run: sunsea reset-admin-password)"; fi)
 Database             : postgresql://127.0.0.1:5432/$DB_NAME  user=$DB_USER
 Database password    : $(env_get DATABASE_URL "$ENV_FILE" | sed -E 's#^[a-z]+://[^:]+:([^@]*)@.*#\1#')
 Backend config       : $ENV_FILE
@@ -1838,7 +1911,10 @@ step_finalize() {
   lines+=("SUNSEA ERP is installed (v$INSTALLER_VERSION)")
   lines+=("")
   lines+=("URL              : $PUBLIC_URL")
-  if [[ -n $ADMIN_PASSWORD_GENERATED ]]; then
+  if [[ $MIGRATED_OK -eq 1 ]]; then
+    lines+=("ERP logins      : migrated - use the users/passwords of the source system")
+    lines+=("                  (forgot the admin? sunsea reset-admin-password)")
+  elif [[ -n $ADMIN_PASSWORD_GENERATED ]]; then
     lines+=("ERP admin user   : $(env_get ADMIN_USERNAME "$ENV_FILE")")
     lines+=("ERP admin email  : $(env_get ADMIN_EMAIL "$ENV_FILE")")
     lines+=("ERP admin pass   : $ADMIN_PASSWORD_GENERATED")
@@ -1905,6 +1981,7 @@ main() {
   step "Building frontend";                                  step_build_frontend
   step "Applying database schema";                           step_db_schema
   step "Installing services, timers and MOTD";               step_services
+  step "Migrating data from the existing database";         step_migrate
   step "Security (fail2ban, firewall, auto-updates)";        step_security
   step "Remote support access (SSH keys, Tailscale)";        step_remote_access
   step "Verifying installation";                             step_finalize

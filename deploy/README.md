@@ -44,6 +44,7 @@ only). Credentials are also saved in `/root/sunsea-credentials.txt` (mode 600).
 | `--app-admin-user NAME`, `--admin-email ADDR` | Username / email of the initial ERP super admin (defaults `superadmin`, `admin@<domain or sunsea.local>`). Password: wizard, `SUNSEA_ADMIN_PASSWORD`, or random (printed once, saved in `/root/sunsea-credentials.txt`) |
 | `--smtp-host/--smtp-port/--smtp-user/--smtp-from/--smtp-encryption` | Pre-fill SMTP (`SSL`\|`TLS`; password via `SUNSEA_SMTP_PASS`) |
 | `--imagekit-public-key K --imagekit-url U` | Use ImageKit cloud storage instead of local (private key via `SUNSEA_IMAGEKIT_PRIVATE_KEY`) |
+| `--migrate-from-env`, `--migrate-uploads PATH` | First install only: after installing, copy all data from the database in `SUNSEA_SOURCE_DATABASE_URL` (and optionally the old uploads). See [Migrating data](#migrating-data-from-another-sunsea-database) |
 | `--plain` | Plain prompts instead of whiptail |
 | `--skip-firewall` | Do not touch ufw |
 | `-y`, `--yes` | Non-interactive; also required on non-Debian OSes |
@@ -78,12 +79,64 @@ Run as root or via sudo (non-root invocations re-run themselves with sudo).
 | `sunsea update [--branch X] [--ref SHA] [--force]` | Backup, fetch, rebuild, db push (safe), restart, health check. **Auto-rollback** on failure |
 | `sunsea rollback` | Back to the commit recorded before the last update |
 | `sunsea backup` / `backups` / `restore <file>` | pg_dump -Fc + uploads tar; restore asks for confirmation and takes a safety backup first |
+| `sunsea migrate-from [--url-stdin] [--uploads <dir\|tar.gz>] [--dry-run] [-y]` | Replace this server's data with another SUNSEA PostgreSQL database (Neon, another server). See [Migrating data](#migrating-data-from-another-sunsea-database) |
 | `sunsea env [show\|edit]` | `show` masks secrets; `edit` opens `$EDITOR` then restarts the backend |
 | `sunsea set-url <url>` | Change the public URL: updates env + nginx, rebuilds the frontend. The URL is used for email links and CORS; the web app itself uses same-origin URLs |
 | `sunsea db-shell` | `psql` as the app user |
 | `sunsea db-push [--accept-data-loss]` | Apply Prisma schema (backup first) |
 | `sunsea reset-admin-password [user]` | New random password for the ERP admin (table `admins`); prints it, signs out its sessions |
 | `sunsea support-bundle` | Redacted `.tar.gz` in `/tmp` for remote support; prints an `scp` hint |
+
+## Migrating data from another SUNSEA database
+
+Use this to move a SUNSEA installation (for example the Neon cloud database the app used to run on, or
+another SUNSEA server) onto a server set up by this installer. **It replaces all data on this server** with
+the source's data, including logins: afterwards the source's users and passwords apply and the local admin
+account is gone (forgot it? `sunsea reset-admin-password`).
+
+The connection URL is a secret, so it is never passed as an argument: give it through the environment
+(`sudo -E` keeps it), on stdin (`--url-stdin`), or type it at the silent prompt.
+
+```bash
+# 1. check the connection and see what is there (changes nothing)
+SUNSEA_SOURCE_DATABASE_URL='postgresql://user:pass@ep-xxx.neon.tech/neondb?sslmode=require' \
+  sudo -E sunsea migrate-from --dry-run
+
+# 2. migrate (asks for confirmation; add -y to skip it)
+SUNSEA_SOURCE_DATABASE_URL='postgresql://user:pass@ep-xxx.neon.tech/neondb?sslmode=require' \
+  sudo -E sunsea migrate-from
+```
+
+What it does: connects and verifies it is a SUNSEA database, installs matching PostgreSQL client tools from
+the official PGDG apt repository if the source server is newer than the local `pg_dump` (Neon runs 16/17,
+Debian 12 ships 15), takes a **safety backup**, dumps the source (kept as
+`/var/backups/sunsea/migrate-source-<time>.dump`), stops the backend, restores everything in one transaction
+(on any error nothing changes), applies the current schema (`prisma db push`), starts the backend and prints
+row counts. Cloud databases need TLS (`?sslmode=require`) and may need this server's public IP added to the
+source's IP allow-list.
+
+- **Images.** Images saved as ImageKit URLs keep working. Images stored on the old server's disk
+  (`/uploads/...`) must be copied: pass `--uploads <dir|.tar.gz>` (the old server's uploads directory, e.g.
+  `rsync -a olduser@oldhost:/path/to/uploads/ /tmp/uploads/` first, or a tarball of it) or rsync them into
+  `/var/lib/sunsea/uploads` yourself and run `chown -R sunsea:sunsea` on it. Existing local files are never deleted.
+- **WhatsApp tokens** are encrypted with the old server's `JWT_ACCESS_SECRET`. Either re-enter them in the app, or
+  also set `SUNSEA_SOURCE_JWT_SECRET=<old secret>` (min. 32 characters) for the migration: it is written to
+  `backend.env` (all users are logged out once).
+- **Undo.** `sunsea restore <safety backup>`; the path is printed at the end (`sunsea backups` lists it).
+- If the schema update reports possible data loss the data stays as migrated, the backend is started and you are
+  told to review it and run `sunsea db-push --accept-data-loss` (or restore the safety backup).
+
+On a **first install** the installer can do it for you: answer yes to "Bring existing data?" in the wizard, or
+non-interactively
+
+```bash
+export SUNSEA_SOURCE_DATABASE_URL='postgresql://user:pass@ep-xxx.neon.tech/neondb?sslmode=require'
+# optional: export SUNSEA_SOURCE_JWT_SECRET='<old JWT_ACCESS_SECRET>'
+sudo -E bash install.sh --domain erp.example.com --email you@example.com -y --migrate-from-env --migrate-uploads /root/old-uploads.tar.gz
+```
+
+A failed migration does not fail the installation (the fresh server stays usable); the installer prints the
+`sunsea migrate-from` command to retry.
 
 ## Remote access for support (choose at least one)
 
