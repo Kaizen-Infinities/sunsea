@@ -534,7 +534,7 @@ export const SalesReturnCreatePage: React.FC = () => {
                 if (found) {
                   const comps = buildComponents(found);
                   const gradeName = getGradeName();
-                  const qty = row.quantity > 0 ? row.quantity : 1;
+                  const qty = row.quantity > 0 ? row.quantity : 0;
                   const { weight, unitPrice } = recalcWeightAndPrice(comps, qty, gradeName);
 
                   updateLine(row.id, {
@@ -555,6 +555,7 @@ export const SalesReturnCreatePage: React.FC = () => {
                     productId: "",
                     productName: "",
                     productCode: "",
+                    quantity: 0,
                     unitPrice: 0,
                     weight: 0,
                     components: [],

@@ -203,6 +203,7 @@ const AllSalesOrderList: React.FC = () => {
     const [estimateOrder, setEstimateOrder] = useState<any | null>(null);
     const [loadingEstimate, setLoadingEstimate] = useState(false);
     const [generatingPdf, setGeneratingPdf] = useState(false);
+    const estimateDialogRef = useRef<HTMLDivElement>(null);
 
     // Email / WhatsApp Estimation Bill state
     const [showEmailModal, setShowEmailModal] = useState(false);
@@ -296,22 +297,58 @@ const AllSalesOrderList: React.FC = () => {
         }
     }, [estimateOrder?.id, remarksMap, draftRemarks]);
 
-    // Handle Escape key to prompt or close when modal is open
+    // Handle Escape and arrow/Enter keyboard navigation inside Estimate modal
     useEffect(() => {
         if (!showEstimateModal) return;
 
+        const timer = estimateOrder
+            ? setTimeout(() => {
+                const printBtn = estimateDialogRef.current?.querySelector<HTMLButtonElement>("[data-estimate-print-btn]");
+                printBtn?.focus();
+            }, 50)
+            : undefined;
+
         const handleKeyDown = (e: KeyboardEvent) => {
+            if (showSaveConfirmModal || showEmailModal || showWhatsappModal) return;
             if (e.key === "Escape") {
-                if (showSaveConfirmModal || showEmailModal || showWhatsappModal) return;
                 e.preventDefault();
                 e.stopPropagation();
                 handleRequestCloseEstimate();
+                return;
+            }
+            const target = e.target as HTMLElement | null;
+            if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) {
+                return;
+            }
+            if (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "Tab") {
+                const btns = Array.from(estimateDialogRef.current?.querySelectorAll<HTMLButtonElement>("button:not([disabled])") ?? []);
+                if (btns.length === 0) return;
+                e.preventDefault();
+                e.stopPropagation();
+                e.stopImmediatePropagation();
+                const idx = btns.indexOf(document.activeElement as HTMLButtonElement);
+                const prev = e.key === "ArrowLeft" || (e.key === "Tab" && e.shiftKey);
+                const nextIdx = prev
+                    ? (idx <= 0 ? btns.length - 1 : idx - 1)
+                    : (idx === -1 || idx >= btns.length - 1 ? 0 : idx + 1);
+                btns[nextIdx].focus();
+            } else if (e.key === "Enter" || e.key === " ") {
+                const active = document.activeElement as HTMLElement | null;
+                if (active && estimateDialogRef.current?.contains(active) && active.tagName === "BUTTON") {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    e.stopImmediatePropagation();
+                    (active as HTMLButtonElement).click();
+                }
             }
         };
 
         window.addEventListener("keydown", handleKeyDown, true);
-        return () => window.removeEventListener("keydown", handleKeyDown, true);
-    }, [showEstimateModal, showSaveConfirmModal, showEmailModal, showWhatsappModal, handleRequestCloseEstimate]);
+        return () => {
+            if (timer) clearTimeout(timer);
+            window.removeEventListener("keydown", handleKeyDown, true);
+        };
+    }, [showEstimateModal, estimateOrder, showSaveConfirmModal, showEmailModal, showWhatsappModal, handleRequestCloseEstimate]);
 
     const [showDeleteModal, setShowDeleteModal] = useState(false);
     const [itemToDelete, setItemToDelete] = useState<number | null>(null);
@@ -1046,7 +1083,7 @@ const AllSalesOrderList: React.FC = () => {
 
                         {/* Modal Wrapper */}
                         <div className="flex min-h-full items-end justify-center p-4 text-center sm:items-center sm:p-0">
-                            <div className="relative transform overflow-hidden rounded-2xl bg-card text-left shadow-xl transition-all sm:my-8 sm:w-full sm:max-w-4xl">
+                            <div ref={estimateDialogRef} className="relative transform overflow-hidden rounded-2xl bg-card text-left shadow-xl transition-all sm:my-8 sm:w-full sm:max-w-4xl">
                                 {/* Header */}
                                 <div className="px-6 py-4 border-b border-line-soft flex items-center justify-between">
                                     <div className="flex items-center gap-3">
@@ -1057,14 +1094,14 @@ const AllSalesOrderList: React.FC = () => {
                                             <button
                                                 type="button"
                                                 onClick={() => setPrintShowAmount(true)}
-                                                className={`px-3 py-1 rounded-md font-medium transition-all ${printShowAmount ? "bg-emerald-500 text-white shadow" : "text-ink-subtle hover:text-ink"}`}
+                                                className={`px-3 py-1 rounded-md font-medium transition-all focus:outline-none focus:ring-2 focus:ring-primary/70 ${printShowAmount ? "bg-emerald-500 text-white shadow" : "text-ink-subtle hover:text-ink"}`}
                                             >
                                                 With Amount
                                             </button>
                                             <button
                                                 type="button"
                                                 onClick={() => setPrintShowAmount(false)}
-                                                className={`px-3 py-1 rounded-md font-medium transition-all ${!printShowAmount ? "bg-blue-600 text-white shadow" : "text-ink-subtle hover:text-ink"}`}
+                                                className={`px-3 py-1 rounded-md font-medium transition-all focus:outline-none focus:ring-2 focus:ring-primary/70 ${!printShowAmount ? "bg-blue-600 text-white shadow" : "text-ink-subtle hover:text-ink"}`}
                                             >
                                                 Without Amount
                                             </button>
@@ -1152,6 +1189,7 @@ const AllSalesOrderList: React.FC = () => {
                                             <CustomButton
                                                 text="Print"
                                                 icon={FaPrint}
+                                                data-estimate-print-btn
                                                 onClick={() => window.print()}
                                                 variant="secondary"
                                             />
