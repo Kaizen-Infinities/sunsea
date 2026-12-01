@@ -432,6 +432,8 @@ const SalesOrderForm: React.FC = () => {
     const [saveConfirmOpen, setSaveConfirmOpen] = useState(false);
     const formRef = useRef<HTMLFormElement>(null);
     const handleSaveRef = useRef<() => void>(() => {});
+    const handleF2Ref = useRef<() => void>(() => {});
+    const f2SavedRef = useRef(false);
     const isDirtyRef = useRef(false);
     const saveConfirmOpenRef = useRef(false);
     const lastFocusedRef = useRef<HTMLElement | null>(null);
@@ -509,7 +511,7 @@ const SalesOrderForm: React.FC = () => {
         discardAndLeave(() => navigate(-1));
     }, [navigate]);
 
-    useFormShortcuts({ onSave: () => handleSaveRef.current() });
+    useFormShortcuts({ onSave: () => handleF2Ref.current() });
 
     const handleFormKeyDown = useFormKeyboardNav(formRef);
 
@@ -912,10 +914,10 @@ const SalesOrderForm: React.FC = () => {
                             onChange={(spId) => {
                                 const sp = salesProducts.find(s => String(s.id) === spId);
                                 setValue(`items.${index}.salesProductId`, spId);
-                                setValue(`items.${index}.orderQuantity`, "1");
+                                setValue(`items.${index}.orderQuantity`, spId ? "0" : "");
                                 const autoPrice = sp ? computeSalesProductUnitPrice(sp, customerGradeName, customerTypeName) : 0;
                                 setValue(`items.${index}.unitPrice`, autoPrice > 0 ? autoPrice.toFixed(2) : (sp?.rate ? Number(sp.rate).toFixed(2) : ""));
-                                setValue(`items.${index}.components`, sp ? buildComponents(sp, 1) : []);
+                                setValue(`items.${index}.components`, sp ? buildComponents(sp, 0) : []);
                                 // Auto-focus Qty cell so user can type quantity immediately
                                 setTimeout(() => {
                                     const qtyCell = document.querySelector(`[data-r="${index}"][data-c="1"]`) as HTMLElement | null;
@@ -945,7 +947,7 @@ const SalesOrderForm: React.FC = () => {
                             const raw = e.target.value.replace(/[^0-9]/g, "");
                             const qty = raw || "";
                             setValue(`items.${index}.orderQuantity`, qty);
-                            const numQty = Math.max(1, Number(qty) || 1);
+                            const numQty = Number(qty) || 0;
                             const comps = itemValue?.components || [];
                             const updated = comps.map((c: any) => ({ ...c, quantity: String(c.perUnit * numQty) }));
                             setValue(`items.${index}.components`, updated);
@@ -1028,7 +1030,7 @@ const SalesOrderForm: React.FC = () => {
     }, [getValues, remove, append]);
 
     // ─── Submit ──────────────────────────────────────────────────────
-    const onSubmit = async (data: SalesOrderFormValues, action: "draft" | "quotation" | "order") => {
+    const onSubmit = async (data: SalesOrderFormValues, action: "draft" | "quotation" | "order", options?: { preserveForm?: boolean }) => {
         setIsSubmitting(true);
         try {
             const expandedItems: { productId: number; quantity: number; salesProductId: number | null; unitPrice?: number }[] = [];
@@ -1102,22 +1104,32 @@ const SalesOrderForm: React.FC = () => {
             if (targetId) {
                 await salesOrderService.update(targetId, payload);
                 toast.success("Sales Order updated successfully!");
-                navigate(-1);
+                if (options?.preserveForm) {
+                    reset(getValues(), { keepValues: true });
+                    f2SavedRef.current = true;
+                } else {
+                    navigate(-1);
+                }
             } else {
                 await salesOrderService.create(payload);
                 toast.success(payload.status === "DRAFT" ? "Sales Order Draft created successfully!" : "Sales Order created successfully!");
-                reset(defaultValues);
-                setExpandedItemIndex(null);
-                try {
-                    const nextCode = await salesOrderService.getNextOrderNo();
-                    if (nextCode) setValue("orderNo", nextCode);
-                } catch {
-                    // next order number fetch failed
+                if (options?.preserveForm) {
+                    reset(getValues(), { keepValues: true });
+                    f2SavedRef.current = true;
+                } else {
+                    reset(defaultValues);
+                    setExpandedItemIndex(null);
+                    try {
+                        const nextCode = await salesOrderService.getNextOrderNo();
+                        if (nextCode) setValue("orderNo", nextCode);
+                    } catch {
+                        // next order number fetch failed
+                    }
+                    setTimeout(() => {
+                        const firstInput = formRef.current?.querySelector<HTMLElement>('input:not([disabled]), [tabindex="0"]');
+                        firstInput?.focus();
+                    }, 50);
                 }
-                setTimeout(() => {
-                    const firstInput = formRef.current?.querySelector<HTMLElement>('input:not([disabled]), [tabindex="0"]');
-                    firstInput?.focus();
-                }, 50);
             }
         } catch (error: any) {
             const backendMsg = error?.response?.data?.message
@@ -1286,6 +1298,16 @@ const SalesOrderForm: React.FC = () => {
             cleanEmptyRows();
             handleSubmit((data) => onSubmit(data as unknown as SalesOrderFormValues, "order"), onFormError)();
         }
+    };
+
+    handleF2Ref.current = () => {
+        if (isSubmitting || showPrintOptionsModal || showEstimateModal) return;
+        if (f2SavedRef.current) {
+            handleOpenPrintPreview();
+            return;
+        }
+        cleanEmptyRows();
+        handleSubmit((data) => onSubmit(data as unknown as SalesOrderFormValues, "order", { preserveForm: true }), onFormError)();
     };
 
     // ─── Render ──────────────────────────────────────────────────────
@@ -1492,7 +1514,7 @@ const SalesOrderForm: React.FC = () => {
                         />
                         {preloadedOrder?.status !== "INVOICED" && (
                             <>
-                                <CustomButton text="Clear" variant="danger" onClick={() => { setSelectedRoleId(""); reset(isEditMode && editValuesRef.current ? editValuesRef.current : defaultValues); }} disabled={isSubmitting} />
+                                <CustomButton text="Clear" variant="danger" onClick={() => { f2SavedRef.current = false; setSelectedRoleId(""); reset(isEditMode && editValuesRef.current ? editValuesRef.current : defaultValues); }} disabled={isSubmitting} />
                                 {(!targetId || preloadedOrder?.status === "DRAFT") && (
                                     <CustomButton variant="secondary" text={isSubmitting ? "Saving..." : "Save as Draft"} type="button" onClick={() => { cleanEmptyRows(); handleSubmit((data) => onSubmit(data as unknown as SalesOrderFormValues, "draft"), onFormError)(); }} disabled={isSubmitting} />
                                 )}

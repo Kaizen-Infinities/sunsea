@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { FaSave, FaUndo, FaCheck, FaArrowLeft } from "react-icons/fa";
+import { FaSave, FaUndo, FaCheck, FaArrowLeft, FaPrint, FaDownload, FaTimes } from "react-icons/fa";
 import { toast } from "react-toastify";
-import { returnService } from "../../../../services/returnService";
+import { returnService, type SalesReturn } from "../../../../services/returnService";
+import { formatDate } from "../../../../utils/dateUtils";
 import { customerService } from "../../../../services/customerService";
 import { productService } from "../../../../services/productService";
 import { salesProductService } from "../../../../services/salesProductService";
@@ -79,6 +80,22 @@ export const SalesReturnCreatePage: React.FC = () => {
   const [loading, setLoading] = useState<boolean>(true);
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [saveConfirmOpen, setSaveConfirmOpen] = useState<boolean>(false);
+  const [showPrintModal, setShowPrintModal] = useState<boolean>(false);
+  const [generatingPdf, setGeneratingPdf] = useState<boolean>(false);
+  const [f2Saved, setF2Saved] = useState<boolean>(false);
+  const [savedReturn, setSavedReturn] = useState<SalesReturn | null>(null);
+
+  const f2MovedToSundryRef = useRef(false);
+  const f2SavedRef = useRef(false);
+  const lastF2AtRef = useRef(0);
+  const submittingRef = useRef(false);
+  const showPrintModalRef = useRef(false);
+  const saveConfirmOpenRef = useRef(false);
+  const handleF2Ref = useRef<() => void>(() => {});
+
+  useEffect(() => { submittingRef.current = submitting; }, [submitting]);
+  useEffect(() => { showPrintModalRef.current = showPrintModal; }, [showPrintModal]);
+  useEffect(() => { saveConfirmOpenRef.current = saveConfirmOpen; }, [saveConfirmOpen]);
 
   // Form states
   const [customerId, setCustomerId] = useState<string>("");
@@ -97,7 +114,7 @@ export const SalesReturnCreatePage: React.FC = () => {
   const [sundryRows, setSundryRows] = useState<SundryRow[]>([]);
 
   // Preview Cr. Note No. for create mode (server will generate the final one)
-  const [previewReturnNo] = useState<string>(() => {
+  const [previewReturnNo, setPreviewReturnNo] = useState<string>(() => {
     const ts = Date.now().toString().slice(-6);
     const rand = Math.floor(1000 + Math.random() * 9000);
     return `SRT-${ts}-${rand}`;
@@ -390,6 +407,11 @@ export const SalesReturnCreatePage: React.FC = () => {
   }, [customerId, isEditMode, availableSalesProducts, getGradeName, recalcWeightAndPrice]);
 
   const handleReset = useCallback(() => {
+    f2MovedToSundryRef.current = false;
+    f2SavedRef.current = false;
+    setF2Saved(false);
+    setSavedReturn(null);
+    setShowPrintModal(false);
     setCustomerId("");
     setLines([emptyReturnLine()]);
     setNarration("");
@@ -404,13 +426,9 @@ export const SalesReturnCreatePage: React.FC = () => {
     focusFirstField();
   }, [focusFirstField]);
 
-  // ── Global F-Keys / Shortcuts Integration (F2 / F9 Save, F8 Clear, F5 Refresh) ──
+  // ── Global F-Keys / Shortcuts Integration (F2 3-step / F8 Clear / F5 Refresh) ──
   useFormShortcuts({
-    onSave: () => {
-      if (!submitting) {
-        handleSubmit();
-      }
-    },
+    onSave: () => handleF2Ref.current(),
     onDelete: () => {
       if (!isEditMode) {
         handleReset();
@@ -442,7 +460,7 @@ export const SalesReturnCreatePage: React.FC = () => {
   }, [isEditMode, id, loadFormData, handleReset]);
 
   // Discard changes confirmation modal logic on Esc or Back
-  const isFormDirty = Boolean(
+  const isFormDirty = !f2Saved && Boolean(
     customerId ||
     lines.some((r) => r.productId && r.quantity > 0) ||
     narration
@@ -462,6 +480,10 @@ export const SalesReturnCreatePage: React.FC = () => {
       if (e.key !== "Escape") return;
       if (document.querySelector("[data-select-portal]")) return;
       e.preventDefault();
+      if (showPrintModalRef.current) {
+        setShowPrintModal(false);
+        return;
+      }
       handleBack();
     };
     window.addEventListener("keydown", handleEsc);
@@ -852,7 +874,7 @@ export const SalesReturnCreatePage: React.FC = () => {
     return true;
   };
 
-  const handleSubmit = async () => {
+  const handleSubmit = async (options?: { preserveForm?: boolean }) => {
     if (!validateForm()) {
       return;
     }
@@ -938,19 +960,375 @@ export const SalesReturnCreatePage: React.FC = () => {
 
     try {
       if (isEditMode && id) {
-        await returnService.updateSalesReturn(id, payload);
+        const updated = await returnService.updateSalesReturn(id, payload);
         toast.success("Sales Return updated successfully!");
-        navigate(-1);
+        if (options?.preserveForm) {
+          const full = await returnService.fetchSalesReturnById(id).catch(() => updated);
+          setSavedReturn(full);
+          f2SavedRef.current = true;
+          setF2Saved(true);
+        } else {
+          navigate(-1);
+        }
       } else {
-        await returnService.createSalesReturn(payload);
+        const created = await returnService.createSalesReturn(payload);
         toast.success("Sales Return confirmed & auto-posted to inventory and accounts!");
-        handleReset();
+        if (options?.preserveForm) {
+          if (created?.returnNo) setPreviewReturnNo(created.returnNo);
+          const full = created?.id
+            ? await returnService.fetchSalesReturnById(String(created.id)).catch(() => created)
+            : created;
+          setSavedReturn(full);
+          f2SavedRef.current = true;
+          setF2Saved(true);
+        } else {
+          handleReset();
+        }
       }
     } catch (err: any) {
       toast.error(err?.response?.data?.message || err?.message || "Failed to save Sales Return");
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const focusBillSundryTable = useCallback(() => {
+    const st = sundryTableRef.current;
+    if (!st) return;
+
+    if (sundryRows.length === 0) {
+      setSundryRows([{ ...sundryEmptyRow }]);
+    }
+
+    const focusFirstSundryCell = () => {
+      const cell = st.querySelector(`[data-r="0"][data-c="0"]`) as HTMLElement | null;
+      const input = cell?.querySelector("input, select, [tabindex]:not([tabindex='-1'])") as HTMLElement | null;
+      if (input) {
+        window.dispatchEvent(new CustomEvent("sunsea:close-autocompletes", { detail: { source: input } }));
+        input.focus();
+        if (input instanceof HTMLInputElement) input.select?.();
+        return true;
+      }
+      if (cell) {
+        window.dispatchEvent(new CustomEvent("sunsea:close-autocompletes"));
+        cell.focus();
+        return true;
+      }
+      return false;
+    };
+
+    setTimeout(() => {
+      if (!focusFirstSundryCell()) {
+        setTimeout(focusFirstSundryCell, 40);
+      }
+    }, 30);
+  }, [sundryRows.length, sundryEmptyRow]);
+
+  const handleOpenPrintPreview = useCallback(() => {
+    if (!customerId) {
+      toast.warning("Please select a Customer first.");
+      return;
+    }
+    const validItems = lines.filter((l) => l.productId && Number(l.quantity) > 0);
+    if (validItems.length === 0) {
+      toast.warning("Please add at least one return item with quantity > 0.");
+      return;
+    }
+    setShowPrintModal(true);
+  }, [customerId, lines]);
+
+  handleF2Ref.current = () => {
+    const now = performance.now();
+    if (now - lastF2AtRef.current < 100) return;
+    lastF2AtRef.current = now;
+
+    if (submittingRef.current || showPrintModalRef.current || saveConfirmOpenRef.current) return;
+
+    // 3rd F2: Open print preview for saved Sales Return
+    if (f2SavedRef.current) {
+      window.dispatchEvent(new CustomEvent("sunsea:close-autocompletes"));
+      handleOpenPrintPreview();
+      return;
+    }
+
+    // 1st F2 (when cursor is inside Invoice Items): move focus to Bill Sundry table
+    const activeEl = document.activeElement as HTMLElement | null;
+    const isInItems = Boolean(itemsTableRef.current && activeEl && itemsTableRef.current.contains(activeEl));
+    if (isInItems && !f2MovedToSundryRef.current) {
+      f2MovedToSundryRef.current = true;
+      focusBillSundryTable();
+      return;
+    }
+
+    // 2nd F2 (or F2 after Bill Sundry): save without clearing form
+    window.dispatchEvent(new CustomEvent("sunsea:close-autocompletes"));
+    handleSubmit({ preserveForm: true });
+  };
+
+  const printReturnData = useMemo(() => {
+    if (savedReturn) return savedReturn;
+    const selectedCust = customers.find((c) => String(c.id) === String(customerId));
+    return {
+      returnNo: isEditMode && originalReturnNo ? originalReturnNo : previewReturnNo,
+      returnDate: crNoteDate,
+      orgInvNo,
+      orgInvDate,
+      grRrNo,
+      transport,
+      vehicleNo,
+      customer: selectedCust || null,
+      billSundry: sundryRows,
+      grandTotal: totalAmount + sundryTotal,
+      items: lines
+        .filter((l) => l.productId && Number(l.quantity) > 0)
+        .map((l) => ({
+          id: l.id,
+          quantity: l.quantity,
+          weight: l.weight,
+          unitPrice: l.unitPrice,
+          lineTotal: l.amount,
+          uom: l.uom,
+          product: { productName: l.productName, uom: { uomName: l.uom } },
+        })),
+    };
+  }, [
+    savedReturn,
+    customers,
+    customerId,
+    isEditMode,
+    originalReturnNo,
+    previewReturnNo,
+    crNoteDate,
+    orgInvNo,
+    orgInvDate,
+    grRrNo,
+    transport,
+    vehicleNo,
+    sundryRows,
+    totalAmount,
+    sundryTotal,
+    lines,
+  ]);
+
+  const handleDownloadPdf = async () => {
+    setGeneratingPdf(true);
+    try {
+      const html2canvas = (await import("html2canvas-pro")).default;
+      const { jsPDF } = await import("jspdf");
+      const element = document.getElementById("printable-credit-note-create");
+      if (!element) {
+        toast.error("Sales return print element not found");
+        return;
+      }
+      const canvas = await html2canvas(element, { scale: 2, useCORS: true });
+      const imgData = canvas.toDataURL("image/png");
+      const pdf = new jsPDF("p", "mm", "a4");
+      const margin = 10;
+      const pageWidth = pdf.internal.pageSize.getWidth();
+      const pageHeight = pdf.internal.pageSize.getHeight();
+      const imgWidth = pageWidth - 2 * margin;
+      const availableHeight = pageHeight - 2 * margin;
+      const imgHeight = (canvas.height * imgWidth) / canvas.width;
+      const renderHeight = imgHeight < availableHeight ? availableHeight : imgHeight;
+      let heightLeft = renderHeight;
+      let position = margin;
+      pdf.addImage(imgData, "PNG", margin, position, imgWidth, renderHeight);
+      heightLeft -= availableHeight;
+      while (heightLeft > 0) {
+        position -= availableHeight;
+        pdf.addPage();
+        pdf.addImage(imgData, "PNG", margin, position, imgWidth, imgHeight);
+        heightLeft -= availableHeight;
+      }
+      pdf.save(`CreditNote-${printReturnData?.returnNo || "return"}.pdf`);
+      toast.success("PDF downloaded successfully!");
+    } catch (err) {
+      console.error(err);
+      toast.error("Failed to generate PDF");
+    } finally {
+      setGeneratingPdf(false);
+    }
+  };
+
+  const renderCreditNoteCard = (elementId: string) => {
+    const sr: any = printReturnData;
+    const printItems: any[] = sr?.items || [];
+    const cardQty = printItems.reduce((s, i) => s + Number(i.quantity || 0), 0);
+    const cardWeight = printItems.reduce((s, i) => s + Number(i.weight || 0), 0);
+    const cardSubTotal = printItems.reduce(
+      (s, i) => s + Number(i.lineTotal || Number(i.quantity) * Number(i.unitPrice)),
+      0
+    );
+    const cardGrandTotal = Number(sr?.grandTotal ?? cardSubTotal);
+    const fmtMoney = (v: number | null | undefined) =>
+      Number(v ?? 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+    const toWords = (num: number): string => {
+      const a = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten",
+        "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen"];
+      const b = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"];
+      const w = (n: number): string => {
+        if (n < 20) return a[n];
+        if (n < 100) return b[Math.floor(n / 10)] + (n % 10 ? " " + a[n % 10] : "");
+        if (n < 1000) return a[Math.floor(n / 100)] + " Hundred" + (n % 100 ? " " + w(n % 100) : "");
+        if (n < 100000) return w(Math.floor(n / 1000)) + " Thousand" + (n % 1000 ? " " + w(n % 1000) : "");
+        if (n < 10000000) return w(Math.floor(n / 100000)) + " Lakh" + (n % 100000 ? " " + w(n % 100000) : "");
+        return w(Math.floor(n / 10000000)) + " Crore" + (n % 10000000 ? " " + w(n % 10000000) : "");
+      };
+      const r = Math.round(num);
+      return r === 0 ? "Zero Only" : w(r) + " Only";
+    };
+
+    const cust: any = sr?.customer || {};
+    const addrEntry = Array.isArray(cust.addresses) && cust.addresses.length > 0
+      ? (cust.addresses.find((a: any) => a.is_default) || cust.addresses[0])
+      : null;
+    const addrObj = addrEntry?.address || addrEntry || (cust.billingAddressLine1 || cust.billingCity
+      ? { addressLine1: cust.billingAddressLine1, addressLine2: cust.billingAddressLine2, city: cust.billingCity, state: cust.billingState, pincode: cust.billingPincode }
+      : null);
+    const custAddrStr = addrObj
+      ? [addrObj.addressLine1 || addrObj.line1, addrObj.addressLine2 || addrObj.line2, addrObj.city, addrObj.state, addrObj.pincode].filter(Boolean).join(", ")
+      : "";
+    const custMob = Array.isArray(cust.mobile) && cust.mobile.length > 0
+      ? (cust.mobile[0].number || cust.mobile[0].value || "")
+      : (typeof cust.mobile === "string" ? cust.mobile : "");
+    const sundryFiltered = (Array.isArray(sr?.billSundry) ? sr.billSundry : []).filter((r: any) => r.type && Number(r.amount) > 0);
+    const rDate = sr?.returnDate ? new Date(sr.returnDate) : new Date();
+    const fy = rDate.getMonth() >= 3
+      ? `${rDate.getFullYear()}-${String(rDate.getFullYear() + 1).slice(2)}`
+      : `${rDate.getFullYear() - 1}-${String(rDate.getFullYear()).slice(2)}`;
+    const compName = company?.legalName || company?.companyName || "Company";
+    const compAddr = [company?.addressLine1 || (company as any)?.address || "", company?.city || "", company?.state || ""].filter(Boolean).join(", ");
+
+    return (
+      <div
+        id={elementId}
+        className="font-[Arial,sans-serif] border-[2px] border-black w-full flex flex-col box-border text-[13px] shadow-lg bg-white text-black"
+        style={{ color: "#000", background: "#fff" }}
+      >
+        <div className="text-center border-b-[2px] border-black pb-2 pt-3 px-4">
+          <div className="text-[11px] italic text-gray-500">Credit Note</div>
+          <div className="flex justify-between items-center mt-1">
+            <div className="text-[22px] font-bold tracking-[2px]">ESTIMATE</div>
+            <div className="text-[18px] font-bold">{fy}</div>
+          </div>
+          <div className="text-[13px] font-bold">{compName}</div>
+          {compAddr && <div className="text-[11px]">{compAddr}</div>}
+        </div>
+        <div className="flex border-b border-black">
+          <div className="flex-[1.2] border-r border-black p-3">
+            <div className="font-bold text-[11px] mb-1 uppercase tracking-wide">Party Details :</div>
+            <div className="font-bold text-[13px]">{cust.firmName || cust.displayName || "—"}</div>
+            {custAddrStr && <div className="text-[11px] mt-1">{custAddrStr}</div>}
+            {custMob && <div className="text-[11px] mt-0.5">Mobile: {custMob}</div>}
+            {cust.gstin && <div className="text-[11px] mt-0.5">GSTIN: {cust.gstin}</div>}
+          </div>
+          <div className="flex-1 p-3">
+            <table className="w-full text-[12px]">
+              <tbody>
+                {[
+                  ["Cr. Note No.", sr?.returnNo || "—"],
+                  ["Cr. Note Date", formatDate(sr?.returnDate)],
+                  ["Org. Inv. No.", sr?.orgInvNo || sr?.salesInvoice?.invoiceNo || ""],
+                  ["Org. Inv. Date", sr?.orgInvDate ? formatDate(sr.orgInvDate) : ""],
+                  ["GR/RR No.", sr?.grRrNo || ""],
+                  ["Transport", sr?.transport || ""],
+                  ["Vehicle No.", sr?.vehicleNo || ""],
+                ].map(([lbl, val]) => (
+                  <tr key={lbl}>
+                    <td className="font-bold pr-1 py-0.5 whitespace-nowrap" style={{ width: "110px" }}>{lbl}</td>
+                    <td className="py-0.5">: {val}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <table className="w-full border-collapse text-[12px]">
+          <thead>
+            <tr className="bg-gray-100">
+              <th className="border border-black px-2 py-1 text-center text-[11px]" style={{ width: "35px" }}>S.N</th>
+              <th className="border border-black px-2 py-1 text-left text-[11px]">Description of Goods</th>
+              <th className="border border-black px-2 py-1 text-center text-[11px]" style={{ width: "60px" }}>Qty.</th>
+              <th className="border border-black px-2 py-1 text-center text-[11px]" style={{ width: "55px" }}>Unit</th>
+              <th className="border border-black px-2 py-1 text-right text-[11px]" style={{ width: "80px" }}>Price</th>
+              <th className="border border-black px-2 py-1 text-right text-[11px]" style={{ width: "95px" }}>Amount(₹)</th>
+            </tr>
+          </thead>
+          <tbody>
+            {printItems.map((item, idx) => {
+              const q = Number(item.quantity || 0);
+              const pr = Number(item.unitPrice || 0);
+              const amt = Number(item.lineTotal || q * pr);
+              const u = item.product?.uom?.uomName || item.uom || "Pcs.";
+              const nm = item.product?.productName || item.description || `Item #${idx + 1}`;
+              return (
+                <tr key={item.id || idx} style={{ height: "28px" }}>
+                  <td className="border border-black px-2 py-1 text-center">{idx + 1}.</td>
+                  <td className="border border-black px-2 py-1">{nm}</td>
+                  <td className="border border-black px-2 py-1 text-center whitespace-nowrap">{q}</td>
+                  <td className="border border-black px-2 py-1 text-center whitespace-nowrap">{u}</td>
+                  <td className="border border-black px-2 py-1 text-right whitespace-nowrap">{fmtMoney(pr)}</td>
+                  <td className="border border-black px-2 py-1 text-right whitespace-nowrap">{fmtMoney(amt)}</td>
+                </tr>
+              );
+            })}
+            {Array.from({ length: Math.max(0, 10 - printItems.length) }).map((_, idx) => (
+              <tr key={`empty-${idx}`} style={{ height: "26px" }}>
+                <td className="border border-black" /><td className="border border-black" />
+                <td className="border border-black" /><td className="border border-black" />
+                <td className="border border-black" /><td className="border border-black" />
+              </tr>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr className="font-bold">
+              <td colSpan={2} className="border border-black px-2 py-1 text-right">Total</td>
+              <td className="border border-black px-2 py-1 text-center whitespace-nowrap">{cardQty} Uts</td>
+              <td className="border border-black px-2 py-1 text-center whitespace-nowrap">{cardWeight.toFixed(2)} KG</td>
+              <td className="border border-black px-2 py-1" />
+              <td className="border border-black px-2 py-1 text-right whitespace-nowrap">{fmtMoney(cardSubTotal)}</td>
+            </tr>
+            {sundryFiltered.map((r: any, idx: number) => {
+              const isNeg = r.type?.includes("MINUS");
+              const lbl = r.type.replace(/_/g, " ").replace(/\b(MINUS|PLUS)\b/gi, "").trim().replace(/\b\w/g, (c: string) => c.toUpperCase());
+              return (
+                <tr key={idx}>
+                  <td colSpan={3} className="border border-black px-2 py-1 text-right text-[12px]">Less &nbsp;:&nbsp; {lbl} {isNeg ? "(-)" : "(+)"}</td>
+                  <td className="border border-black px-2 py-1 text-center text-[12px] whitespace-nowrap">{r.rate ? `@${r.rate}%` : ""}</td>
+                  <td colSpan={2} className="border border-black px-2 py-1 text-right text-[12px] whitespace-nowrap">{isNeg ? "-" : "+"} {fmtMoney(Number(r.amount))}</td>
+                </tr>
+              );
+            })}
+            <tr className="font-bold bg-gray-50">
+              <td colSpan={2} className="border border-black px-2 py-1 text-right text-[13px]">Grand Total</td>
+              <td className="border border-black px-2 py-1 text-center whitespace-nowrap">{cardQty} Uts</td>
+              <td className="border border-black px-2 py-1" /><td className="border border-black px-2 py-1" />
+              <td className="border border-black px-2 py-1 text-right whitespace-nowrap text-[14px]">₹ {fmtMoney(cardGrandTotal)}</td>
+            </tr>
+          </tfoot>
+        </table>
+        <div className="border-t border-black px-3 py-2 text-[12px]">
+          <span className="font-bold">Rupees </span>{toWords(cardGrandTotal)}
+        </div>
+        <div className="flex border-t border-black">
+          <div className="flex-1 border-r border-black p-3">
+            <div className="font-bold text-[11px] mb-1">Terms &amp; Conditions</div>
+            <div className="text-[11px]">E. &amp; O.E.</div>
+            <div className="mt-8 font-bold text-[11px]">Receiver's Signature :</div>
+            <div className="mt-8" />
+          </div>
+          <div className="flex-1 p-3 flex flex-col justify-between">
+            <div />
+            <div className="text-right">
+              <div className="text-[11px]">For <strong>ESTIMATE</strong></div>
+              <div className="mt-8 font-bold">{fy}</div>
+              <div className="mt-2 font-bold text-[11px]">Authorised Signatory</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
   };
 
   if (loading) {
@@ -1057,7 +1435,7 @@ export const SalesReturnCreatePage: React.FC = () => {
             </div>
 
             {/* Row 3: GR/RR No. | Transport | Vehicle No. */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
+            {/* <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
               <TextInput
                 label="GR/RR No."
                 name="grRrNo"
@@ -1081,7 +1459,7 @@ export const SalesReturnCreatePage: React.FC = () => {
                 placeholder="Enter vehicle no."
                 onChange={(e) => setVehicleNo(e.target.value)}
               />
-            </div>
+            </div> */}
 
             {/* Error message for line items */}
             {errors.lines && (
@@ -1204,6 +1582,13 @@ export const SalesReturnCreatePage: React.FC = () => {
 
           {/* Footer Actions */}
           <div className="flex justify-end gap-3 px-6 py-4 border-t border-line">
+            <CustomButton
+              text="Print"
+              icon={FaPrint}
+              variant="secondary"
+              type="button"
+              onClick={handleOpenPrintPreview}
+            />
             {!isEditMode && (
               <CustomButton
                 text="Clear Form"
@@ -1231,6 +1616,89 @@ export const SalesReturnCreatePage: React.FC = () => {
           </div>
         </form>
       </div>
+
+      {/* Sales Return Print Preview Modal */}
+      {showPrintModal && (
+        <>
+          <style>{`
+            @media print {
+              @page { size: A4 portrait; margin: 10mm; }
+              html, body { background: #fff !important; height: auto !important; overflow: visible !important; margin: 0 !important; padding: 0 !important; }
+              body * { visibility: hidden !important; }
+              #print-only-credit-note-create,
+              #print-only-credit-note-create * {
+                visibility: visible !important;
+                -webkit-print-color-adjust: exact;
+                print-color-adjust: exact;
+                color: #000 !important;
+                border-color: #000 !important;
+              }
+              #print-only-credit-note-create {
+                position: absolute !important;
+                left: 0 !important;
+                top: 0 !important;
+                width: 100% !important;
+                margin: 0 !important;
+                padding: 6mm !important;
+                box-shadow: none !important;
+                display: block !important;
+                background: #fff !important;
+                font-size: 11px !important;
+              }
+              .no-print { display: none !important; }
+            }
+          `}</style>
+          <div className="fixed inset-0 z-50 overflow-y-auto no-print" data-escape-guarded={true}>
+            <div
+              className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm transition-opacity"
+              onClick={() => setShowPrintModal(false)}
+            />
+            <div className="flex min-h-full items-end justify-center p-4 text-center sm:items-center sm:p-0">
+              <div className="relative transform overflow-hidden rounded-2xl bg-card text-left shadow-xl transition-all sm:my-8 sm:w-full sm:max-w-4xl">
+                <div className="px-6 py-4 border-b border-line-soft flex items-center justify-between">
+                  <h3 className="text-lg font-bold text-ink">
+                    Credit Note Preview {printReturnData?.returnNo ? `#${printReturnData.returnNo}` : ""}
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setShowPrintModal(false)}
+                    className="rounded-lg p-1 text-ink-subtle hover:bg-card-2 hover:text-ink-muted transition-colors"
+                  >
+                    <FaTimes size={18} />
+                  </button>
+                </div>
+
+                <div className="p-6 bg-card-2 min-h-[400px] max-h-[calc(100vh-200px)] overflow-y-auto">
+                  {renderCreditNoteCard("printable-credit-note-create")}
+                </div>
+
+                <div className="px-6 py-4 border-t border-line-soft bg-card-2 flex items-center justify-end gap-2">
+                  <CustomButton
+                    text="Print"
+                    icon={FaPrint}
+                    onClick={() => window.print()}
+                    variant="primary"
+                  />
+                  <CustomButton
+                    text={generatingPdf ? "Downloading..." : "Download PDF"}
+                    icon={FaDownload}
+                    onClick={handleDownloadPdf}
+                    variant="secondary"
+                    disabled={generatingPdf}
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* Print-Only Credit Note Section */}
+      {customerId && (
+        <div id="print-only-credit-note-create" className="hidden print:block">
+          {renderCreditNoteCard("printable-credit-note-print")}
+        </div>
+      )}
 
       {/* Discard / Save Confirmation Modal on Esc or Back */}
       <CommonConfirmModal

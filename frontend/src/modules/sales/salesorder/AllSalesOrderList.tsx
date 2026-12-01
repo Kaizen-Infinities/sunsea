@@ -3,7 +3,8 @@ import React, { useState, useCallback, useEffect, useMemo, useRef } from "react"
 import { usePageShortcuts } from "../../../hooks/usePageShortcuts";
 import { useTableKeyboardNav } from "../../../hooks/useTableKeyboardNav";
 
-import { FaPlus, FaTimes, FaPrint, FaDownload, FaSort, FaArrowUp, FaArrowDown } from "react-icons/fa";
+import { FaPlus, FaTimes, FaPrint, FaDownload, FaSort, FaArrowUp, FaArrowDown, FaWhatsapp } from "react-icons/fa";
+import { Mail } from "lucide-react";
 import { useAppSelector } from "../../../hooks/reduxHooks";
 import { useNavigate, useLocation } from "react-router-dom";
 import { toast } from "react-toastify";
@@ -28,6 +29,8 @@ import { usePermission } from "../../../hooks/usePermission";
 import TextInput from "../../../components/form/TextInput/TextInput";
 import SelectInput from "../../../components/form/SelectInput/SelectInput";
 import IconButton from "../../../components/ui/IconButton/IconButton";
+import EmailButton from "../../../components/ui/EmailButton/EmailButton";
+import WhatsappButton from "../../../components/ui/WhatsappButton/WhatsappButton";
 import { useCustomerGrades } from "../../../hooks/useCustomerGrades";
 import { useCustomerTypes } from "../../../hooks/useCustomerTypes";
 
@@ -163,6 +166,7 @@ type SortOrder = "default" | "asc" | "desc";
 const AllSalesOrderList: React.FC = () => {
     const navigate = useNavigate();
     const { can } = usePermission();
+    const canSendWhatsappEmail = can("sales-orders.whatsapp-email") || can("sales-orders.whatsapp_email");
     const company = useAppSelector((state) => state.company.data);
     const location = useLocation();
     const searchParams = new URLSearchParams(location.search);
@@ -199,6 +203,22 @@ const AllSalesOrderList: React.FC = () => {
     const [estimateOrder, setEstimateOrder] = useState<any | null>(null);
     const [loadingEstimate, setLoadingEstimate] = useState(false);
     const [generatingPdf, setGeneratingPdf] = useState(false);
+
+    // Email / WhatsApp Estimation Bill state
+    const [showEmailModal, setShowEmailModal] = useState(false);
+    const [emailOrder, setEmailOrder] = useState<any | null>(null);
+    const [recipientEmail, setRecipientEmail] = useState("");
+    const [emailSubject, setEmailSubject] = useState("");
+    const [emailMessage, setEmailMessage] = useState("");
+    const [sendingEmail, setSendingEmail] = useState(false);
+
+    const [showWhatsappModal, setShowWhatsappModal] = useState(false);
+    const [whatsappOrder, setWhatsappOrder] = useState<any | null>(null);
+    const [recipientPhone, setRecipientPhone] = useState("");
+    const [whatsappMessage, setWhatsappMessage] = useState("");
+    const [sendingWhatsapp, setSendingWhatsapp] = useState(false);
+    const [sendWithAmount, setSendWithAmount] = useState(true);
+    const [sendItemRemarks, setSendItemRemarks] = useState<Record<string, string> | undefined>(undefined);
 
     // Remarks persisted across browser sessions via localStorage
     const [remarksMap, setRemarksMap] = useState<Record<number, Record<string | number, string>>>(() => {
@@ -282,7 +302,7 @@ const AllSalesOrderList: React.FC = () => {
 
         const handleKeyDown = (e: KeyboardEvent) => {
             if (e.key === "Escape") {
-                if (showSaveConfirmModal) return;
+                if (showSaveConfirmModal || showEmailModal || showWhatsappModal) return;
                 e.preventDefault();
                 e.stopPropagation();
                 handleRequestCloseEstimate();
@@ -291,7 +311,7 @@ const AllSalesOrderList: React.FC = () => {
 
         window.addEventListener("keydown", handleKeyDown, true);
         return () => window.removeEventListener("keydown", handleKeyDown, true);
-    }, [showEstimateModal, showSaveConfirmModal, handleRequestCloseEstimate]);
+    }, [showEstimateModal, showSaveConfirmModal, showEmailModal, showWhatsappModal, handleRequestCloseEstimate]);
 
     const [showDeleteModal, setShowDeleteModal] = useState(false);
     const [itemToDelete, setItemToDelete] = useState<number | null>(null);
@@ -422,6 +442,200 @@ const AllSalesOrderList: React.FC = () => {
             })),
         }
         : null;
+
+    const loadOrderForSend = async (itemOrId: any, preloaded?: any) => {
+        if (preloaded) return preloaded;
+        return salesOrderService.fetchById(itemOrId.id ?? itemOrId);
+    };
+
+    const handleOpenEmailModal = async (
+        item: any,
+        options?: { preloadedOrder?: any; withAmount?: boolean; itemRemarks?: Record<string, string> }
+    ) => {
+        try {
+            setSendingEmail(true);
+            const fullOrder = await loadOrderForSend(item, options?.preloadedOrder);
+            const savedRemarks = options?.itemRemarks ?? remarksMap[fullOrder.id];
+            setEmailOrder(fullOrder);
+            setRecipientEmail(fullOrder.customer?.email || "");
+            setEmailSubject(`Sales Order Estimate ${fullOrder.orderNo}`);
+            setEmailMessage(
+                `Dear ${fullOrder.customer?.displayName || fullOrder.customer?.firmName || "Customer"},\n\nPlease find the attached estimation bill for Sales Order ${fullOrder.orderNo}.\n\nBest regards,\n${company?.companyName || "Sunsea"}`
+            );
+            setSendWithAmount(options?.withAmount ?? true);
+            setSendItemRemarks(savedRemarks ? { ...savedRemarks } : undefined);
+            setShowEmailModal(true);
+        } catch {
+            toast.error("Failed to load sales order details");
+        } finally {
+            setSendingEmail(false);
+        }
+    };
+
+    const handleSendEmail = async () => {
+        if (!emailOrder || !recipientEmail) {
+            toast.error("Recipient email is required.");
+            return;
+        }
+        setSendingEmail(true);
+        try {
+            await salesOrderService.emailEstimate(
+                emailOrder.id,
+                recipientEmail,
+                emailSubject,
+                emailMessage,
+                sendWithAmount,
+                sendItemRemarks
+            );
+            toast.success("Estimation bill emailed successfully!");
+            setShowEmailModal(false);
+            setTimeout(() => tableRef.current?.focus({ preventScroll: true }), 100);
+        } catch (err: any) {
+            toast.error(err?.response?.data?.message || "Failed to send email");
+        } finally {
+            setSendingEmail(false);
+        }
+    };
+
+    const getCustomerContactOptions = (customer: any, kind: "email" | "phone") => {
+        const list: Array<{ label: string; value: string }> = [];
+        const seen = new Set<string>();
+        const pushVal = (label: string, raw?: unknown) => {
+            if (raw == null) return;
+            const v = String(raw).trim();
+            const key = kind === "email" ? v.toLowerCase() : v;
+            if (!v || seen.has(key)) return;
+            seen.add(key);
+            list.push({ label, value: v });
+        };
+        if (!customer) return list;
+        if (kind === "email") {
+            pushVal("Primary", customer.email);
+            pushVal("Alternative", customer.altEmail);
+        } else {
+            if (Array.isArray(customer.mobile)) {
+                customer.mobile.forEach((m: any) => pushVal(m?.label || "Mobile", m?.number || m?.value));
+            } else if (typeof customer.mobile === "string") {
+                pushVal("Mobile", customer.mobile);
+            }
+            pushVal("Alternative", customer.altPhone);
+            pushVal("Phone", customer.phone);
+        }
+        return list;
+    };
+
+    const renderRecipientField = (
+        label: string,
+        type: "email" | "text",
+        placeholder: string,
+        value: string,
+        onChange: (val: string) => void,
+        options: Array<{ label: string; value: string }>
+    ) => (
+        <div>
+            <label className="block text-sm font-medium text-ink-muted mb-1">{label}</label>
+            {options.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 mb-2">
+                    {options.map((opt) => {
+                        const active = value.trim().toLowerCase() === opt.value.toLowerCase();
+                        return (
+                            <button
+                                key={`${opt.label}-${opt.value}`}
+                                type="button"
+                                onClick={() => onChange(opt.value)}
+                                className={`px-2.5 py-1 rounded-md text-xs font-medium border transition-colors cursor-pointer ${
+                                    active
+                                        ? "bg-primary/15 border-primary text-primary"
+                                        : "bg-card-2 border-line-soft text-ink-subtle hover:text-ink hover:border-line"
+                                }`}
+                            >
+                                {opt.label}: {opt.value}
+                            </button>
+                        );
+                    })}
+                </div>
+            )}
+            <input
+                type={type}
+                placeholder={placeholder}
+                className="w-full px-3 py-2 border border-line rounded-lg text-sm bg-card text-ink"
+                value={value}
+                onChange={(e) => onChange(e.target.value)}
+            />
+        </div>
+    );
+
+    const handleOpenWhatsappModal = async (
+        item: any,
+        options?: { preloadedOrder?: any; withAmount?: boolean; itemRemarks?: Record<string, string> }
+    ) => {
+        try {
+            setSendingWhatsapp(true);
+            const fullOrder = await loadOrderForSend(item, options?.preloadedOrder);
+            const savedRemarks = options?.itemRemarks ?? remarksMap[fullOrder.id];
+            setWhatsappOrder(fullOrder);
+
+            const phones = getCustomerContactOptions(fullOrder.customer, "phone");
+            setRecipientPhone(phones[0]?.value || fullOrder.mobile || "");
+            setWhatsappMessage(
+                `Dear ${fullOrder.customer?.displayName || fullOrder.customer?.firmName || "Customer"},\n\nPlease find the attached estimation bill for Sales Order ${fullOrder.orderNo}.\n\nBest regards,\n${company?.companyName || "Sunsea"}`
+            );
+            setSendWithAmount(options?.withAmount ?? true);
+            setSendItemRemarks(savedRemarks ? { ...savedRemarks } : undefined);
+            setShowWhatsappModal(true);
+        } catch {
+            toast.error("Failed to load sales order details");
+        } finally {
+            setSendingWhatsapp(false);
+        }
+    };
+
+    const handleSendWhatsapp = async () => {
+        if (!whatsappOrder || !recipientPhone) {
+            toast.error("Recipient phone is required.");
+            return;
+        }
+        setSendingWhatsapp(true);
+        try {
+            const formattedPhone = recipientPhone.replace(/^\+/, "");
+            await salesOrderService.whatsappEstimate(
+                whatsappOrder.id,
+                formattedPhone,
+                whatsappMessage,
+                sendWithAmount,
+                sendItemRemarks
+            );
+            toast.success("Estimation bill sent via WhatsApp successfully!");
+            setShowWhatsappModal(false);
+            setTimeout(() => tableRef.current?.focus({ preventScroll: true }), 100);
+        } catch (err: any) {
+            toast.error(err?.response?.data?.message || "Failed to send WhatsApp message");
+        } finally {
+            setSendingWhatsapp(false);
+        }
+    };
+
+    const renderAmountOptionToggle = () => (
+        <div className="flex items-center justify-between gap-2 pt-1">
+            <span className="text-xs font-medium text-ink-subtle">Estimation Format</span>
+            <div className="inline-flex rounded-lg bg-card-2 p-1 border border-line-soft text-xs">
+                <button
+                    type="button"
+                    onClick={() => setSendWithAmount(true)}
+                    className={`px-3 py-1 rounded-md font-medium transition-all ${sendWithAmount ? "bg-emerald-500 text-white shadow" : "text-ink-subtle hover:text-ink"}`}
+                >
+                    With Amount
+                </button>
+                <button
+                    type="button"
+                    onClick={() => setSendWithAmount(false)}
+                    className={`px-3 py-1 rounded-md font-medium transition-all ${!sendWithAmount ? "bg-blue-600 text-white shadow" : "text-ink-subtle hover:text-ink"}`}
+                >
+                    Without Amount
+                </button>
+            </div>
+        </div>
+    );
 
     // ─── Filters ────────────────────────────────────────────────
     const { customerGrades } = useCustomerGrades();
@@ -728,13 +942,19 @@ const AllSalesOrderList: React.FC = () => {
                             { header: "STATUS", render: (item) => <StatusBadge status={item.status || ""} /> },
                             {
                                 header: "ACTIONS",
-                                width: "210px",
+                                width: "260px",
                                 align: "center",
                                 render: (item) => (
                                     <div
-                                        className="flex items-center justify-center gap-2"
+                                        className="flex items-center justify-center gap-1.5 whitespace-nowrap"
                                         onClick={(e) => e.stopPropagation()}
                                     >
+                                        {canSendWhatsappEmail && (
+                                            <EmailButton onClick={() => handleOpenEmailModal(item)} />
+                                        )}
+                                        {canSendWhatsappEmail && (
+                                            <WhatsappButton onClick={() => handleOpenWhatsappModal(item)} />
+                                        )}
                                         <ViewButton
                                             onClick={() => handleOpenView(item.id)}
                                         />
@@ -897,7 +1117,7 @@ const AllSalesOrderList: React.FC = () => {
                                         )}
                                     </div>
                                     {estimateOrder && (
-                                        <div className="flex gap-2">
+                                        <div className="flex flex-wrap gap-2">
                                             <CustomButton
                                                 text="Save Remarks"
                                                 icon={FiCheck}
@@ -905,6 +1125,30 @@ const AllSalesOrderList: React.FC = () => {
                                                 variant="primary"
                                                 disabled={!isRemarksDirty}
                                             />
+                                            {canSendWhatsappEmail && (
+                                                <>
+                                                    <CustomButton
+                                                        text="Email"
+                                                        icon={Mail}
+                                                        onClick={() => handleOpenEmailModal(estimateOrder, {
+                                                            preloadedOrder: estimateOrder,
+                                                            withAmount: printShowAmount,
+                                                            itemRemarks: Object.fromEntries(Object.entries(draftRemarks).map(([k, v]) => [String(k), v])),
+                                                        })}
+                                                        variant="secondary"
+                                                    />
+                                                    <CustomButton
+                                                        text="WhatsApp"
+                                                        icon={FaWhatsapp}
+                                                        onClick={() => handleOpenWhatsappModal(estimateOrder, {
+                                                            preloadedOrder: estimateOrder,
+                                                            withAmount: printShowAmount,
+                                                            itemRemarks: Object.fromEntries(Object.entries(draftRemarks).map(([k, v]) => [String(k), v])),
+                                                        })}
+                                                        variant="secondary"
+                                                    />
+                                                </>
+                                            )}
                                             <CustomButton
                                                 text="Print"
                                                 icon={FaPrint}
@@ -980,6 +1224,72 @@ const AllSalesOrderList: React.FC = () => {
                 isDangerous={true}
                 isLoading={isDeleting}
                 loadingText="Deleting..."
+            />
+
+            {/* Send Email Modal */}
+            <CommonConfirmModal
+                show={showEmailModal}
+                onHide={() => {
+                    setShowEmailModal(false);
+                    setTimeout(() => tableRef.current?.focus({ preventScroll: true }), 100);
+                }}
+                onConfirm={handleSendEmail}
+                title="Send Estimation Bill Email"
+                message={
+                    <div className="text-left mt-2 flex flex-col gap-3">
+                        <p className="text-sm text-ink-subtle">
+                            Send estimation bill PDF for <strong className="text-ink">{emailOrder?.orderNo}</strong> via email:
+                        </p>
+                        {renderRecipientField(
+                            "Recipient Email",
+                            "email",
+                            "customer@example.com",
+                            recipientEmail,
+                            setRecipientEmail,
+                            getCustomerContactOptions(emailOrder?.customer, "email")
+                        )}
+                        {renderAmountOptionToggle()}
+                    </div>
+                }
+                warningText="This will generate the estimation bill PDF and send it to the customer's email."
+                confirmText="Send Email"
+                loadingText="Sending..."
+                confirmIcon={Mail}
+                confirmVariant="primary"
+                isLoading={sendingEmail}
+            />
+
+            {/* Send WhatsApp Modal */}
+            <CommonConfirmModal
+                show={showWhatsappModal}
+                onHide={() => {
+                    setShowWhatsappModal(false);
+                    setTimeout(() => tableRef.current?.focus({ preventScroll: true }), 100);
+                }}
+                onConfirm={handleSendWhatsapp}
+                title="Send Estimation Bill WhatsApp"
+                message={
+                    <div className="text-left mt-2 flex flex-col gap-3">
+                        <p className="text-sm text-ink-subtle">
+                            Send estimation bill PDF for <strong className="text-ink">{whatsappOrder?.orderNo}</strong> via WhatsApp:
+                        </p>
+                        {renderRecipientField(
+                            "Phone Number (with country code, e.g. 919876543210)",
+                            "text",
+                            "919876543210",
+                            recipientPhone,
+                            setRecipientPhone,
+                            getCustomerContactOptions(whatsappOrder?.customer, "phone")
+                        )}
+                        {renderAmountOptionToggle()}
+                    </div>
+                }
+                warningText="This will generate the estimation bill PDF and send it to the customer's WhatsApp."
+                confirmText="Send WhatsApp"
+                loadingText="Sending..."
+                confirmIcon={FaWhatsapp}
+                confirmVariant="primary"
+                isLoading={sendingWhatsapp}
             />
         </div>
     );

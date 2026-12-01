@@ -278,11 +278,21 @@ const SalesInvoiceForm: React.FC = () => {
   const [dcNo, setDcNo] = useState<string>("");
   const [showPrintModal, setShowPrintModal] = useState(false);
   const [generatingPdf, setGeneratingPdf] = useState(false);
+  const [f2Saved, setF2Saved] = useState(false);
 
   const formRef = useRef<HTMLFormElement>(null);
   const handleFormKeyDown = useFormKeyboardNav(formRef);
   const itemsTableRef = useRef<HTMLDivElement>(null);
   const sundryTableRef = useRef<HTMLDivElement>(null);
+  const f2MovedToSundryRef = useRef(false);
+  const f2SavedRef = useRef(false);
+  const lastF2AtRef = useRef(0);
+  const savingRef = useRef(false);
+  const showPrintModalRef = useRef(false);
+  const handleF2Ref = useRef<() => void>(() => {});
+
+  useEffect(() => { savingRef.current = saving; }, [saving]);
+  useEffect(() => { showPrintModalRef.current = showPrintModal; }, [showPrintModal]);
 
   const focusFieldByName = useCallback((name: string) => {
     const el = formRef.current?.querySelector<HTMLElement>(
@@ -312,6 +322,7 @@ const SalesInvoiceForm: React.FC = () => {
 
   const isDirty = useMemo(() => {
     if (!isEditMode) {
+      if (f2Saved) return false;
       return Boolean(
         customerId ||
         selectedSalesOrderId ||
@@ -323,7 +334,7 @@ const SalesInvoiceForm: React.FC = () => {
       );
     }
     return false;
-  }, [isEditMode, customerId, selectedSalesOrderId, notes, numberOfBundle, dcNo, lines, sundryRows]);
+  }, [isEditMode, f2Saved, customerId, selectedSalesOrderId, notes, numberOfBundle, dcNo, lines, sundryRows]);
 
   const openDiscardModal = useCallback(() => {
     lastFocusedElementRef.current = document.activeElement as HTMLElement | null;
@@ -379,7 +390,9 @@ const SalesInvoiceForm: React.FC = () => {
       e.preventDefault();
       e.stopPropagation();
 
-      if (saveConfirmOpenRef.current) {
+      if (showPrintModalRef.current) {
+        setShowPrintModal(false);
+      } else if (saveConfirmOpenRef.current) {
         handleResume();
       } else if (isDirtyRef.current) {
         openDiscardModal();
@@ -1122,7 +1135,11 @@ const SalesInvoiceForm: React.FC = () => {
   const isLocked = isEditMode && invoiceStatus === "PAID";
 
   // ---- Submit ----
-  const handleSubmit = async (e?: React.SyntheticEvent, _asDraft: boolean = false) => {
+  const handleSubmit = async (
+    e?: React.SyntheticEvent,
+    _asDraft: boolean = false,
+    options?: { preserveForm?: boolean }
+  ) => {
     if (e) e.preventDefault();
     if (!validate()) {
       toast.error("Please fill all required fields.");
@@ -1194,11 +1211,22 @@ const SalesInvoiceForm: React.FC = () => {
       if (isEditMode && id) {
         await salesInvoiceService.update(id, payload);
         toast.success("Sales invoice updated!");
-        navigate(-1);
+        if (options?.preserveForm) {
+          f2SavedRef.current = true;
+          setF2Saved(true);
+        } else {
+          navigate(-1);
+        }
       } else {
-        await salesInvoiceService.create(payload);
+        const created = await salesInvoiceService.create(payload);
         toast.success("Sales invoice created successfully!");
-        handleClear();
+        if (options?.preserveForm) {
+          if (created?.invoiceNo) setPreviewInvoiceNo(created.invoiceNo);
+          f2SavedRef.current = true;
+          setF2Saved(true);
+        } else {
+          handleClear();
+        }
       }
     } catch (err: any) {
       toast.error(err.response?.data?.message || "Failed to save sales invoice");
@@ -1281,6 +1309,9 @@ const SalesInvoiceForm: React.FC = () => {
 
   const handleClear = useCallback(() => {
     if (isEditMode) return;
+    f2MovedToSundryRef.current = false;
+    f2SavedRef.current = false;
+    setF2Saved(false);
     setCustomerId("");
     setSelectedSalesOrderId("");
     setSelectedTransport(null);
@@ -1308,13 +1339,69 @@ const SalesInvoiceForm: React.FC = () => {
     setTimeout(() => focusFirstField(), 100);
   }, [isEditMode, invoiceSettings, allOrders, focusFirstField]);
 
-  // ── Global F-Keys / Shortcuts Integration (F2 Save / F8 Clear / F5 Refresh / F9 Delete Row) ──
-  useFormShortcuts({
-    onSave: () => {
-      if (!saving) {
-        handleSubmit(undefined, false);
+  const focusBillSundryTable = useCallback(() => {
+    const st = sundryTableRef.current;
+    if (!st) return;
+
+    if (sundryRows.length === 0) {
+      setSundryRows([{ ...sundryEmptyRow }]);
+    }
+
+    const focusFirstSundryCell = () => {
+      const cell = st.querySelector(`[data-r="0"][data-c="0"]`) as HTMLElement | null;
+      const input = cell?.querySelector("input, select, [tabindex]:not([tabindex='-1'])") as HTMLElement | null;
+      if (input) {
+        window.dispatchEvent(new CustomEvent("sunsea:close-autocompletes", { detail: { source: input } }));
+        input.focus();
+        if (input instanceof HTMLInputElement) input.select?.();
+        return true;
       }
-    },
+      if (cell) {
+        window.dispatchEvent(new CustomEvent("sunsea:close-autocompletes"));
+        cell.focus();
+        return true;
+      }
+      return false;
+    };
+
+    setTimeout(() => {
+      if (!focusFirstSundryCell()) {
+        setTimeout(focusFirstSundryCell, 40);
+      }
+    }, 30);
+  }, [sundryRows.length]);
+
+  handleF2Ref.current = () => {
+    const now = performance.now();
+    if (now - lastF2AtRef.current < 100) return;
+    lastF2AtRef.current = now;
+
+    if (savingRef.current || showPrintModalRef.current || saveConfirmOpenRef.current) return;
+
+    // 3rd F2: Print saved invoice
+    if (f2SavedRef.current) {
+      window.dispatchEvent(new CustomEvent("sunsea:close-autocompletes"));
+      handleOpenPrintPreview();
+      return;
+    }
+
+    // 1st F2 (when cursor is inside Invoice Items): move focus to Bill Sundry table
+    const activeEl = document.activeElement as HTMLElement | null;
+    const isInItems = Boolean(itemsTableRef.current && activeEl && itemsTableRef.current.contains(activeEl));
+    if (isInItems && !f2MovedToSundryRef.current) {
+      f2MovedToSundryRef.current = true;
+      focusBillSundryTable();
+      return;
+    }
+
+    // 2nd F2 (or F2 after Bill Sundry): save invoice without clearing form
+    window.dispatchEvent(new CustomEvent("sunsea:close-autocompletes"));
+    handleSubmit(undefined, false, { preserveForm: true });
+  };
+
+  // ── Global F-Keys / Shortcuts Integration (F2 3-step / F8 Clear / F5 Refresh / F9 Delete Row) ──
+  useFormShortcuts({
+    onSave: () => handleF2Ref.current(),
     onDelete: () => {
       if (!isEditMode) {
         handleClear();
