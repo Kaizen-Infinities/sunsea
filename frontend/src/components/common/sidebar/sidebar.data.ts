@@ -342,7 +342,7 @@ export const sidebarItems: SidebarItem[] = [
     path: "/sales-order",
     pathsByPermission: [
       { permission: "sales-orders.view", path: "/sales-order" },
-      { permission: "quotations.view", path: "/quatation-order" },
+      // { permission: "quotations.view", path: "/quatation-order" },
       { permission: "purchaseOrders.view", path: "/purchase-orders" },
       { permission: "vouchers.view", path: "/accounts/payment-voucher" },
     ],
@@ -442,17 +442,17 @@ export const sidebarItems: SidebarItem[] = [
         ],
       },
       // ── 12. Quotations ──
-      {
-        title: "Quotations",
-        children: [
-          { title: "Add", path: "/quatation-order/create", permission: "quotations.create" },
-          { title: "List", path: "/quatation-order", permission: "quotations.view", badge: "Ctrl+Q" },
-        ],
-      },
+      // {
+      //   title: "Quotations",
+      //   children: [
+      //     { title: "Add", path: "/quatation-order/create", permission: "quotations.create" },
+      //     { title: "List", path: "/quatation-order", permission: "quotations.view", badge: "Ctrl+Q" },
+      //   ],
+      // },
     ],
     activePaths: [
       "/sales-order",
-      "/quatation-order",
+      // "/quatation-order",
       "/sales-invoices",
       "/sales-returns",
       "/purchase-orders",
@@ -467,8 +467,8 @@ export const sidebarItems: SidebarItem[] = [
     permissionAny: [
       "sales-orders.view",
       "sales-orders.create",
-      "quotations.view",
-      "quotations.create",
+      // "quotations.view",
+      // "quotations.create",
       "sales-invoices.view",
       "sales-invoices.create",
       "sales-returns.view",

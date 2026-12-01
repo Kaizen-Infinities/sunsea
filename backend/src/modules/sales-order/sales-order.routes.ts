@@ -98,6 +98,22 @@ router.post(
     SalesOrderController.whatsappQuotation
 );
 
+router.post(
+    "/:id/email-estimate",
+    authMiddleware,
+    requirePermission("sales-orders.whatsapp-email"),
+    validateMiddleware(salesOrderIdSchema),
+    SalesOrderController.emailEstimate
+);
+
+router.post(
+    "/:id/whatsapp-estimate",
+    authMiddleware,
+    requirePermission("sales-orders.whatsapp-email"),
+    validateMiddleware(salesOrderIdSchema),
+    SalesOrderController.whatsappEstimate
+);
+
 
 router.put(
     "/:id",

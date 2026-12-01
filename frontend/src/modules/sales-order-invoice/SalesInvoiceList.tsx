@@ -213,12 +213,81 @@ const SalesInvoiceList: React.FC = () => {
 
     const totalPages = Math.ceil(total / ITEMS_PER_PAGE);
 
+    const getCustomerContactOptions = (customer: any, kind: "email" | "phone") => {
+        const list: Array<{ label: string; value: string }> = [];
+        const seen = new Set<string>();
+        const pushVal = (label: string, raw?: unknown) => {
+            if (raw == null) return;
+            const v = String(raw).trim();
+            const key = kind === "email" ? v.toLowerCase() : v;
+            if (!v || seen.has(key)) return;
+            seen.add(key);
+            list.push({ label, value: v });
+        };
+        if (!customer) return list;
+        if (kind === "email") {
+            pushVal("Primary", customer.email);
+            pushVal("Alternative", customer.altEmail);
+        } else {
+            if (Array.isArray(customer.mobile)) {
+                customer.mobile.forEach((m: any) => pushVal(m?.label || "Mobile", m?.number || m?.value));
+            } else if (typeof customer.mobile === "string") {
+                pushVal("Mobile", customer.mobile);
+            }
+            pushVal("Alternative", customer.altPhone);
+            pushVal("Phone", customer.phone);
+        }
+        return list;
+    };
+
+    const renderRecipientField = (
+        label: string,
+        type: "email" | "text",
+        placeholder: string,
+        value: string,
+        onChange: (val: string) => void,
+        options: Array<{ label: string; value: string }>
+    ) => (
+        <div>
+            <label className="block text-sm font-medium text-ink-muted mb-1">{label}</label>
+            {options.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 mb-2">
+                    {options.map((opt) => {
+                        const active = value.trim().toLowerCase() === opt.value.toLowerCase();
+                        return (
+                            <button
+                                key={`${opt.label}-${opt.value}`}
+                                type="button"
+                                onClick={() => onChange(opt.value)}
+                                className={`px-2.5 py-1 rounded-md text-xs font-medium border transition-colors cursor-pointer ${
+                                    active
+                                        ? "bg-primary/15 border-primary text-primary"
+                                        : "bg-card-2 border-line-soft text-ink-subtle hover:text-ink hover:border-line"
+                                }`}
+                            >
+                                {opt.label}: {opt.value}
+                            </button>
+                        );
+                    })}
+                </div>
+            )}
+            <input
+                type={type}
+                placeholder={placeholder}
+                className="w-full px-3 py-2 border border-line rounded-lg text-sm bg-card text-ink"
+                value={value}
+                onChange={(e) => onChange(e.target.value)}
+            />
+        </div>
+    );
+
     const handleOpenEmailModal = async (item: any) => {
         try {
             setSendingEmail(true);
             const fullItem = await salesInvoiceService.fetchById(item.id);
             setEmailInvoice(fullItem);
-            setRecipientEmail((fullItem.customer as any)?.email || "");
+            const emails = getCustomerContactOptions(fullItem.customer, "email");
+            setRecipientEmail(emails[0]?.value || "");
             setEmailSubject(`Invoice ${fullItem.invoiceNo}`);
             setEmailMessage(`Dear ${fullItem.customer?.displayName || fullItem.customer?.firmName || "Customer"},\n\nPlease find the attached invoice for your reference.\n\nBest regards,\n${company?.companyName || "Sunsea"}`);
             setShowEmailModal(true);
@@ -230,7 +299,8 @@ const SalesInvoiceList: React.FC = () => {
     };
 
     const handleSendEmail = async () => {
-        if (!emailInvoice || !recipientEmail) {
+        const trimmedEmail = recipientEmail.trim();
+        if (!emailInvoice || !trimmedEmail) {
             toast.error("Recipient email is required.");
             return;
         }
@@ -238,7 +308,7 @@ const SalesInvoiceList: React.FC = () => {
         try {
             await salesInvoiceService.emailInvoice(
                 emailInvoice.id,
-                recipientEmail,
+                trimmedEmail,
                 emailSubject,
                 emailMessage
             );
@@ -260,16 +330,8 @@ const SalesInvoiceList: React.FC = () => {
             const fullItem = await salesInvoiceService.fetchById(item.id);
             setWhatsappInvoice(fullItem);
 
-            // Extract best mobile number from customer object
-            let rPhone = "";
-            if (fullItem.customer?.mobile) {
-                if (Array.isArray(fullItem.customer.mobile) && fullItem.customer.mobile.length > 0) {
-                    rPhone = fullItem.customer.mobile[0].number || fullItem.customer.mobile[0].value || "";
-                } else if (typeof fullItem.customer.mobile === "string") {
-                    rPhone = fullItem.customer.mobile;
-                }
-            }
-            setRecipientPhone(rPhone);
+            const phones = getCustomerContactOptions(fullItem.customer, "phone");
+            setRecipientPhone(phones[0]?.value || "");
 
             setWhatsappMessage(`Dear ${fullItem.customer?.displayName || fullItem.customer?.firmName || "Customer"},\n\nPlease find the attached invoice for your reference.\n\nBest regards,\n${company?.companyName || "Sunsea"}`);
             setShowWhatsappModal(true);
@@ -281,13 +343,14 @@ const SalesInvoiceList: React.FC = () => {
     };
 
     const handleSendWhatsapp = async () => {
-        if (!whatsappInvoice || !recipientPhone) {
+        const trimmedPhone = recipientPhone.trim();
+        if (!whatsappInvoice || !trimmedPhone) {
             toast.error("Recipient phone is required.");
             return;
         }
         setSendingWhatsapp(true);
         try {
-            const formattedPhone = recipientPhone.replace(/^\+/, "");
+            const formattedPhone = trimmedPhone.replace(/^\+/, "");
             await salesInvoiceService.whatsappInvoice(
                 whatsappInvoice.id,
                 formattedPhone,
@@ -590,7 +653,21 @@ const SalesInvoiceList: React.FC = () => {
                 }}
                 onConfirm={handleSendEmail}
                 title="Send Email"
-                message={`Are you sure you want to send the invoice to ${recipientEmail || "this customer"}?`}
+                message={
+                    <div className="text-left mt-2 flex flex-col gap-3">
+                        <p className="text-sm text-ink-subtle">
+                            Send invoice PDF for <strong className="text-ink">{emailInvoice?.invoiceNo}</strong> via email:
+                        </p>
+                        {renderRecipientField(
+                            "Recipient Email",
+                            "email",
+                            "customer@example.com",
+                            recipientEmail,
+                            setRecipientEmail,
+                            getCustomerContactOptions(emailInvoice?.customer, "email")
+                        )}
+                    </div>
+                }
                 warningText="This will generate a PDF and send it to the customer."
                 confirmText="Send Email"
                 loadingText="Sending..."
@@ -609,49 +686,17 @@ const SalesInvoiceList: React.FC = () => {
                 title="Send WhatsApp"
                 message={
                     <div className="text-left mt-2 flex flex-col gap-3">
-                        <p className="text-sm text-ink-subtle mb-2">Are you sure you want to send the invoice via WhatsApp?</p>
-                        <div>
-                            <label className="block text-sm font-medium text-ink-muted mb-1">Phone Number (with country code, e.g. 919876543210)</label>
-                            {(() => {
-                                const phones = [];
-                                if (whatsappInvoice?.customer) {
-                                    if (Array.isArray(whatsappInvoice.customer.mobile)) {
-                                        whatsappInvoice.customer.mobile.forEach((m: any) => {
-                                            if (m.number || m.value) phones.push({ label: m.label || "Mobile", number: m.number || m.value });
-                                        });
-                                    } else if (typeof whatsappInvoice.customer.mobile === "string" && whatsappInvoice.customer.mobile) {
-                                        phones.push({ label: "Mobile", number: whatsappInvoice.customer.mobile });
-                                    }
-                                    if (typeof whatsappInvoice.customer.altPhone === "string" && whatsappInvoice.customer.altPhone) {
-                                        phones.push({ label: "Alternative", number: whatsappInvoice.customer.altPhone });
-                                    }
-                                }
-
-                                if (phones.length > 1) {
-                                    return (
-                                        <select
-                                            className="w-full px-3 py-2 border border-line rounded-lg text-sm bg-card"
-                                            value={recipientPhone}
-                                            onChange={(e) => setRecipientPhone(e.target.value)}
-                                        >
-                                            {phones.map((p, idx) => (
-                                                <option key={idx} value={p.number}>
-                                                    {p.label ? `${p.label} (${p.number})` : p.number}
-                                                </option>
-                                            ))}
-                                        </select>
-                                    );
-                                }
-                                return (
-                                    <input
-                                        type="text"
-                                        className="w-full px-3 py-2 border border-line rounded-lg text-sm"
-                                        value={recipientPhone}
-                                        onChange={(e) => setRecipientPhone(e.target.value)}
-                                    />
-                                );
-                            })()}
-                        </div>
+                        <p className="text-sm text-ink-subtle">
+                            Send invoice PDF for <strong className="text-ink">{whatsappInvoice?.invoiceNo}</strong> via WhatsApp:
+                        </p>
+                        {renderRecipientField(
+                            "Phone Number (with country code, e.g. 919876543210)",
+                            "text",
+                            "919876543210",
+                            recipientPhone,
+                            setRecipientPhone,
+                            getCustomerContactOptions(whatsappInvoice?.customer, "phone")
+                        )}
                     </div>
                 }
                 warningText="This will generate a PDF and send it to the customer's WhatsApp."

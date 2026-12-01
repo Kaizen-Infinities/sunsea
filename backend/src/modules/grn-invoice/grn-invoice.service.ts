@@ -262,13 +262,16 @@ class GrnInvoiceService {
         const fullInvoiceTotal = Number(netAmount) + sundryTotal;
         const closingBalance = openingBalance + fullInvoiceTotal;
 
+        const effectiveInvoiceNo = data.invoiceNo ?? "";
+        const effectiveGrnDate = data.grnDate ? new Date(data.grnDate) : new Date();
+
         const grnInvoice = await prisma.$transaction(async (tx) => {
             // Create GRN Invoice
             const grnInvoice = await tx.grnInvoice.create({
                 data: {
                     grnNumber,
-                    invoiceNo: data.invoiceNo,
-                    grnDate: new Date(data.grnDate),
+                    invoiceNo: effectiveInvoiceNo,
+                    grnDate: effectiveGrnDate,
                     supplierId: Number(data.supplierId),
                     storeId: data.storeId,
                     billingAddressLine1: data.billingAddressLine1,
@@ -410,7 +413,7 @@ class GrnInvoiceService {
                             rawMaterialId: item.productId,
                             txnType: "RECEIPT",
                             qty: receivedQtyNum,
-                            txnDateTime: new Date(data.grnDate),
+                            txnDateTime: effectiveGrnDate,
                             remarks: `GRN Created (Auto Adjustment): ${grnNumber}`,
                         },
                     });
@@ -419,8 +422,8 @@ class GrnInvoiceService {
                 await tx.stockAdjustment.create({
                     data: {
                         adjustmentNumber,
-                        adjustmentDate: new Date(data.grnDate),
-                        reason: `Auto-generated on Bill Creation for Invoice: ${data.invoiceNo}`,
+                        adjustmentDate: effectiveGrnDate,
+                        reason: `Auto-generated on Bill Creation for Invoice: ${effectiveInvoiceNo || grnNumber}`,
                         status: "APPROVED",
                         approvedBy: currentUser.userId,
                         approvedAt: new Date(),
@@ -754,7 +757,7 @@ class GrnInvoiceService {
             const updated = await tx.grnInvoice.update({
                 where: { id },
                 data: {
-                    invoiceNo: data.invoiceNo || existing.invoiceNo,
+                    invoiceNo: data.invoiceNo !== undefined ? (data.invoiceNo ?? "") : existing.invoiceNo,
                     grnDate: data.grnDate ? new Date(data.grnDate) : existing.grnDate,
                     supplierId,
                     storeId,
