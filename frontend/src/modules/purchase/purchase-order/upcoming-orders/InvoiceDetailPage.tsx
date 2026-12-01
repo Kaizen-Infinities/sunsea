@@ -9,7 +9,6 @@ import { useNavigate, useParams, useLocation } from "react-router-dom";
 import { toast } from "react-toastify";
 
 import CustomButton from "../../../../components/ui/Button/Button";
-import SelectInput from "../../../../components/form/SelectInput/SelectInput";
 import TextInput from "../../../../components/form/TextInput/TextInput";
 import BackButton from "../../../../components/ui/BackButton/BackButton";
 import DatePickerCalendar from "../../../../components/ui/DatePickerCalendar/DatePickerCalendar";
@@ -164,10 +163,17 @@ const InvoiceDetailPage: React.FC = () => {
         updateStock: true,
     });
 
-    const [items, setItems] = useState<GRNItem[]>([]);
+    const [items, setItems] = useState<GRNItem[]>(() => [emptyItem()]);
     const [sundryRows, setSundryRows] = useState<SundryRow[]>([]);
     const sundryTableRef = useRef<HTMLDivElement>(null);
     const itemsTableRef = useRef<HTMLDivElement>(null);
+    const initialFocusDoneRef = useRef(false);
+    const f2MovedToSundryRef = useRef(false);
+    const f2SavedRef = useRef(false);
+    const lastF2AtRef = useRef(0);
+    const savingRef = useRef(false);
+    const showPrintModalRef = useRef(false);
+    const handleF2Ref = useRef<() => void>(() => {});
     const [supplierLiveBalance, setSupplierLiveBalance] = useState<{ amount: number; type: string } | null>(null);
     const isInterState = useMemo(() => {
         if (!companyState || !form.billingState) return false;
@@ -299,7 +305,7 @@ const InvoiceDetailPage: React.FC = () => {
                             netAmount: taxableAmount + totalGstAmount,
                         };
                     });
-                    setItems(mappedItems);
+                    setItems(mappedItems.length > 0 ? mappedItems : [emptyItem()]);
 
                     const parsedPayments = invoice.payments
                         ? (typeof invoice.payments === "string" ? JSON.parse(invoice.payments) : invoice.payments)
@@ -389,7 +395,7 @@ const InvoiceDetailPage: React.FC = () => {
         if (isEditMode) return;
         if (!form.poId) {
             setSelectedPO(null);
-            setItems([]);
+            setItems([emptyItem()]);
             setForm((prev) => ({
                 ...prev,
                 supplierId: "",
@@ -492,7 +498,7 @@ const InvoiceDetailPage: React.FC = () => {
                     })
                     .filter((item: any) => item.qty > 0);
 
-                setItems(autoPopulatedItems);
+                setItems(autoPopulatedItems.length > 0 ? autoPopulatedItems : [emptyItem()]);
             })
             .catch(() => toast.error("Failed to load PO details"))
             .finally(() => setLoadingPO(false));
@@ -608,6 +614,7 @@ const InvoiceDetailPage: React.FC = () => {
     const gstRateBreakdown = useMemo(() => {
         const map = new Map<number, number>();
         (items || []).forEach((item) => {
+            if (!item.productId) return;
             const qty = Number(item.qty) || 0;
             const price = Number(item.unitPrice) || 0;
             const itemRawMaterial = (rawMaterials || []).find(
@@ -777,18 +784,18 @@ const InvoiceDetailPage: React.FC = () => {
     [suppliers, form.supplierId, supplierLiveBalance]);
 
 
-    const storeOptions = useMemo(() => [
-        { value: "", label: "Select" },
-        ...(stores || []).filter((s: any) => s.isActive).map((s: any) => ({
+    const storeOptions = useMemo(() =>
+        (stores || []).filter((s: any) => s.isActive).map((s: any) => ({
             value: String(s.storeId || ""),
             label: s.storeName,
         })),
-    ], [stores]);
+    [stores]);
 
     // ── Item handlers ─────────────────────────────────────────────────────────────
     const addItem = () => setItems((prev) => [...prev, emptyItem()]);
 
-    const removeItem = (index: number) => setItems((prev) => prev.filter((_, i) => i !== index));
+    const removeItem = (index: number) =>
+        setItems((prev) => (prev.length > 1 ? prev.filter((_, i) => i !== index) : [emptyItem()]));
 
     const updateItem = (index: number, field: keyof GRNItem, value: any) => {
         setItems((prev) => {
@@ -856,11 +863,12 @@ const InvoiceDetailPage: React.FC = () => {
         if (errors[name]) setErrors((prev) => ({ ...prev, [name]: "" }));
     };
 
-    const handleSubmit = async (e: React.FormEvent) => {
-        e.preventDefault();
+    const handleSubmit = async (
+        e?: React.SyntheticEvent,
+        options?: { preserveForm?: boolean }
+    ) => {
+        if (e) e.preventDefault();
         const errs: Record<string, string> = {};
-        if (!form.invoiceNo) errs.invoiceNo = "Required";
-        if (!form.grnDate) errs.grnDate = "Required";
         if (!form.supplierId) errs.supplierId = "Required";
         if (!form.storeId) errs.storeId = "Required";
 
@@ -876,12 +884,14 @@ const InvoiceDetailPage: React.FC = () => {
             if (!form.shippingPincode) errs.shippingPincode = "Required";
         }
 
-        if (!items || items.length === 0) {
+        const activeItems = (items || []).filter((item) => item.productId || item.description);
+        if (activeItems.length === 0) {
             toast.error("Please add at least one item.");
             return;
         }
 
         items.forEach((item, idx) => {
+            if (!item.productId && !item.description) return;
             if (!item.productId) {
                 errs[`items.${idx}.productId`] = "Required";
             }
@@ -902,8 +912,8 @@ const InvoiceDetailPage: React.FC = () => {
         try {
             const payload = new FormData();
             if (form.poId) payload.append("poId", form.poId);
-            payload.append("invoiceNo", form.invoiceNo);
-            payload.append("grnDate", form.grnDate);
+            payload.append("invoiceNo", form.invoiceNo || "");
+            if (form.grnDate) payload.append("grnDate", form.grnDate);
             payload.append("supplierId", String(form.supplierId));
             payload.append("storeId", form.storeId);
             payload.append("billingAddressLine1", form.billingAddressLine1);
@@ -971,7 +981,7 @@ const InvoiceDetailPage: React.FC = () => {
             payload.append(
                 "items",
                 JSON.stringify(
-                    items.map((item) => ({
+                    activeItems.map((item) => ({
                         productId: item.productId,
                         description: item.description,
                         uom: item.uom,
@@ -997,16 +1007,28 @@ const InvoiceDetailPage: React.FC = () => {
             if (isEditMode && id) {
                 await grnInvoiceService.update(id, payload);
                 toast.success("GRN / Invoice updated successfully!");
-                navigate(-1);
+                if (options?.preserveForm) {
+                    f2SavedRef.current = true;
+                } else {
+                    navigate(-1);
+                }
             } else {
-                await grnInvoiceService.create(payload);
-                handleF8();
-                await grnInvoiceService.fetchNextCode()
-                    .then((code) => {
-                        if (code) setForm((prev) => ({ ...prev, grnNumber: code }));
-                    })
-                    .catch(() => {});
-                toast.success("GRN / Invoice created successfully!");
+                const created = await grnInvoiceService.create(payload);
+                if (options?.preserveForm) {
+                    if (created?.grnNumber) {
+                        setForm((prev) => ({ ...prev, grnNumber: created.grnNumber }));
+                    }
+                    f2SavedRef.current = true;
+                    toast.success("GRN / Invoice created successfully!");
+                } else {
+                    handleF8();
+                    await grnInvoiceService.fetchNextCode()
+                        .then((code) => {
+                            if (code) setForm((prev) => ({ ...prev, grnNumber: code }));
+                        })
+                        .catch(() => {});
+                    toast.success("GRN / Invoice created successfully!");
+                }
             }
         } catch (error: any) {
             const errorMsg = error.response?.data?.message || "Failed to create GRN / Invoice";
@@ -1023,12 +1045,35 @@ const InvoiceDetailPage: React.FC = () => {
     const handleFormKeyDown = useFormKeyboardNav(formRef);
 
     const focusFirstField = useCallback(() => {
-        const first = formRef.current?.querySelector<HTMLElement>("[data-nav]:not([disabled])");
-        first?.focus();
+        const root = formRef.current;
+        if (!root) return;
+        const defaultEl = root.querySelector<HTMLElement>(
+            "[data-nav-default]:not([disabled]), [autofocus]:not([disabled])"
+        );
+        const first =
+            defaultEl ||
+            Array.from(root.querySelectorAll<HTMLElement>("[data-nav]:not([disabled])")).find(
+                (el) => el.offsetParent !== null && !el.closest("[data-busy-table]")
+            );
+        if (first) {
+            first.focus();
+            if (first instanceof HTMLInputElement && first.type !== "button") {
+                try { first.select(); } catch {}
+            }
+        }
     }, []);
+
+    useEffect(() => {
+        if (loadingPOs || loadingPO || initialFocusDoneRef.current) return;
+        initialFocusDoneRef.current = true;
+        const timer = setTimeout(() => focusFirstField(), 150);
+        return () => clearTimeout(timer);
+    }, [loadingPOs, loadingPO, focusFirstField]);
 
     const handleF8 = useCallback(() => {
         if (isEditMode) return;
+        f2MovedToSundryRef.current = false;
+        f2SavedRef.current = false;
         setForm({
             poId: "",
             grnNumber: form.grnNumber,
@@ -1068,13 +1113,17 @@ const InvoiceDetailPage: React.FC = () => {
             paymentDate: "",
             updateStock: true,
         });
-        setItems([]);
+        setItems([emptyItem()]);
+        setSundryRows([]);
         setErrors({});
         setPayments([]);
         setTimeout(() => focusFirstField(), 100);
     }, [isEditMode, form.grnNumber, focusFirstField]);
 
-    useFormShortcuts({ onDelete: handleF8 });
+    useFormShortcuts({
+        onSave: () => handleF2Ref.current(),
+        onDelete: handleF8,
+    });
 
     // ─── Order item columns for BusyItemsTable ────────────────────
     const productAutocompleteOptions = useMemo(() =>
@@ -1108,78 +1157,82 @@ const InvoiceDetailPage: React.FC = () => {
                     disabled: selectedInOther.has(o.value),
                 }));
                 return (
-                    <AutocompleteInput
-                        inline
-                        name={`items[${index}].productId`}
-                        value={item.productId ? String(item.productId) : ""}
-                        options={opts}
-                        placeholder="Type to search product..."
-                        error={errors[`items.${index}.productId`]}
-                        onChange={(selId) => {
-                            const selectedRm = rawMaterials.find((rm: any) => String(rm.rawMaterialId) === String(selId));
-                            if (selectedRm) {
-                                const matName = selectedRm.materialName || selectedRm.productName || "";
-                                const uPrice = Number(selectedRm.unitPrice) || 0;
-                                const gRate = Number(selectedRm.gstRate) || 0;
-                                const baseUomVal = selectedRm.baseUom ? selectedRm.baseUom.split(",")[0].trim() : "";
-                                const primaryUom = baseUomVal || items[index]?.uom || "kg";
-                                const mult = getUomMultiplier(primaryUom, selectedRm.baseUom);
-                                const qty = items[index]?.qty || 1;
-                                const lineSubtotal = qty * mult * uPrice;
-                                const totalGstAmount = (lineSubtotal * gRate) / 100;
-                                let cgstRate = 0, cgstAmount = 0, sgstRate = 0, sgstAmount = 0, igstRate = 0, igstAmount = 0;
-                                if (isInterState) {
-                                    igstRate = gRate;
-                                    igstAmount = totalGstAmount;
+                    <div style={{ display: "contents" }} data-enter-opens-autocomplete="true">
+                        <AutocompleteInput
+                            inline
+                            name={`items[${index}].productId`}
+                            value={item.productId ? String(item.productId) : ""}
+                            options={opts}
+                            placeholder="Type to search product..."
+                            error={errors[`items.${index}.productId`]}
+                            onChange={(selId) => {
+                                const selectedRm = rawMaterials.find((rm: any) => String(rm.rawMaterialId) === String(selId));
+                                if (selectedRm) {
+                                    const matName = selectedRm.materialName || selectedRm.productName || "";
+                                    const uPrice = Number(selectedRm.unitPrice) || 0;
+                                    const gRate = Number(selectedRm.gstRate) || 0;
+                                    const baseUomVal = selectedRm.baseUom ? selectedRm.baseUom.split(",")[0].trim() : "";
+                                    const primaryUom = baseUomVal || items[index]?.uom || "kg";
+                                    const mult = getUomMultiplier(primaryUom, selectedRm.baseUom);
+                                    const qty = items[index]?.qty || 1;
+                                    const lineSubtotal = qty * mult * uPrice;
+                                    const totalGstAmount = (lineSubtotal * gRate) / 100;
+                                    let cgstRate = 0, cgstAmount = 0, sgstRate = 0, sgstAmount = 0, igstRate = 0, igstAmount = 0;
+                                    if (isInterState) {
+                                        igstRate = gRate;
+                                        igstAmount = totalGstAmount;
+                                    } else {
+                                        cgstRate = gRate / 2;
+                                        sgstRate = gRate / 2;
+                                        cgstAmount = totalGstAmount / 2;
+                                        sgstAmount = totalGstAmount / 2;
+                                    }
+                                    setItems((prev) => {
+                                        const updated = [...prev];
+                                        updated[index] = {
+                                            ...updated[index],
+                                            productId: selId,
+                                            description: matName,
+                                            unitPrice: uPrice,
+                                            tax: gRate,
+                                            uom: primaryUom,
+                                            taxableAmount: lineSubtotal,
+                                            cgstRate,
+                                            cgstAmount,
+                                            sgstRate,
+                                            sgstAmount,
+                                            igstRate,
+                                            igstAmount,
+                                            netAmount: lineSubtotal + totalGstAmount,
+                                        };
+                                        return updated;
+                                    });
                                 } else {
-                                    cgstRate = gRate / 2;
-                                    sgstRate = gRate / 2;
-                                    cgstAmount = totalGstAmount / 2;
-                                    sgstAmount = totalGstAmount / 2;
+                                    setItems((prev) => {
+                                        const updated = [...prev];
+                                        updated[index] = { ...updated[index], productId: "", description: "" };
+                                        return updated;
+                                    });
                                 }
-                                setItems((prev) => {
-                                    const updated = [...prev];
-                                    updated[index] = {
-                                        ...updated[index],
-                                        productId: selId,
-                                        description: matName,
-                                        unitPrice: uPrice,
-                                        tax: gRate,
-                                        uom: primaryUom,
-                                        taxableAmount: lineSubtotal,
-                                        cgstRate,
-                                        cgstAmount,
-                                        sgstRate,
-                                        sgstAmount,
-                                        igstRate,
-                                        igstAmount,
-                                        netAmount: lineSubtotal + totalGstAmount,
-                                    };
-                                    return updated;
+                                setErrors((prev) => {
+                                    const next = { ...prev };
+                                    delete next[`items.${index}.productId`];
+                                    delete next[`items.${index}.description`];
+                                    if (selectedRm && Number(selectedRm.unitPrice) > 0) {
+                                        delete next[`items.${index}.unitPrice`];
+                                    }
+                                    return next;
                                 });
-                            } else {
-                                setItems((prev) => {
-                                    const updated = [...prev];
-                                    updated[index] = { ...updated[index], productId: "", description: "" };
-                                    return updated;
-                                });
-                            }
-                            setErrors((prev) => {
-                                const next = { ...prev };
-                                delete next[`items.${index}.productId`];
-                                delete next[`items.${index}.description`];
-                                if (selectedRm && Number(selectedRm.unitPrice) > 0) {
-                                    delete next[`items.${index}.unitPrice`];
+                                if (selectedRm) {
+                                    setTimeout(() => {
+                                        const qtyCell = itemsTableRef.current?.querySelector(`[data-r="${index}"][data-c="1"]`) as HTMLElement | null;
+                                        const qtyInput = qtyCell?.querySelector("input") as HTMLInputElement | null;
+                                        if (qtyInput) { qtyInput.focus(); qtyInput.select(); }
+                                    }, 50);
                                 }
-                                return next;
-                            });
-                            setTimeout(() => {
-                                const qtyCell = document.querySelector(`[data-r="${index}"][data-c="1"]`) as HTMLElement | null;
-                                const qtyInput = qtyCell?.querySelector("input") as HTMLInputElement | null;
-                                if (qtyInput) { qtyInput.focus(); qtyInput.select(); }
-                            }, 50);
-                        }}
-                    />
+                            }}
+                        />
+                    </div>
                 );
             },
         },
@@ -1190,7 +1243,7 @@ const InvoiceDetailPage: React.FC = () => {
             align: "center" as const,
             render: (_row: GRNItem, index: number) => {
                 const item = items[index];
-                if (!item) return null;
+                if (!item || !item.productId) return null;
                 const itemRawMaterial = (rawMaterials || []).find((rm: any) =>
                     String(rm.rawMaterialId) === String(item.productId) || String(rm.id) === String(item.productId)
                 );
@@ -1230,7 +1283,7 @@ const InvoiceDetailPage: React.FC = () => {
             align: "right" as const,
             render: (_row: GRNItem, index: number) => {
                 const item = items[index];
-                if (!item) return null;
+                if (!item || !item.productId) return null;
                 return (
                     <DecimalCell
                         value={item.unitPrice || 0}
@@ -1249,7 +1302,7 @@ const InvoiceDetailPage: React.FC = () => {
             align: "center" as const,
             render: (_row: GRNItem, index: number) => {
                 const item = items[index];
-                if (!item) return null;
+                if (!item || !item.productId) return null;
                 return (
                     <div className="flex items-center justify-center w-full h-full">
                         <input
@@ -1269,9 +1322,10 @@ const InvoiceDetailPage: React.FC = () => {
             header: "Total (₹)",
             width: "110px",
             align: "right" as const,
+            editable: false,
             render: (_row: GRNItem, index: number) => {
                 const item = items[index];
-                if (!item) return null;
+                if (!item || !item.productId) return null;
                 const itemRawMaterial = (rawMaterials || []).find((rm: any) =>
                     String(rm.rawMaterialId) === String(item.productId) || String(rm.id) === String(item.productId)
                 );
@@ -1398,6 +1452,54 @@ const InvoiceDetailPage: React.FC = () => {
     const [showPrintModal, setShowPrintModal] = useState(false);
     const [generatingPdf, setGeneratingPdf] = useState(false);
 
+    useEffect(() => { savingRef.current = saving; }, [saving]);
+    useEffect(() => { showPrintModalRef.current = showPrintModal; }, [showPrintModal]);
+
+    useEffect(() => {
+        if (!showPrintModal) return;
+        const handleEsc = (e: KeyboardEvent) => {
+            if (e.key === "Escape") {
+                e.preventDefault();
+                e.stopPropagation();
+                setShowPrintModal(false);
+            }
+        };
+        window.addEventListener("keydown", handleEsc, true);
+        return () => window.removeEventListener("keydown", handleEsc, true);
+    }, [showPrintModal]);
+
+    const focusBillSundryTable = useCallback(() => {
+        const st = sundryTableRef.current;
+        if (!st) return;
+
+        if (sundryRows.length === 0) {
+            setSundryRows([{ ...sundryEmptyRow }]);
+        }
+
+        const focusFirstSundryCell = () => {
+            const cell = st.querySelector(`[data-r="0"][data-c="0"]`) as HTMLElement | null;
+            const input = cell?.querySelector("input, select, [tabindex]:not([tabindex='-1'])") as HTMLElement | null;
+            if (input) {
+                window.dispatchEvent(new CustomEvent("sunsea:close-autocompletes", { detail: { source: input } }));
+                input.focus();
+                if (input instanceof HTMLInputElement) input.select?.();
+                return true;
+            }
+            if (cell) {
+                window.dispatchEvent(new CustomEvent("sunsea:close-autocompletes"));
+                cell.focus();
+                return true;
+            }
+            return false;
+        };
+
+        setTimeout(() => {
+            if (!focusFirstSundryCell()) {
+                setTimeout(focusFirstSundryCell, 40);
+            }
+        }, 30);
+    }, [sundryRows.length, sundryEmptyRow]);
+
     const handleOpenPrintPreview = useCallback(() => {
         if (!form.supplierId) {
             toast.warning("Please select a supplier first.");
@@ -1410,6 +1512,34 @@ const InvoiceDetailPage: React.FC = () => {
         }
         setShowPrintModal(true);
     }, [form.supplierId, items]);
+
+    handleF2Ref.current = () => {
+        const now = performance.now();
+        if (now - lastF2AtRef.current < 100) return;
+        lastF2AtRef.current = now;
+
+        if (savingRef.current || showPrintModalRef.current) return;
+
+        // 3rd F2: Open print preview for saved Purchase Invoice
+        if (f2SavedRef.current) {
+            window.dispatchEvent(new CustomEvent("sunsea:close-autocompletes"));
+            handleOpenPrintPreview();
+            return;
+        }
+
+        // 1st F2 (when cursor is inside Invoice Items): move focus to Bill Sundry table
+        const activeEl = document.activeElement as HTMLElement | null;
+        const isInItems = Boolean(itemsTableRef.current && activeEl && itemsTableRef.current.contains(activeEl));
+        if (isInItems && !f2MovedToSundryRef.current) {
+            f2MovedToSundryRef.current = true;
+            focusBillSundryTable();
+            return;
+        }
+
+        // 2nd F2 (or F2 after Bill Sundry): save without clearing form
+        window.dispatchEvent(new CustomEvent("sunsea:close-autocompletes"));
+        handleSubmit(undefined, { preserveForm: true });
+    };
 
     const handleDownloadPdf = async () => {
         setGeneratingPdf(true);
@@ -1774,10 +1904,46 @@ const InvoiceDetailPage: React.FC = () => {
 
                         {/* ── Row 2: Invoice No, GRN Date, Store ── */}
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-4 gap-y-1">
-                            <TextInput label="Invoice No." name="invoiceNo" value={form.invoiceNo} onChange={handleChange} placeholder="Supplier invoice" required error={errors.invoiceNo} horizontal />
-                            <DatePickerCalendar label="GRN Date" name="grnDate" value={form.grnDate} onChange={(e) => setForm(p => ({ ...p, grnDate: e.target.value }))} required error={errors.grnDate} horizontal />
+                            <TextInput label="Invoice No." name="invoiceNo" value={form.invoiceNo} onChange={handleChange} placeholder="Supplier invoice" error={errors.invoiceNo} horizontal />
+                            <DatePickerCalendar
+                                label="GRN Date"
+                                name="grnDate"
+                                value={form.grnDate}
+                                onChange={(e) => setForm(p => ({ ...p, grnDate: e.target.value }))}
+                                onKeyDown={(e) => {
+                                    if ((e.key === "Enter" || e.key === "ArrowDown") && isPOSelected) {
+                                        setTimeout(() => {
+                                            const target = itemsTableRef.current?.querySelector<HTMLElement>(
+                                                '[data-r="0"] input:not([disabled]), [data-r="0"] [data-nav]:not([disabled]), [data-r="0"][data-c="0"]'
+                                            );
+                                            if (target) {
+                                                target.focus();
+                                                if (target instanceof HTMLInputElement) {
+                                                    try { target.select(); } catch {}
+                                                }
+                                            }
+                                        }, 0);
+                                    }
+                                }}
+                                error={errors.grnDate}
+                                horizontal
+                            />
                             <div className="lg:col-span-2">
-                                <SelectInput label="Store" name="storeId" value={form.storeId} options={storeOptions} onChange={handleChange} required disabled={isPOSelected} searchable error={errors.storeId} horizontal />
+                                <AutocompleteInput
+                                    horizontal
+                                    allowClear
+                                    label="Store"
+                                    name="storeId"
+                                    required
+                                    value={form.storeId}
+                                    disabled={isPOSelected}
+                                    error={errors.storeId}
+                                    options={storeOptions}
+                                    placeholder="Type to search store..."
+                                    onChange={(val) => {
+                                        handleChange({ target: { name: "storeId", value: val, type: "text" } } as any);
+                                    }}
+                                />
                             </div>
                         </div>
 
@@ -1800,12 +1966,12 @@ const InvoiceDetailPage: React.FC = () => {
                         )}
 
                         {/* ── Receipt Details ── */}
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-4 gap-y-1">
+                        {/* <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-4 gap-y-1">
                             <DatePickerCalendar label="Receive Date" name="receiveDate" value={form.receiveDate} onChange={(e) => setForm(p => ({ ...p, receiveDate: e.target.value }))} horizontal />
                             <DatePickerCalendar label="Bill Due Date" name="billDueDate" value={form.billDueDate} onChange={(e) => setForm(p => ({ ...p, billDueDate: e.target.value }))} horizontal />
                             <TextInput label="Transporter" name="transport" value={form.transport} onChange={handleChange} placeholder="Optional" horizontal />
                             <TextInput label="E-Way Bill" name="eWayBill" value={form.eWayBill} onChange={handleChange} placeholder="Optional" horizontal />
-                        </div>
+                        </div> */}
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-4 gap-y-1">
                             <FileUpload label={form.invoiceImage ? `Invoice: ${(form.invoiceImage as File).name}` : "Upload Invoice"} name="invoiceImage" onChange={handleFileChange} />
                         </div>
@@ -1819,13 +1985,60 @@ const InvoiceDetailPage: React.FC = () => {
                                 <BusyItemsTable
                                     columns={orderItemColumns}
                                     rows={items}
+                                    onChange={setItems}
+                                    emptyRow={emptyItem()}
                                     onAdd={addItem}
-                                    onRemove={(i) => removeItem(i)}
+                                    onRemove={removeItem}
+                                    isRowEmpty={(row) => !row.productId}
+                                    isRowDeletable={() => items.length > 1}
                                     editable={true}
                                     visibleRows={10}
                                     showTotals={[
                                         { colKey: "netAmount", value: `₹${(subtotal + totalTax).toFixed(2)}` },
                                     ]}
+                                    getFieldBeforeTable={() => {
+                                        const storeEl = formRef.current?.querySelector('input[name="storeId"]') as HTMLElement | null;
+                                        if (storeEl && !storeEl.hasAttribute("disabled") && !(storeEl as HTMLInputElement).disabled) return storeEl;
+                                        const grnDateEl = formRef.current?.querySelector('input[name="grnDate"]') as HTMLElement | null;
+                                        if (grnDateEl && !grnDateEl.hasAttribute("disabled") && !(grnDateEl as HTMLInputElement).disabled) return grnDateEl;
+                                        const invNoEl = formRef.current?.querySelector('input[name="invoiceNo"]') as HTMLElement | null;
+                                        if (invNoEl && !invNoEl.hasAttribute("disabled") && !(invNoEl as HTMLInputElement).disabled) return invNoEl;
+                                        const poEl = formRef.current?.querySelector('input[name="poId"]') as HTMLElement | null;
+                                        if (poEl && !poEl.hasAttribute("disabled") && !(poEl as HTMLInputElement).disabled) return poEl;
+                                        return formRef.current?.querySelector('input[name="supplierId"]') as HTMLElement | null;
+                                    }}
+                                    getFieldAfterTable={() => {
+                                        const remarks = formRef.current?.querySelector('textarea[name="remarks"]') as HTMLElement | null;
+                                        if (remarks && !remarks.hasAttribute("disabled") && !(remarks as HTMLTextAreaElement).disabled) return remarks;
+                                        return formRef.current?.querySelector('button[type="submit"]') as HTMLElement | null;
+                                    }}
+                                    onNavigateRight={(row) => {
+                                        const st = sundryTableRef.current;
+                                        if (!st) return false;
+                                        if (sundryRows.length === 0) {
+                                            setSundryRows([{ ...sundryEmptyRow }]);
+                                            setTimeout(() => {
+                                                const firstCell = st.querySelector(`[data-r="0"][data-c="0"]`) as HTMLElement | null;
+                                                const input = firstCell?.querySelector("input, select, [tabindex]:not([tabindex='-1'])") as HTMLElement | null;
+                                                if (input) { input.focus(); if (input instanceof HTMLInputElement) input.select?.(); }
+                                                else if (firstCell) { firstCell.focus(); }
+                                            }, 40);
+                                            return true;
+                                        }
+                                        const targetRow = Math.min(row, Math.max(0, sundryRows.length - 1));
+                                        const doFocus = () => {
+                                            const cell = st.querySelector(`[data-r="${targetRow}"][data-c="0"]`) as HTMLElement | null;
+                                            const input = cell?.querySelector("input, select, [tabindex]:not([tabindex='-1'])") as HTMLElement | null;
+                                            if (input) { input.focus(); if (input instanceof HTMLInputElement) input.select?.(); return true; }
+                                            if (cell) { cell.focus(); return true; }
+                                            return false;
+                                        };
+                                        if (!doFocus()) {
+                                            setTimeout(doFocus, 30);
+                                            setTimeout(doFocus, 80);
+                                        }
+                                        return true;
+                                    }}
                                 />
                             </div>
                             <div ref={sundryTableRef} className="w-[35%]">
@@ -1845,6 +2058,35 @@ const InvoiceDetailPage: React.FC = () => {
                                             value: sundryTotal !== 0 ? `${sundryTotal > 0 ? "+" : "-"} ₹${Math.abs(sundryTotal).toFixed(2)}` : "0.00",
                                         },
                                     ]}
+                                    getFieldBeforeTable={() => {
+                                        const storeEl = formRef.current?.querySelector('input[name="storeId"]') as HTMLElement | null;
+                                        if (storeEl && !storeEl.hasAttribute("disabled") && !(storeEl as HTMLInputElement).disabled) return storeEl;
+                                        const grnDateEl = formRef.current?.querySelector('input[name="grnDate"]') as HTMLElement | null;
+                                        if (grnDateEl && !grnDateEl.hasAttribute("disabled") && !(grnDateEl as HTMLInputElement).disabled) return grnDateEl;
+                                        return formRef.current?.querySelector('input[name="supplierId"]') as HTMLElement | null;
+                                    }}
+                                    getFieldAfterTable={() => {
+                                        const remarks = formRef.current?.querySelector('textarea[name="remarks"]') as HTMLElement | null;
+                                        if (remarks && !remarks.hasAttribute("disabled") && !(remarks as HTMLTextAreaElement).disabled) return remarks;
+                                        return formRef.current?.querySelector('button[type="submit"]') as HTMLElement | null;
+                                    }}
+                                    onNavigateLeft={(row) => {
+                                        const it = itemsTableRef.current;
+                                        if (!it) return false;
+                                        const targetRow = Math.min(row, Math.max(0, items.length - 1));
+                                        const doFocus = () => {
+                                            const cell = it.querySelector(`[data-r="${targetRow}"][data-c="3"]`) as HTMLElement | null;
+                                            const input = cell?.querySelector("input, [tabindex]:not([tabindex='-1'])") as HTMLElement | null;
+                                            if (input) { input.focus(); if (input instanceof HTMLInputElement) input.select?.(); return true; }
+                                            if (cell) { cell.focus(); return true; }
+                                            return false;
+                                        };
+                                        if (!doFocus()) {
+                                            setTimeout(doFocus, 30);
+                                            setTimeout(doFocus, 80);
+                                        }
+                                        return true;
+                                    }}
                                 />
 
                                 {/* Grand Total */}

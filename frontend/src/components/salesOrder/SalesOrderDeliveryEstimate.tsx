@@ -392,30 +392,15 @@ export const SalesOrderDeliveryEstimate: React.FC<SalesOrderDeliveryEstimateProp
             <div
                 style={{
                     display:        "flex",
-                    justifyContent: "space-between",
-                    alignItems:     "flex-end",
-                    padding:        "10px 0 8px",
+                    justifyContent: "flex-start",
+                    alignItems:     "center",
+                    padding:        "8px 0",
                     borderTop:      "1px solid #000",
                     marginTop:      "auto",
                 }}
             >
                 <div style={{ fontSize: "10px", color: "#555" }}>
                     This is a computer-generated estimate.
-                </div>
-                <div style={{ textAlign: "center" }}>
-                    <div style={{ fontWeight: "bold", marginBottom: "26px", fontSize: "11px" }}>for ESTIMATE</div>
-                    <div
-                        style={{
-                            borderTop:  "1px solid #000",
-                            paddingTop: "3px",
-                            minWidth:   "150px",
-                            textAlign:  "center",
-                            fontWeight: "bold",
-                            fontSize:   "11px",
-                        }}
-                    >
-                        Authorised Signatory
-                    </div>
                 </div>
             </div>
 

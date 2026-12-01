@@ -72,7 +72,7 @@ export const PERMISSION_REGISTRY: ModulePermission[] = [
 
   // ── Sales ───────────────────────────────────────────────────────────────────
   { module: "customers",         actions: ["view","create","edit","delete","export"], description: "Customers" },
-  { module: "sales-orders",      actions: ["view","create","edit","delete","export"], description: "Sales Orders" },
+  { module: "sales-orders",      actions: ["view","create","edit","delete","export","whatsapp-email"], description: "Sales Orders" },
   { module: "draft-orders",      actions: ["view","create","edit","delete","export"], description: "Draft Orders" },
   { module: "quotations",        actions: ["view","create","edit","delete","export","whatsapp-email"], description: "Quotations" },
   { module: "pending-quotations",actions: ["view","edit"],                            description: "Sales MD Approvals" },

@@ -6,8 +6,10 @@ import { ApiResponse } from "../../utils/ApiResponse";
 import { asyncHandler } from "../../utils/asyncHandler";
 import { getIO } from "../../socket/socket";
 import { generateQuotationHtml } from "../../templates/quotationTemplate";
+import { generateSalesOrderEstimateHtml } from "../../templates/estimateTemplate";
 import { generatePdfFromHtml } from "../../utils/pdfGenerator";
 import { sendEmail } from "../../utils/mailer";
+import { prisma } from "../../config/prisma";
 import {
     SalesOrderQueryInput,
     SalesOrderStatusEnum,
@@ -178,6 +180,80 @@ class SalesOrderController {
         const { WhatsappService } = require("../whatsappservice/whatsapp.service");
         const mediaId = await WhatsappService.uploadMedia(pdfBuffer, filename, "application/pdf");
         await WhatsappService.sendDocumentMessage(to, mediaId, filename, message || `Quotation for Order ${(order as any).orderNo}`);
+        return res.status(200).json(new ApiResponse("WhatsApp message sent successfully!"));
+    });
+
+    private async buildEstimatePdf(
+        orderId: number,
+        perms: string[],
+        showAmount: boolean,
+        itemRemarks?: Record<string, string>
+    ) {
+        const order = await salesOrderService.findById(orderId, perms);
+        if (!order) return null;
+
+        const [company, salesProducts] = await Promise.all([
+            companyService.getCompany(),
+            prisma.salesProduct.findMany({
+                include: { components: { include: { componentProduct: true } } },
+            }),
+        ]);
+
+        const htmlContent = generateSalesOrderEstimateHtml(order, company, {
+            showAmount,
+            salesProducts,
+            itemRemarks,
+        });
+        const pdfBuffer = await generatePdfFromHtml(htmlContent);
+        const filename = `Estimate-${(order as any).orderNo}.pdf`;
+        return { order, pdfBuffer, filename };
+    }
+
+    emailEstimate = asyncHandler(async (req: Request, res: Response) => {
+        const { recipientEmail, subject, message, showAmount = true, itemRemarks } = req.body;
+        if (!recipientEmail) {
+            return res.status(400).json(new ApiResponse("Recipient email is required"));
+        }
+
+        const result = await this.buildEstimatePdf(
+            Number(req.params.id),
+            getPerms(req),
+            Boolean(showAmount),
+            itemRemarks
+        );
+        if (!result) return res.status(404).json(new ApiResponse("Order not found"));
+
+        const { order, pdfBuffer, filename } = result;
+        await sendEmail({
+            to: recipientEmail,
+            subject: subject || `Sales Order Estimate ${(order as any).orderNo}`,
+            text: message || `Please find the attached estimation bill.`,
+            attachments: [{ filename, content: pdfBuffer }],
+        });
+        return res.status(200).json(new ApiResponse("Email sent successfully!"));
+    });
+
+    whatsappEstimate = asyncHandler(async (req: Request, res: Response) => {
+        const { to, message, showAmount = true, itemRemarks } = req.body;
+        if (!to) return res.status(400).json(new ApiResponse("Recipient phone number is required"));
+
+        const result = await this.buildEstimatePdf(
+            Number(req.params.id),
+            getPerms(req),
+            Boolean(showAmount),
+            itemRemarks
+        );
+        if (!result) return res.status(404).json(new ApiResponse("Order not found"));
+
+        const { order, pdfBuffer, filename } = result;
+        const { WhatsappService } = require("../whatsappservice/whatsapp.service");
+        const mediaId = await WhatsappService.uploadMedia(pdfBuffer, filename, "application/pdf");
+        await WhatsappService.sendDocumentMessage(
+            to,
+            mediaId,
+            filename,
+            message || `Estimate for Sales Order ${(order as any).orderNo}`
+        );
         return res.status(200).json(new ApiResponse("WhatsApp message sent successfully!"));
     });
 

@@ -366,6 +366,40 @@ export const salesOrderService = {
         return response.data?.data || response.data;
     },
 
+    emailEstimate: async (
+        id: number | string,
+        recipientEmail: string,
+        subject: string,
+        message: string,
+        showAmount: boolean = true,
+        itemRemarks?: Record<string, string>
+    ): Promise<any> => {
+        const response = await apiClient.post(`${config.salesOrder.getById}/${id}/email-estimate`, {
+            recipientEmail,
+            subject,
+            message,
+            showAmount,
+            itemRemarks,
+        });
+        return response.data?.data || response.data;
+    },
+
+    whatsappEstimate: async (
+        id: number | string,
+        to: string,
+        message: string,
+        showAmount: boolean = true,
+        itemRemarks?: Record<string, string>
+    ): Promise<any> => {
+        const response = await apiClient.post(`${config.salesOrder.getById}/${id}/whatsapp-estimate`, {
+            to,
+            message,
+            showAmount,
+            itemRemarks,
+        });
+        return response.data?.data || response.data;
+    },
+
     // ─── 🔟 GET METHOD - Get Order Status Summary ─────────────
     // Lightweight: returns flags like canEdit/canApproveMd/canReopen
     // so the UI can show/hide action buttons without re-fetching everything

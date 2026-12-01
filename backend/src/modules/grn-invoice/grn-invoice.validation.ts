@@ -32,8 +32,11 @@ export const CreateGrnInvoiceSchema = z.object({
         (val) => (val === "" || val === "null" || val === "undefined" ? null : val),
         z.string().uuid("Invalid PO ID").optional().nullable()
     ),
-    invoiceNo: z.string().min(1, "Invoice number is required"),
-    grnDate: z.string().min(1, "GRN Date is required"),
+    invoiceNo: z.string().optional().nullable().default(""),
+    grnDate: z.preprocess(
+        (val) => (val === "" || val === "null" || val === "undefined" ? undefined : val),
+        z.string().optional()
+    ),
     supplierId: z.coerce.number().min(1, "Supplier is required"),
     storeId: z.string().min(1, "Store is required"),
     billingAddressLine1: z.string().min(1, "Billing Address Line 1 is required"),

@@ -420,6 +420,10 @@ const SalesOrderForm: React.FC = () => {
     const [estimateOrderForPdf, setEstimateOrderForPdf] = useState<any | null>(null);
     const [draftRemarks, setDraftRemarks] = useState<Record<string | number, string>>({});
     const [generatingPdf, setGeneratingPdf] = useState(false);
+    const printOptionsDialogRef = useRef<HTMLDivElement>(null);
+    const withAmountBtnRef = useRef<HTMLButtonElement>(null);
+    const withoutAmountBtnRef = useRef<HTMLButtonElement>(null);
+    const estimateDialogRef = useRef<HTMLDivElement>(null);
 
     const [salesProducts, setSalesProducts] = useState<any[]>([]);
     const [expandedItemIndex, setExpandedItemIndex] = useState<number | null>(null);
@@ -432,6 +436,8 @@ const SalesOrderForm: React.FC = () => {
     const [saveConfirmOpen, setSaveConfirmOpen] = useState(false);
     const formRef = useRef<HTMLFormElement>(null);
     const handleSaveRef = useRef<() => void>(() => {});
+    const handleF2Ref = useRef<() => void>(() => {});
+    const f2SavedRef = useRef(false);
     const isDirtyRef = useRef(false);
     const saveConfirmOpenRef = useRef(false);
     const lastFocusedRef = useRef<HTMLElement | null>(null);
@@ -509,7 +515,7 @@ const SalesOrderForm: React.FC = () => {
         discardAndLeave(() => navigate(-1));
     }, [navigate]);
 
-    useFormShortcuts({ onSave: () => handleSaveRef.current() });
+    useFormShortcuts({ onSave: () => handleF2Ref.current() });
 
     const handleFormKeyDown = useFormKeyboardNav(formRef);
 
@@ -569,6 +575,99 @@ const SalesOrderForm: React.FC = () => {
         document.addEventListener("keydown", handleKeyDown, true);
         return () => document.removeEventListener("keydown", handleKeyDown, true);
     }, [navigate, handleCreateInvoiceNavigate, showEstimateModal, showPrintOptionsModal]);
+
+    // Keyboard navigation inside Print / PDF Options modal (With Amount <-> Without Amount)
+    useEffect(() => {
+        if (!showPrintOptionsModal) return;
+        const timer = setTimeout(() => {
+            withAmountBtnRef.current?.focus();
+        }, 40);
+
+        const handleModalKeys = (e: KeyboardEvent) => {
+            if (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "ArrowUp" || e.key === "ArrowDown" || e.key === "Tab") {
+                e.preventDefault();
+                e.stopPropagation();
+                e.stopImmediatePropagation();
+                if (e.key === "Tab") {
+                    const btns = Array.from(printOptionsDialogRef.current?.querySelectorAll<HTMLButtonElement>("button:not([disabled])") ?? []);
+                    if (btns.length === 0) return;
+                    const idx = btns.indexOf(document.activeElement as HTMLButtonElement);
+                    const nextIdx = e.shiftKey
+                        ? (idx <= 0 ? btns.length - 1 : idx - 1)
+                        : (idx === -1 || idx >= btns.length - 1 ? 0 : idx + 1);
+                    btns[nextIdx].focus();
+                    return;
+                }
+                const active = document.activeElement;
+                if (active === withAmountBtnRef.current) {
+                    withoutAmountBtnRef.current?.focus();
+                } else {
+                    withAmountBtnRef.current?.focus();
+                }
+                return;
+            }
+            if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                e.stopPropagation();
+                e.stopImmediatePropagation();
+                const active = document.activeElement as HTMLElement | null;
+                if (active && printOptionsDialogRef.current?.contains(active) && active.tagName === "BUTTON") {
+                    (active as HTMLButtonElement).click();
+                } else {
+                    withAmountBtnRef.current?.click();
+                }
+            }
+        };
+
+        window.addEventListener("keydown", handleModalKeys, true);
+        return () => {
+            clearTimeout(timer);
+            window.removeEventListener("keydown", handleModalKeys, true);
+        };
+    }, [showPrintOptionsModal]);
+
+    // Keyboard navigation inside Sales Order Confirmation preview modal
+    useEffect(() => {
+        if (!showEstimateModal) return;
+        const timer = setTimeout(() => {
+            const printBtn = estimateDialogRef.current?.querySelector<HTMLButtonElement>("[data-estimate-print-btn]");
+            printBtn?.focus();
+        }, 50);
+
+        const handleEstimateKeys = (e: KeyboardEvent) => {
+            const target = e.target as HTMLElement | null;
+            if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) {
+                return;
+            }
+            if (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "Tab") {
+                const btns = Array.from(estimateDialogRef.current?.querySelectorAll<HTMLButtonElement>("button:not([disabled])") ?? []);
+                if (btns.length === 0) return;
+                e.preventDefault();
+                e.stopPropagation();
+                e.stopImmediatePropagation();
+                const idx = btns.indexOf(document.activeElement as HTMLButtonElement);
+                const prev = e.key === "ArrowLeft" || (e.key === "Tab" && e.shiftKey);
+                const nextIdx = prev
+                    ? (idx <= 0 ? btns.length - 1 : idx - 1)
+                    : (idx === -1 || idx >= btns.length - 1 ? 0 : idx + 1);
+                btns[nextIdx].focus();
+            } else if (e.key === "Enter" || e.key === " ") {
+                const active = document.activeElement as HTMLElement | null;
+                if (active && estimateDialogRef.current?.contains(active) && active.tagName === "BUTTON") {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    e.stopImmediatePropagation();
+                    (active as HTMLButtonElement).click();
+                }
+            }
+        };
+
+        window.addEventListener("keydown", handleEstimateKeys, true);
+        return () => {
+            clearTimeout(timer);
+            window.removeEventListener("keydown", handleEstimateKeys, true);
+        };
+    }, [showEstimateModal]);
 
     // ─── Load company info for inter-state ───────────────────────────
     useEffect(() => {
@@ -912,10 +1011,10 @@ const SalesOrderForm: React.FC = () => {
                             onChange={(spId) => {
                                 const sp = salesProducts.find(s => String(s.id) === spId);
                                 setValue(`items.${index}.salesProductId`, spId);
-                                setValue(`items.${index}.orderQuantity`, "1");
+                                setValue(`items.${index}.orderQuantity`, spId ? "0" : "");
                                 const autoPrice = sp ? computeSalesProductUnitPrice(sp, customerGradeName, customerTypeName) : 0;
                                 setValue(`items.${index}.unitPrice`, autoPrice > 0 ? autoPrice.toFixed(2) : (sp?.rate ? Number(sp.rate).toFixed(2) : ""));
-                                setValue(`items.${index}.components`, sp ? buildComponents(sp, 1) : []);
+                                setValue(`items.${index}.components`, sp ? buildComponents(sp, 0) : []);
                                 // Auto-focus Qty cell so user can type quantity immediately
                                 setTimeout(() => {
                                     const qtyCell = document.querySelector(`[data-r="${index}"][data-c="1"]`) as HTMLElement | null;
@@ -945,7 +1044,7 @@ const SalesOrderForm: React.FC = () => {
                             const raw = e.target.value.replace(/[^0-9]/g, "");
                             const qty = raw || "";
                             setValue(`items.${index}.orderQuantity`, qty);
-                            const numQty = Math.max(1, Number(qty) || 1);
+                            const numQty = Number(qty) || 0;
                             const comps = itemValue?.components || [];
                             const updated = comps.map((c: any) => ({ ...c, quantity: String(c.perUnit * numQty) }));
                             setValue(`items.${index}.components`, updated);
@@ -1028,7 +1127,7 @@ const SalesOrderForm: React.FC = () => {
     }, [getValues, remove, append]);
 
     // ─── Submit ──────────────────────────────────────────────────────
-    const onSubmit = async (data: SalesOrderFormValues, action: "draft" | "quotation" | "order") => {
+    const onSubmit = async (data: SalesOrderFormValues, action: "draft" | "quotation" | "order", options?: { preserveForm?: boolean }) => {
         setIsSubmitting(true);
         try {
             const expandedItems: { productId: number; quantity: number; salesProductId: number | null; unitPrice?: number }[] = [];
@@ -1102,22 +1201,32 @@ const SalesOrderForm: React.FC = () => {
             if (targetId) {
                 await salesOrderService.update(targetId, payload);
                 toast.success("Sales Order updated successfully!");
-                navigate(-1);
+                if (options?.preserveForm) {
+                    reset(getValues(), { keepValues: true });
+                    f2SavedRef.current = true;
+                } else {
+                    navigate(-1);
+                }
             } else {
                 await salesOrderService.create(payload);
                 toast.success(payload.status === "DRAFT" ? "Sales Order Draft created successfully!" : "Sales Order created successfully!");
-                reset(defaultValues);
-                setExpandedItemIndex(null);
-                try {
-                    const nextCode = await salesOrderService.getNextOrderNo();
-                    if (nextCode) setValue("orderNo", nextCode);
-                } catch {
-                    // next order number fetch failed
+                if (options?.preserveForm) {
+                    reset(getValues(), { keepValues: true });
+                    f2SavedRef.current = true;
+                } else {
+                    reset(defaultValues);
+                    setExpandedItemIndex(null);
+                    try {
+                        const nextCode = await salesOrderService.getNextOrderNo();
+                        if (nextCode) setValue("orderNo", nextCode);
+                    } catch {
+                        // next order number fetch failed
+                    }
+                    setTimeout(() => {
+                        const firstInput = formRef.current?.querySelector<HTMLElement>('input:not([disabled]), [tabindex="0"]');
+                        firstInput?.focus();
+                    }, 50);
                 }
-                setTimeout(() => {
-                    const firstInput = formRef.current?.querySelector<HTMLElement>('input:not([disabled]), [tabindex="0"]');
-                    firstInput?.focus();
-                }, 50);
             }
         } catch (error: any) {
             const backendMsg = error?.response?.data?.message
@@ -1286,6 +1395,16 @@ const SalesOrderForm: React.FC = () => {
             cleanEmptyRows();
             handleSubmit((data) => onSubmit(data as unknown as SalesOrderFormValues, "order"), onFormError)();
         }
+    };
+
+    handleF2Ref.current = () => {
+        if (isSubmitting || showPrintOptionsModal || showEstimateModal) return;
+        if (f2SavedRef.current) {
+            handleOpenPrintPreview();
+            return;
+        }
+        cleanEmptyRows();
+        handleSubmit((data) => onSubmit(data as unknown as SalesOrderFormValues, "order", { preserveForm: true }), onFormError)();
     };
 
     // ─── Render ──────────────────────────────────────────────────────
@@ -1492,7 +1611,7 @@ const SalesOrderForm: React.FC = () => {
                         />
                         {preloadedOrder?.status !== "INVOICED" && (
                             <>
-                                <CustomButton text="Clear" variant="danger" onClick={() => { setSelectedRoleId(""); reset(isEditMode && editValuesRef.current ? editValuesRef.current : defaultValues); }} disabled={isSubmitting} />
+                                <CustomButton text="Clear" variant="danger" onClick={() => { f2SavedRef.current = false; setSelectedRoleId(""); reset(isEditMode && editValuesRef.current ? editValuesRef.current : defaultValues); }} disabled={isSubmitting} />
                                 {(!targetId || preloadedOrder?.status === "DRAFT") && (
                                     <CustomButton variant="secondary" text={isSubmitting ? "Saving..." : "Save as Draft"} type="button" onClick={() => { cleanEmptyRows(); handleSubmit((data) => onSubmit(data as unknown as SalesOrderFormValues, "draft"), onFormError)(); }} disabled={isSubmitting} />
                                 )}
@@ -1550,7 +1669,7 @@ const SalesOrderForm: React.FC = () => {
                         onClick={() => setShowEstimateModal(false)}
                     />
                     <div className="flex min-h-full items-end justify-center p-4 text-center sm:items-center sm:p-0">
-                        <div className="relative transform overflow-hidden rounded-2xl bg-card text-left shadow-xl transition-all sm:my-8 sm:w-full sm:max-w-4xl">
+                        <div ref={estimateDialogRef} className="relative transform overflow-hidden rounded-2xl bg-card text-left shadow-xl transition-all sm:my-8 sm:w-full sm:max-w-4xl">
                             {/* Header */}
                             <div className="px-6 py-4 border-b border-line-soft flex items-center justify-between">
                                 <div className="flex items-center gap-3">
@@ -1561,14 +1680,14 @@ const SalesOrderForm: React.FC = () => {
                                         <button
                                             type="button"
                                             onClick={() => setPrintShowAmount(true)}
-                                            className={`px-3 py-1 rounded-md font-medium transition-all ${printShowAmount ? "bg-emerald-500 text-white shadow" : "text-ink-subtle hover:text-ink"}`}
+                                            className={`px-3 py-1 rounded-md font-medium transition-all focus:outline-none focus:ring-2 focus:ring-primary/70 ${printShowAmount ? "bg-emerald-500 text-white shadow" : "text-ink-subtle hover:text-ink"}`}
                                         >
                                             With Amount
                                         </button>
                                         <button
                                             type="button"
                                             onClick={() => setPrintShowAmount(false)}
-                                            className={`px-3 py-1 rounded-md font-medium transition-all ${!printShowAmount ? "bg-blue-600 text-white shadow" : "text-ink-subtle hover:text-ink"}`}
+                                            className={`px-3 py-1 rounded-md font-medium transition-all focus:outline-none focus:ring-2 focus:ring-primary/70 ${!printShowAmount ? "bg-blue-600 text-white shadow" : "text-ink-subtle hover:text-ink"}`}
                                         >
                                             Without Amount
                                         </button>
@@ -1609,12 +1728,15 @@ const SalesOrderForm: React.FC = () => {
 
                             {/* Footer */}
                             <div className="px-6 py-4 border-t border-line-soft bg-card-2 flex items-center justify-end gap-2">
-                                <CustomButton
-                                    text="Print"
-                                    icon={FaPrint}
-                                    onClick={() => window.print()}
-                                    variant="primary"
-                                />
+                                <div data-estimate-print-wrap className="contents">
+                                    <CustomButton
+                                        text="Print"
+                                        icon={FaPrint}
+                                        data-estimate-print-btn
+                                        onClick={() => window.print()}
+                                        variant="primary"
+                                    />
+                                </div>
                                 <CustomButton
                                     text={generatingPdf ? "Downloading..." : "Download PDF"}
                                     icon={FaDownload}
@@ -1637,7 +1759,7 @@ const SalesOrderForm: React.FC = () => {
                     onClick={() => setShowPrintOptionsModal(false)}
                 />
                 <div className="flex min-h-full items-center justify-center p-4 text-center">
-                    <div className="relative transform overflow-hidden rounded-2xl bg-card text-left shadow-xl transition-all sm:my-8 sm:w-full sm:max-w-md border border-line">
+                    <div ref={printOptionsDialogRef} className="relative transform overflow-hidden rounded-2xl bg-card text-left shadow-xl transition-all sm:my-8 sm:w-full sm:max-w-md border border-line">
                         <div className="px-6 py-4 border-b border-line-soft flex items-center justify-between">
                             <h3 className="text-base font-bold text-ink flex items-center gap-2">
                                 <FaPrint className="text-blue-500" /> Print / PDF Options
@@ -1645,7 +1767,7 @@ const SalesOrderForm: React.FC = () => {
                             <button
                                 type="button"
                                 onClick={() => setShowPrintOptionsModal(false)}
-                                className="rounded-lg p-1 text-ink-subtle hover:bg-card-2 hover:text-ink-muted transition-colors"
+                                className="rounded-lg p-1 text-ink-subtle hover:bg-card-2 hover:text-ink-muted transition-colors focus:outline-none focus:ring-2 focus:ring-primary/60"
                             >
                                 <FaTimes size={16} />
                             </button>
@@ -1656,24 +1778,26 @@ const SalesOrderForm: React.FC = () => {
                             </p>
                             <div className="grid grid-cols-2 gap-3">
                                 <button
+                                    ref={withAmountBtnRef}
                                     type="button"
                                     onClick={() => {
                                         setShowPrintOptionsModal(false);
                                         openEstimatePreview(true);
                                     }}
-                                    className="flex flex-col items-center justify-center p-4 rounded-xl border-2 border-emerald-500/30 hover:border-emerald-500 bg-emerald-500/5 hover:bg-emerald-500/10 text-ink transition-all group cursor-pointer"
+                                    className="flex flex-col items-center justify-center p-4 rounded-xl border-2 border-emerald-500/30 hover:border-emerald-500 bg-emerald-500/5 hover:bg-emerald-500/10 focus:outline-none focus:ring-2 focus:ring-emerald-400 focus:border-emerald-500 focus:bg-emerald-500/15 text-ink transition-all group cursor-pointer"
                                 >
                                     <span className="text-2xl mb-1.5 font-bold text-emerald-500">₹</span>
                                     <span className="font-bold text-sm text-ink">With Amount</span>
                                     <span className="text-[11px] text-ink-subtle text-center mt-1">Show Price & Total</span>
                                 </button>
                                 <button
+                                    ref={withoutAmountBtnRef}
                                     type="button"
                                     onClick={() => {
                                         setShowPrintOptionsModal(false);
                                         openEstimatePreview(false);
                                     }}
-                                    className="flex flex-col items-center justify-center p-4 rounded-xl border-2 border-blue-500/30 hover:border-blue-500 bg-blue-500/5 hover:bg-blue-500/10 text-ink transition-all group cursor-pointer"
+                                    className="flex flex-col items-center justify-center p-4 rounded-xl border-2 border-blue-500/30 hover:border-blue-500 bg-blue-500/5 hover:bg-blue-500/10 focus:outline-none focus:ring-2 focus:ring-blue-400 focus:border-blue-500 focus:bg-blue-500/15 text-ink transition-all group cursor-pointer"
                                 >
                                     <span className="text-2xl mb-1.5 font-bold text-blue-500">📄</span>
                                     <span className="font-bold text-sm text-ink">Without Amount</span>

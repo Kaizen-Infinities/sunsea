@@ -39,7 +39,7 @@ import { useDirtyNavGuard, discardAndLeave } from "../../../../hooks/useDirtyNav
 const emptyPOItem: PurchaseOrderItem = {
   productId: "",
   uom: "",
-  quantity: 1,
+  quantity: 0,
   unitPrice: 0,
   tax: 0,
   taxableAmount: 0,
@@ -775,7 +775,7 @@ const PurchaseOrderForm: React.FC = () => {
 
       const items = [...prev.items];
       const item = items[index];
-      const qty = Number(item.quantity) || 0;
+      const qty = productId ? (item.productId ? Number(item.quantity) || 0 : 0) : 0;
       const lineSubtotal = qty * mult * parsedUnitPrice;
 
       const taxableAmount = lineSubtotal;
@@ -802,6 +802,7 @@ const PurchaseOrderForm: React.FC = () => {
       items[index] = {
         ...item,
         productId,
+        quantity: qty,
         product: rawMaterial
           ? {
             id: rawMaterial.rawMaterialId,
@@ -1313,9 +1314,9 @@ const PurchaseOrderForm: React.FC = () => {
           <div className="flex items-center w-full h-full gap-0">
             <input
               type="number"
-              value={item.quantity || ""}
-              onChange={(e) => handleItemChange(index, "quantity", Number(e.target.value))}
-              placeholder="0"
+              value={!item.productId && !item.quantity ? "" : item.quantity}
+              onChange={(e) => handleItemChange(index, "quantity", e.target.value === "" ? 0 : Number(e.target.value))}
+              placeholder={item.productId ? "0" : ""}
               step="0.01"
               disabled={isLocked}
               className="flex-1 min-w-0 bg-transparent text-[13px] text-ink outline-none border-none p-0 text-center [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
