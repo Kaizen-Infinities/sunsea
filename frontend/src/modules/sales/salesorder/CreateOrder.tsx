@@ -210,6 +210,50 @@ function getGradeRateForProduct(prodOrComp: any, gradeName?: string, typeName?: 
     return Number(prodOrComp.rate || prodOrComp.b2b || prodOrComp.mrp || 0);
 }
 
+/** Compute sales product unit price from included components (or product rate if unbundled/override) */
+function computeSalesProductUnitPriceForComponents(
+    sp: any,
+    components: ComponentItem[] | undefined,
+    gradeName?: string,
+    typeName?: string
+): number {
+    if (!sp) return 0;
+    const spComps = sp.components || [];
+    if (spComps.length === 0) {
+        const spGradeRate = getGradeRateForProduct(sp, gradeName, typeName);
+        return spGradeRate > 0 ? spGradeRate : Number(sp.rate || sp.price || sp.unitPrice || 0);
+    }
+
+    const hasCompState = Array.isArray(components) && components.length > 0;
+    const allIncluded = !hasCompState || components.every(c => c.included);
+
+    if (allIncluded) {
+        const spGradeRate = getGradeRateForProduct(sp, gradeName, typeName);
+        if (spGradeRate > 0 && sp.gradeRates) return spGradeRate;
+    }
+
+    if (hasCompState) {
+        const includedComps = components.filter(c => c.included);
+        if (includedComps.length === 0) return 0;
+        const includedSum = includedComps.reduce((acc, c) => {
+            const spComp = spComps.find((sc: any) => String(sc.componentProductId) === String(c.componentProductId));
+            const rate = getGradeRateForProduct(spComp?.componentProduct, gradeName, typeName);
+            const perUnit = Number(spComp?.quantity ?? c.perUnit) || 1;
+            return acc + rate * perUnit;
+        }, 0);
+        if (includedSum > 0 || !allIncluded) return includedSum;
+    } else {
+        const sum = spComps.reduce((acc: number, c: any) => {
+            const rate = getGradeRateForProduct(c.componentProduct, gradeName, typeName);
+            return acc + rate * Number(c.quantity || 1);
+        }, 0);
+        if (sum > 0) return sum;
+    }
+
+    const spGradeRate = getGradeRateForProduct(sp, gradeName, typeName);
+    return spGradeRate > 0 ? spGradeRate : Number(sp.rate || sp.price || sp.unitPrice || 0);
+}
+
 /** Reconstruct form items from saved SalesOrder items and SalesProducts */
 type FormItem = { salesProductId: string; orderQuantity: string; unit?: string; unitPrice?: string; components: ComponentItem[] };
 
@@ -344,7 +388,9 @@ const ExpandedComponents: React.FC<{
     control: any;
     setValue: any;
     salesProducts: any[];
-}> = ({ index, control, setValue, salesProducts }) => {
+    customerGradeName?: string;
+    customerTypeName?: string;
+}> = ({ index, control, setValue, salesProducts, customerGradeName, customerTypeName }) => {
     const itemValue = useWatch({ control, name: `items.${index}` });
     const components: ComponentItem[] = itemValue?.components || [];
     const selectedSp = salesProducts.find(s => String(s.id) === itemValue?.salesProductId);
@@ -353,7 +399,19 @@ const ExpandedComponents: React.FC<{
         const updated = components.map((c, i) =>
             i === compIdx ? { ...c, included: !c.included } : c
         );
-        setValue(`items.${index}.components`, updated);
+        setValue(`items.${index}.components`, updated, { shouldDirty: true });
+        if (selectedSp) {
+            const updatedUnitPrice = computeSalesProductUnitPriceForComponents(
+                selectedSp,
+                updated,
+                customerGradeName,
+                customerTypeName
+            );
+            setValue(`items.${index}.unitPrice`, updatedUnitPrice.toFixed(2), {
+                shouldValidate: true,
+                shouldDirty: true,
+            });
+        }
     };
 
     if (components.length === 0) return null;
@@ -361,24 +419,29 @@ const ExpandedComponents: React.FC<{
     return (
         <div className="px-4 py-2">
             <div className="ml-6 rounded-md border border-line-soft overflow-hidden">
-                <div className="grid grid-cols-[auto_1fr_auto_80px_80px] gap-2 px-3 py-1.5 bg-card-2 border-b border-line-soft">
+                <div className="grid grid-cols-[auto_1fr_auto_80px_80px_80px] gap-2 px-3 py-1.5 bg-card-2 border-b border-line-soft">
                     <div className="w-4" />
                     <span className="text-[10px] font-bold text-ink-subtle uppercase tracking-wider">Component Product</span>
                     <span className="text-[10px] font-bold text-ink-subtle uppercase tracking-wider text-center w-12">Per Unit</span>
+                    <span className="text-[10px] font-bold text-ink-subtle uppercase tracking-wider text-right">Price (₹)</span>
                     <span className="text-[10px] font-bold text-ink-subtle uppercase tracking-wider text-center">Live Stock</span>
                     <span className="text-[10px] font-bold text-ink-subtle uppercase tracking-wider text-center">Qty</span>
                 </div>
                 {components.map((comp, compIdx) => {
                     const spComp = selectedSp?.components?.find((c: any) => String(c.componentProductId) === String(comp.componentProductId));
                     const compStock = spComp ? getComponentProductStock(spComp.componentProduct) : null;
+                    const compPrice = spComp ? getGradeRateForProduct(spComp.componentProduct, customerGradeName, customerTypeName) : null;
                     return (
                         <div
                             key={comp.componentProductId}
-                            className={`grid grid-cols-[auto_1fr_auto_80px_80px] gap-2 items-center px-3 py-1.5 border-b border-line-soft last:border-b-0 ${comp.included ? "bg-card" : "bg-card-2 opacity-60"}`}
+                            className={`grid grid-cols-[auto_1fr_auto_80px_80px_80px] gap-2 items-center px-3 py-1.5 border-b border-line-soft last:border-b-0 ${comp.included ? "bg-card" : "bg-card-2 opacity-60"}`}
                         >
                             <input type="checkbox" checked={comp.included} onChange={() => toggleIncluded(compIdx)} className="w-3.5 h-3.5 rounded accent-blue-600 cursor-pointer" />
                             <span className={`text-xs ${comp.included ? "text-ink font-medium" : "line-through text-ink-subtle"}`}>{comp.productName}</span>
                             <span className="text-[11px] text-ink-subtle text-center w-12">×{comp.perUnit}</span>
+                            <span className={`text-xs font-medium text-right ${comp.included ? "text-ink" : "line-through text-ink-subtle"}`}>
+                                {compPrice != null ? compPrice.toFixed(2) : "—"}
+                            </span>
                             <span className="text-xs font-semibold text-center text-ink-subtle">{compStock != null ? `${compStock} pcs` : "—"}</span>
                             <span className="text-xs text-ink font-medium text-center">{comp.quantity}</span>
                         </div>
@@ -438,6 +501,7 @@ const SalesOrderForm: React.FC = () => {
     const handleSaveRef = useRef<() => void>(() => {});
     const handleF2Ref = useRef<() => void>(() => {});
     const f2SavedRef = useRef(false);
+    const lastF2TriggerRef = useRef(0);
     const isDirtyRef = useRef(false);
     const saveConfirmOpenRef = useRef(false);
     const lastFocusedRef = useRef<HTMLElement | null>(null);
@@ -938,20 +1002,7 @@ const SalesOrderForm: React.FC = () => {
 
     // ─── Helper: compute sales product unit price from component rates (with customer grade/type) or product rate ───
     const computeSalesProductUnitPrice = useCallback((sp: any, gradeName?: string, typeName?: string): number => {
-        if (!sp) return 0;
-        const spGradeRate = getGradeRateForProduct(sp, gradeName, typeName);
-        if (spGradeRate > 0 && sp.gradeRates) return spGradeRate;
-
-        const comps = sp.components || [];
-        if (comps.length === 0) {
-            return spGradeRate > 0 ? spGradeRate : Number(sp.rate || sp.price || sp.unitPrice || 0);
-        }
-        const sum = comps.reduce((acc: number, c: any) => {
-            const cp = c.componentProduct;
-            const rate = getGradeRateForProduct(cp, gradeName, typeName);
-            return acc + rate * Number(c.quantity || 1);
-        }, 0);
-        return sum > 0 ? sum : (spGradeRate > 0 ? spGradeRate : Number(sp.rate || sp.price || sp.unitPrice || 0));
+        return computeSalesProductUnitPriceForComponents(sp, undefined, gradeName, typeName);
     }, []);
 
     // Re-evaluate item unit prices when customer changes (grade rates may differ)
@@ -971,13 +1022,18 @@ const SalesOrderForm: React.FC = () => {
             if (!item?.salesProductId) return;
             const sp = salesProducts.find(s => String(s.id) === String(item.salesProductId));
             if (sp) {
-                const autoPrice = computeSalesProductUnitPrice(sp, customerGradeName, customerTypeName);
-                if (autoPrice > 0) {
+                const autoPrice = computeSalesProductUnitPriceForComponents(
+                    sp,
+                    item.components,
+                    customerGradeName,
+                    customerTypeName
+                );
+                if (autoPrice > 0 || (item.components?.length && item.components.every(c => !c.included))) {
                     setValue(`items.${idx}.unitPrice`, autoPrice.toFixed(2));
                 }
             }
         });
-    }, [selectedCustomerId, customerGradeName, customerTypeName, salesProducts, computeSalesProductUnitPrice, setValue, getValues]);
+    }, [selectedCustomerId, customerGradeName, customerTypeName, salesProducts, setValue, getValues]);
 
     // ─── Order item columns for BusyItemsTable ────────────────────
     const orderItemColumns: BusyColumn<any>[] = useMemo(() => [
@@ -1398,7 +1454,26 @@ const SalesOrderForm: React.FC = () => {
     };
 
     handleF2Ref.current = () => {
-        if (isSubmitting || showPrintOptionsModal || showEstimateModal) return;
+        const now = Date.now();
+        if (now - lastF2TriggerRef.current < 150) return;
+        lastF2TriggerRef.current = now;
+
+        if (showPrintOptionsModal) {
+            const useWithoutAmount = document.activeElement === withoutAmountBtnRef.current;
+            setShowPrintOptionsModal(false);
+            openEstimatePreview(!useWithoutAmount);
+            return;
+        }
+        if (showEstimateModal) {
+            const printBtn = estimateDialogRef.current?.querySelector<HTMLButtonElement>("[data-estimate-print-btn]");
+            if (printBtn) {
+                printBtn.click();
+            } else {
+                window.print();
+            }
+            return;
+        }
+        if (isSubmitting) return;
         if (f2SavedRef.current) {
             handleOpenPrintPreview();
             return;
@@ -1560,7 +1635,14 @@ const SalesOrderForm: React.FC = () => {
                             expandedIndex={expandedItemIndex}
                             onExpandToggle={(i) => setExpandedItemIndex(expandedItemIndex === i ? null : i)}
                             renderExpandedRow={(_row, i) => (
-                                <ExpandedComponents index={i} control={control} setValue={setValue} salesProducts={salesProducts} />
+                                <ExpandedComponents
+                                    index={i}
+                                    control={control}
+                                    setValue={setValue}
+                                    salesProducts={salesProducts}
+                                    customerGradeName={customerGradeName}
+                                    customerTypeName={customerTypeName}
+                                />
                             )}
                             showTotals={[
                                 { colKey: "orderQuantity", value: (watchedItems || []).reduce((s: number, it: any) => s + (Number(it?.orderQuantity) || 0), 0) },
@@ -1571,15 +1653,22 @@ const SalesOrderForm: React.FC = () => {
                             ]}
                             visibleRows={10}
                             getFieldBeforeTable={() => {
-                                const emp = document.querySelector('input[name="sourceEmployeeId"]') as HTMLElement | null;
-                                if (emp && !emp.hasAttribute("disabled") && !(emp as any).disabled) return emp;
-                                const role = document.querySelector('input[name="employeeRoleFilter"]') as HTMLElement | null;
-                                if (role && !role.hasAttribute("disabled") && !(role as any).disabled) return role;
-                                const src = document.querySelector('input[name="orderSource"]') as HTMLElement | null;
-                                if (src && !src.hasAttribute("disabled") && !(src as any).disabled) return src;
-                                const mob = document.querySelector('input[name="mobile"]') as HTMLElement | null;
-                                if (mob && !mob.hasAttribute("disabled") && !(mob as any).disabled) return mob;
-                                return document.querySelector('input[name="customerId"]') as HTMLElement | null;
+                                const candidates = [
+                                    'input[name="sourceEmployeeId"]',
+                                    'input[name="employeeRoleFilter"]',
+                                    'input[name="referredByCustomerId"]',
+                                    'input[name="referredByName"]',
+                                    'input[name="orderSource"]',
+                                    'input[name="mobile"]',
+                                    'input[name="customerId"]',
+                                ];
+                                for (const selector of candidates) {
+                                    const el = document.querySelector<HTMLElement>(selector);
+                                    if (el && el.offsetParent !== null && !el.hasAttribute("disabled") && !(el as any).disabled) {
+                                        return el;
+                                    }
+                                }
+                                return null;
                             }}
                             getFieldAfterTable={() => {
                                 return document.querySelector('button[type="submit"]') as HTMLElement | null;

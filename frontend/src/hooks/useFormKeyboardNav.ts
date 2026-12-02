@@ -1,4 +1,5 @@
 import { useCallback, useEffect, type RefObject } from "react";
+import { focusTargetElement } from "../utils/focusNavigation";
 
 /**
  * useFormKeyboardNav
@@ -128,9 +129,11 @@ export function useFormKeyboardNav(
       const idx = fields.indexOf(active);
       if (idx === -1) return;
 
-      // If active element is a button, let Enter trigger its native click/submit action
+      // If active element is a regular button (not a dropdown trigger), let Enter click/submit
+      const isDropdownTrigger = active.hasAttribute("data-dropdown-trigger");
       if (
         key === "Enter" &&
+        !isDropdownTrigger &&
         (active instanceof HTMLButtonElement ||
           active.getAttribute("role") === "button" ||
           (active instanceof HTMLInputElement && (active.type === "button" || active.type === "submit")))
@@ -183,39 +186,7 @@ export function useFormKeyboardNav(
 
       if (nextIdx !== idx) {
         e.preventDefault();
-        const target = fields[nextIdx];
-        if (target.hasAttribute("data-busy-first") || target.getAttribute("data-busy-first") === "true" || target.closest("[data-busy-first='true']") || target.closest("[data-busy-table]")) {
-          const innerInput = target.querySelector("input:not([disabled]), [tabindex]:not([tabindex='-1'])") as HTMLElement | null;
-          if (innerInput) {
-            innerInput.focus();
-            if (innerInput instanceof HTMLInputElement && innerInput.type !== "button") {
-              setTimeout(() => {
-                try { innerInput.select(); } catch {}
-              }, 0);
-            }
-            return;
-          }
-          const table = target.closest("[data-busy-table]");
-          const firstEditable = table?.querySelector('[data-r="0"] input:not([disabled]), [data-r="0"] [tabindex]:not([tabindex=\'-1\'])') as HTMLElement | null;
-          if (firstEditable) {
-            firstEditable.focus();
-            if (firstEditable instanceof HTMLInputElement && firstEditable.type !== "button") {
-              setTimeout(() => {
-                try { firstEditable.select(); } catch {}
-              }, 0);
-            }
-            return;
-          }
-        }
-        target.focus();
-        // Select existing text in text inputs so the user can overwrite it immediately
-        if (target instanceof HTMLInputElement && !["button", "submit", "checkbox", "radio"].includes(target.type)) {
-          setTimeout(() => {
-            try {
-              target.select();
-            } catch {}
-          }, 0);
-        }
+        focusTargetElement(fields[nextIdx]);
       } else if (key === "Enter") {
         // Already at the last field — still prevent accidental form submit
         e.preventDefault();

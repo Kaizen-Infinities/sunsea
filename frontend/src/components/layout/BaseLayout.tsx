@@ -17,23 +17,17 @@ const BaseLayout = () => {
   const { user } = useAppSelector((state) => state.auth);
   const { data: company } = useAppSelector((state) => state.company);
 
-  // ── Shortcut panel: persistent in localStorage across all page navigation & reloads ──
-  const [panelOpen, setPanelOpen] = useState<boolean>(() => {
+  // ── Shortcut panel: closed by default, opens only when toggled ──
+  const [panelOpen, setPanelOpen] = useState<boolean>(false);
+
+  useEffect(() => {
     try {
-      const saved = localStorage.getItem('shortcut_panel_open');
-      if (saved !== null) return saved === 'true';
+      localStorage.removeItem('shortcut_panel_open');
     } catch (_) {}
-    return true; // Default open on desktop
-  });
+  }, []);
 
   const handleTogglePanel = useCallback(() => {
-    setPanelOpen((prev) => {
-      const next = !prev;
-      try {
-        localStorage.setItem('shortcut_panel_open', String(next));
-      } catch (_) {}
-      return next;
-    });
+    setPanelOpen((prev) => !prev);
   }, []);
 
   // ── Calculator ──────────────────────────────────────────────────
@@ -68,9 +62,10 @@ const BaseLayout = () => {
     }
   }, [company?.faviconUrl]);
 
-  // Auto-close mobile sidebar drawer on page navigation
+  // Auto-close mobile sidebar drawer and shortcut panel on page navigation
   useEffect(() => {
     setShowSidebar(false);
+    setPanelOpen(false);
   }, [location.pathname]);
 
   return (

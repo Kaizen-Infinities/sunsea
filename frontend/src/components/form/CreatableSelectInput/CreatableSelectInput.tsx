@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { FaChevronDown } from 'react-icons/fa';
 import { Edit2, Trash2, Check, X, Plus } from 'lucide-react';
+import { focusNextFormField } from '../../../utils/focusNavigation';
 
 interface CreatableSelectInputProps {
   label: string;
@@ -105,6 +106,11 @@ export default function CreatableSelectInput({
   const inputRef = useRef<HTMLInputElement>(null);
   const portalRef = useRef<HTMLDivElement>(null);
   const createInputRef = useRef<HTMLInputElement>(null);
+  const dismissedRef = useRef(false);
+
+  useEffect(() => {
+    dismissedRef.current = false;
+  }, [value]);
 
   const selectedOption = options.find((opt) => opt.value == value) || null;
 
@@ -176,6 +182,7 @@ export default function CreatableSelectInput({
 
   const openDropdown = () => {
     if (disabled || isLoading) return;
+    dismissedRef.current = false;
     setInputText('');
     setShowCreateInput(false);
     setCreateInputValue('');
@@ -193,8 +200,10 @@ export default function CreatableSelectInput({
   };
 
   const handleSelect = (optValue: number | string) => {
+    dismissedRef.current = false;
     onChange(optValue);
     closeDropdown();
+    inputRef.current?.focus();
   };
 
   const handleClear = (e: React.MouseEvent) => {
@@ -245,18 +254,31 @@ export default function CreatableSelectInput({
           onBlur={() => {
             // Options use onMouseDown+preventDefault so blur won't fire on option click.
             // This fires only when focus truly leaves (Tab, click outside).
+            dismissedRef.current = false;
             closeDropdown();
           }}
           onChange={(e) => {
+            dismissedRef.current = false;
             if (!isOpen) openDropdown();
             setInputText(e.target.value);
             setHighlightedIndex(0);
           }}
           onKeyDown={(e) => {
-            if (e.key === 'Escape') { closeDropdown(); return; }
-            if (e.key === 'Tab') { closeDropdown(); return; }
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              e.stopPropagation();
+              dismissedRef.current = true;
+              closeDropdown();
+              return;
+            }
+            if (e.key === 'Tab') {
+              dismissedRef.current = false;
+              closeDropdown();
+              return;
+            }
             if (e.key === 'Backspace' && !inputText && value) {
               e.preventDefault();
+              dismissedRef.current = false;
               onChange(null);
               return;
             }
@@ -273,8 +295,20 @@ export default function CreatableSelectInput({
               return;
             }
             if (e.key === 'Enter') {
+              const hasSelection = value !== null && value !== undefined && value !== '';
+              if (!isOpen) {
+                e.preventDefault();
+                e.stopPropagation();
+                if (!hasSelection && !dismissedRef.current) {
+                  openDropdown();
+                } else {
+                  focusNextFormField(inputRef.current);
+                }
+                return;
+              }
               e.preventDefault();
-              if (isOpen && highlightedIndex >= 0 && highlightedIndex < filteredOptions.length) {
+              e.stopPropagation();
+              if (highlightedIndex >= 0 && highlightedIndex < filteredOptions.length) {
                 handleSelect(filteredOptions[highlightedIndex].value);
                 return;
               }
@@ -286,15 +320,18 @@ export default function CreatableSelectInput({
                 if (trimmed && !exactMatch) {
                   onCreateOption(trimmed);
                   closeDropdown();
+                  return;
                 } else if (exactMatch) {
                   handleSelect(exactMatch.value);
+                  return;
                 }
               }
+              closeDropdown();
             }
           }}
           className={`
             w-full h-10 pl-3 min-[992px]:pl-4 pr-9 min-[992px]:pr-10
-            border rounded-lg outline-none
+            border rounded-[5px] outline-none
             text-xs min-[992px]:text-[15px] font-bold text-ink
             transition-all duration-250
             placeholder:text-ink-subtle/80 placeholder:font-medium
@@ -331,7 +368,7 @@ export default function CreatableSelectInput({
             <div
               ref={portalRef}
               data-select-portal="true"
-              className="bg-card border border-line-soft rounded-xl shadow-xl flex flex-col py-1 animate-in fade-in zoom-in-95 duration-100 overflow-hidden text-ink"
+              className="bg-card border border-line-soft rounded-md shadow-xl flex flex-col py-1 animate-in fade-in zoom-in-95 duration-100 overflow-hidden text-ink"
               style={dropdownStyle}
             >
               {/* Options list */}

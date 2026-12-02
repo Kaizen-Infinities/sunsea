@@ -125,6 +125,8 @@ const ProductionOrderCreate: React.FC = () => {
     const saveConfirmOpenRef = useRef(false);
     const lastFocusedRef = useRef<HTMLElement | null>(null);
     const handleWeeklySubmitRef = useRef<(status?: "WEEKLY_SCHEDULED" | "DRAFT") => void>(() => {});
+    const handleF2Ref = useRef<() => void>(() => {});
+    const lastF2AtRef = useRef(0);
     const [saveConfirmOpen, setSaveConfirmOpen] = useState(false);
 
     const handleFormKeyDown = useFormKeyboardNav(formRef);
@@ -196,7 +198,7 @@ const ProductionOrderCreate: React.FC = () => {
 
     useFormShortcuts({
         onSave: () => {
-            handleWeeklySubmitRef.current("WEEKLY_SCHEDULED");
+            handleF2Ref.current();
         },
         onDelete: () => {
             handleClear();
@@ -822,6 +824,121 @@ const ProductionOrderCreate: React.FC = () => {
 
     handleWeeklySubmitRef.current = onWeeklySubmit;
 
+    const getFocusedWeeklyGroupIndex = useCallback((): number => {
+        const active = document.activeElement as HTMLElement | null;
+        if (!active) return -1;
+        for (let i = 0; i < weeklyGroups.length; i++) {
+            const el = document.getElementById(`weekly-group-${weeklyGroups[i].uid}`);
+            if (el && el.contains(active)) return i;
+        }
+        return -1;
+    }, [weeklyGroups]);
+
+    const focusWeeklyGroup = useCallback((groupIdx: number) => {
+        const group = weeklyGroups[groupIdx];
+        if (!group) return;
+        const groupEl = document.getElementById(`weekly-group-${group.uid}`);
+        if (!groupEl) return;
+
+        window.dispatchEvent(new CustomEvent("sunsea:close-autocompletes"));
+        requestAnimationFrame(() => window.dispatchEvent(new CustomEvent("sunsea:close-autocompletes")));
+
+        const focusFirstCell = () => {
+            const cell = groupEl.querySelector(`[data-r="0"][data-c="0"]`) as HTMLElement | null;
+            const input = cell?.querySelector(
+                "input:not([disabled]), [data-nav]:not([disabled]), select:not([disabled])"
+            ) as HTMLElement | null;
+            if (input) {
+                groupEl.scrollIntoView({ block: "nearest", behavior: "smooth" });
+                input.focus();
+                if (input instanceof HTMLInputElement) {
+                    try { input.select(); } catch {}
+                }
+                return true;
+            }
+            const fallback = groupEl.querySelector<HTMLElement>(
+                "select:not([disabled]), input:not([disabled]), [data-nav]:not([disabled])"
+            );
+            if (fallback) {
+                groupEl.scrollIntoView({ block: "nearest", behavior: "smooth" });
+                fallback.focus();
+                return true;
+            }
+            return false;
+        };
+
+        if (!focusFirstCell()) {
+            setTimeout(focusFirstCell, 30);
+        }
+    }, [weeklyGroups]);
+
+    handleF2Ref.current = () => {
+        const now = performance.now();
+        if (now - lastF2AtRef.current < 150) return;
+        lastF2AtRef.current = now;
+
+        if (isWeeklySubmitting || saveConfirmOpenRef.current) return;
+
+        if (weeklyGroups.length === 0) {
+            handleWeeklySubmitRef.current("WEEKLY_SCHEDULED");
+            return;
+        }
+
+        const currentIdx = getFocusedWeeklyGroupIndex();
+        if (currentIdx === -1) {
+            focusWeeklyGroup(0);
+            return;
+        }
+        if (currentIdx < weeklyGroups.length - 1) {
+            focusWeeklyGroup(currentIdx + 1);
+            return;
+        }
+
+        window.dispatchEvent(new CustomEvent("sunsea:close-autocompletes"));
+        requestAnimationFrame(() => window.dispatchEvent(new CustomEvent("sunsea:close-autocompletes")));
+        handleWeeklySubmitRef.current("WEEKLY_SCHEDULED");
+    };
+
+    const handleScheduleBackspaceCapture = useCallback((e: React.KeyboardEvent<HTMLDivElement>) => {
+        if (e.key !== "Backspace") return;
+        if (document.querySelector("[data-select-portal], [data-dropdown-open='true']")) return;
+
+        const currentIdx = getFocusedWeeklyGroupIndex();
+        if (currentIdx === -1) return;
+
+        const tgt = e.target as HTMLElement | null;
+        if (!tgt) return;
+
+        // Allow normal Backspace deletion / clearing when input has text
+        if (tgt instanceof HTMLInputElement || tgt instanceof HTMLTextAreaElement) {
+            if (tgt.value !== "") return;
+        }
+
+        // Preserve BusyItemsTable empty-row deletion on extra rows (r > 0, c === 0)
+        const cell = tgt.closest("[data-r][data-c]") as HTMLElement | null;
+        if (cell) {
+            const r = Number(cell.dataset.r);
+            const c = Number(cell.dataset.c);
+            const groupItems = weeklyGroups[currentIdx]?.items || [];
+            if (c === 0 && r > 0 && r < groupItems.length && groupItems.length > 1) {
+                return;
+            }
+            if (r > 0) return;
+        }
+
+        e.preventDefault();
+        e.stopPropagation();
+
+        if (currentIdx > 0) {
+            focusWeeklyGroup(currentIdx - 1);
+        } else {
+            const headerField = formRef.current?.querySelector<HTMLElement>(
+                'input[name="weekEndDate"]:not([disabled]), input[name="weekStartDate"]:not([disabled])'
+            );
+            headerField?.focus();
+        }
+    }, [getFocusedWeeklyGroupIndex, focusWeeklyGroup, weeklyGroups]);
+
     return (
         <>
             <div className="w-full">
@@ -917,7 +1034,10 @@ const ProductionOrderCreate: React.FC = () => {
                             </div>
                         </div>
 
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <div
+                            className="grid grid-cols-1 md:grid-cols-2 gap-3"
+                            onKeyDownCapture={handleScheduleBackspaceCapture}
+                        >
                             {weeklyGroups.map((group, gIdx) => {
                                 const hasLockedItems = group.items.some((it) => it.isLocked);
                                 const usedMachineIds = new Set(

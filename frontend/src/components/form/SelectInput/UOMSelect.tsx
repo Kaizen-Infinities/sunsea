@@ -6,6 +6,7 @@ import Select, { components } from "react-select";
 import type { MultiValueProps } from "react-select";
 import { FaChevronDown } from "react-icons/fa";
 import { useUOM } from "../../../hooks/useUOM";
+import { focusNextFormField } from "../../../utils/focusNavigation";
 
 const SortableMultiValue = (props: MultiValueProps<any>) => {
   const onDragStart = (e: React.DragEvent<HTMLDivElement>) => {
@@ -88,10 +89,11 @@ const UOMMultiNavWrapper: React.FC<{ children: React.ReactNode; disabled?: boole
       if (e.key === "Enter" && !menuOpen && !disabled) {
         e.preventDefault();
         e.stopPropagation();
-        // Dispatch a new keydown Enter on the form container so useFormKeyboardNav fires
-        const form = wrapperRef.current?.closest("form");
-        if (form) {
-          form.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+        if (!focusNextFormField(wrapperRef.current)) {
+          const form = wrapperRef.current?.closest("form");
+          if (form) {
+            form.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+          }
         }
       }
     },
@@ -147,6 +149,11 @@ const CustomSingleSelect = ({
   const triggerRef = React.useRef<HTMLButtonElement>(null);
   const portalRef = React.useRef<HTMLDivElement>(null);
   const listRef = React.useRef<HTMLDivElement>(null);
+  const dismissedRef = React.useRef(false);
+
+  React.useEffect(() => {
+    dismissedRef.current = false;
+  }, [value]);
 
   // Scroll highlighted item into view
   React.useEffect(() => {
@@ -226,8 +233,21 @@ const CustomSingleSelect = ({
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (!isOpen) {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!value && !dismissedRef.current) {
+          dismissedRef.current = false;
+          updateDropdownPosition();
+          setIsOpen(true);
+        } else {
+          focusNextFormField(triggerRef.current);
+        }
+        return;
+      }
       if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === " ") {
         e.preventDefault();
+        dismissedRef.current = false;
         updateDropdownPosition();
         setIsOpen(true);
       }
@@ -245,6 +265,8 @@ const CustomSingleSelect = ({
         break;
       case "Enter":
         e.preventDefault();
+        e.stopPropagation();
+        dismissedRef.current = false;
         if (highlightedIndex >= 0 && highlightedIndex < options.length) {
           onChange(options[highlightedIndex].code);
           setIsOpen(false);
@@ -252,12 +274,16 @@ const CustomSingleSelect = ({
           onChange("");
           setIsOpen(false);
         }
+        triggerRef.current?.focus();
         break;
       case "Tab":
+        dismissedRef.current = false;
         setIsOpen(false);
         break;
       case "Escape":
         e.preventDefault();
+        e.stopPropagation();
+        dismissedRef.current = true;
         setIsOpen(false);
         break;
     }
@@ -273,18 +299,23 @@ const CustomSingleSelect = ({
       <button
         type="button"
         data-nav
+        data-dropdown-trigger="true"
         ref={triggerRef}
         disabled={disabled}
         onClick={() => {
           if (!disabled) {
+            dismissedRef.current = false;
             if (!isOpen) updateDropdownPosition();
             setIsOpen(!isOpen);
           }
         }}
+        onBlur={() => {
+          setTimeout(() => { dismissedRef.current = false; }, 150);
+        }}
         onKeyDown={handleKeyDown}
         className={`
           w-full h-10 pl-4 pr-10
-          border rounded-md outline-none
+          border rounded-[5px] outline-none
           text-[15px] font-medium flex items-center justify-between
           transition-all duration-250 text-left
           ${value ? "text-ink" : "text-ink-subtle"}
@@ -305,7 +336,7 @@ const CustomSingleSelect = ({
       {isOpen && createPortal(
         <div
           ref={portalRef}
-          className="bg-card border border-line rounded-lg flex flex-col text-ink"
+          className="bg-card border border-line rounded-md flex flex-col text-ink"
           style={{
             ...dropdownStyle,
             boxShadow: '0 4px 16px rgba(0, 0, 0, 0.15), 0 1px 3px rgba(0, 0, 0, 0.1)',
@@ -414,7 +445,7 @@ export const UOMSelect: React.FC<UOMSelectProps> = ({
     control: (base: any, state: any) => ({
       ...base,
       minHeight: '40px',
-      borderRadius: '0.375rem',
+      borderRadius: '5px',
       fontSize: '15px',
       boxShadow: state.isFocused
         ? isError
@@ -459,7 +490,7 @@ export const UOMSelect: React.FC<UOMSelectProps> = ({
       ...base,
       backgroundColor: 'var(--color-card)',
       border: '1px solid var(--color-line)',
-      borderRadius: '0.5rem',
+      borderRadius: '10px',
       boxShadow: '0 4px 16px rgba(0, 0, 0, 0.15), 0 1px 3px rgba(0, 0, 0, 0.1)',
       zIndex: 100000,
       overflow: 'hidden',
@@ -572,35 +603,37 @@ export const UOMSelect: React.FC<UOMSelectProps> = ({
 
               return (
                 <>
-                  <Select
-                    isMulti
-                    menuPortalTarget={typeof document !== "undefined" ? document.body : null}
-                    closeMenuOnSelect={false}
-                    blurInputOnSelect={false}
-                    isDisabled={disabled}
-                    options={options}
-                    value={selectedOptions}
-                    placeholder={placeholder}
-                    components={{ MultiValue: SortableMultiValue, Input: NavInput }}
-                    {...({
-                      onReorder: (dragIndex: number, hoverIndex: number) => {
-                        const newValues = [...currentValueArray];
-                        const [dragged] = newValues.splice(dragIndex, 1);
-                        newValues.splice(hoverIndex, 0, dragged);
-                        const newValueStr = newValues.join(",");
-                        field.onChange(newValueStr);
-                        if (customOnChange) customOnChange(newValueStr);
-                      }
-                    } as any)}
-                    styles={selectStyles(!!fieldState.error)}
-                    onChange={(selected: any) => {
-                      const newValue = selected ? selected.map((s: any) => s.value).join(",") : "";
-                      field.onChange(newValue);
-                      if (customOnChange) {
-                        customOnChange(newValue);
-                      }
-                    }}
-                  />
+                  <UOMMultiNavWrapper disabled={disabled}>
+                    <Select
+                      isMulti
+                      menuPortalTarget={typeof document !== "undefined" ? document.body : null}
+                      closeMenuOnSelect={false}
+                      blurInputOnSelect={false}
+                      isDisabled={disabled}
+                      options={options}
+                      value={selectedOptions}
+                      placeholder={placeholder}
+                      components={{ MultiValue: SortableMultiValue, Input: NavInput }}
+                      {...({
+                        onReorder: (dragIndex: number, hoverIndex: number) => {
+                          const newValues = [...currentValueArray];
+                          const [dragged] = newValues.splice(dragIndex, 1);
+                          newValues.splice(hoverIndex, 0, dragged);
+                          const newValueStr = newValues.join(",");
+                          field.onChange(newValueStr);
+                          if (customOnChange) customOnChange(newValueStr);
+                        }
+                      } as any)}
+                      styles={selectStyles(!!fieldState.error)}
+                      onChange={(selected: any) => {
+                        const newValue = selected ? selected.map((s: any) => s.value).join(",") : "";
+                        field.onChange(newValue);
+                        if (customOnChange) {
+                          customOnChange(newValue);
+                        }
+                      }}
+                    />
+                  </UOMMultiNavWrapper>
                   {fieldState.error && (
                     <div className="text-[#dc3545] text-sm font-medium mt-1">
                       {fieldState.error.message}

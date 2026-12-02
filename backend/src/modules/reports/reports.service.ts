@@ -371,6 +371,7 @@ class ReportsService {
       productName: string;
       status: string;
       target: number;
+      machineCapacity: number;
       produced: number;
       rejected: number;
       scrap: number;
@@ -407,6 +408,7 @@ class ReportsService {
       const resolvedOp = ops.size > 0 ? Array.from(ops).join(", ") : "—";
 
       const shiftTarget = Number(hp.dailyPlan?.plannedQty || hp.productionOrder?.targetQty || 0);
+      const productCapacity = Number(hp.productionOrder?.productItem?.capacityLitres || 0);
 
       const key = `${hDate}_${mName}_${shift}_${poNum}_${prodName}`;
       if (!grouped[key]) {
@@ -423,6 +425,7 @@ class ReportsService {
           productName: prodName,
           status: hp.status || hp.productionOrder?.status || "IN_PROGRESS",
           target: shiftTarget,
+          machineCapacity: productCapacity,
           produced: 0,
           rejected: 0,
           scrap: 0,
@@ -433,6 +436,9 @@ class ReportsService {
         }
         if (shiftTarget > 0 && grouped[key].target === 0) {
           grouped[key].target = shiftTarget;
+        }
+        if (productCapacity > 0 && grouped[key].machineCapacity === 0) {
+          grouped[key].machineCapacity = productCapacity;
         }
       }
 
@@ -485,6 +491,7 @@ class ReportsService {
             productName: prodName,
             status: dp.status || "PLANNED",
             target: Number(dp.plannedQty || 0),
+            machineCapacity: Number(dp.productionOrder?.productItem?.capacityLitres || 0),
             produced: 0,
             rejected: 0,
             scrap: 0,
@@ -504,9 +511,9 @@ class ReportsService {
         calculatedStatus = vals.status || "Planned";
       } else if (effNum >= 100) {
         calculatedStatus = "High";
-      } else if (effNum >= 85) {
+      } else if (effNum >= 80) {
         calculatedStatus = "Medium";
-      } else if (effNum >= 70) {
+      } else if (effNum >= 60) {
         calculatedStatus = "Low";
       } else {
         calculatedStatus = "Very Low";

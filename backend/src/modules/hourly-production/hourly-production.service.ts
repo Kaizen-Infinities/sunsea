@@ -245,6 +245,65 @@ class HourlyProductionService {
     return { order, weeklyProgram, dailyPlan };
   }
 
+  /**
+   * After a shift completes, adjust the LAST unstarted shift of the same
+   * production order so that the sum of all remaining shifts still equals
+   * (orderTargetQty − completedSoFar).  Intermediate unstarted shifts are
+   * left unchanged; only the last one absorbs any shortfall or surplus.
+   */
+  async redistributeRemainingToLastShift(tx: any, productionOrderId: string, currentDailyPlanId: string | null) {
+    const order = await tx.productionOrder.findUnique({
+      where: { productionOrderId },
+      select: { targetQty: true },
+    });
+    const totalTarget = Number(order?.targetQty || 0);
+    if (totalTarget <= 0) return;
+
+    // Sum ALL production recorded for this order (all shifts, including the one just saved)
+    const agg = await tx.hourlyProduction.aggregate({
+      where: { productionOrderId },
+      _sum: { totalQtyProduced: true },
+    });
+    const completedTotal = Number(agg._sum.totalQtyProduced || 0);
+
+    const remaining = totalTarget - completedTotal;
+    if (remaining <= 0) return; // order fully produced or over-produced
+
+    // All unstarted plans for this order, sorted chronologically
+    const unstartedPlans = await tx.dailyProductionPlan.findMany({
+      where: {
+        productionOrderId,
+        ...(currentDailyPlanId ? { dailyPlanId: { not: currentDailyPlanId } } : {}),
+        status: { in: ["PLANNED", "DRAFT"] },
+        hourlyProductions: { none: { totalQtyProduced: { gt: 0 } } },
+      },
+      orderBy: [{ productionDate: "asc" }, { shiftId: "asc" }],
+    });
+    if (unstartedPlans.length === 0) return;
+
+    // Keep all intermediate shifts at their current plannedQty; only the
+    // last shift is adjusted to cover whatever quantity is left.
+    const intermediateTotal = unstartedPlans
+      .slice(0, -1)
+      .reduce((s: number, p: any) => s + Number(p.plannedQty || 0), 0);
+
+    const lastPlan = unstartedPlans[unstartedPlans.length - 1];
+    const lastQty = Math.max(0, remaining - intermediateTotal);
+
+    if (Number(lastPlan.plannedQty) !== lastQty) {
+      await tx.dailyProductionPlan.update({
+        where: { dailyPlanId: lastPlan.dailyPlanId },
+        data: { plannedQty: lastQty },
+      });
+      if (lastPlan.weeklyProgramId) {
+        await tx.weeklyMachineProgram.update({
+          where: { weeklyProgramId: lastPlan.weeklyProgramId },
+          data: { plannedQty: lastQty },
+        }).catch(() => {});
+      }
+    }
+  }
+
   async checkForNewCapacityHigh(tx: any, data: any, prodDate: Date, dailyPlan: any, shiftTotalProduced: number, hourlyEntriesList?: any[]) {
     const order = await tx.productionOrder.findUnique({
       where: { productionOrderId: data.productionOrderId },
@@ -258,42 +317,54 @@ class HourlyProductionService {
     const recalcResult = await productShiftRecordService.recalculateProductRecord(productId, tx);
 
     if (recalcResult.hasRecord && recalcResult.newCapacity > 0) {
-      // Forward Target Propagation: Update future / unstarted shifts for this machine and product
-      const unstartedPlans = await tx.dailyProductionPlan.findMany({
-        where: {
-          machineId: data.machineId,
-          productionOrder: { productItemId: productId },
-          status: { in: ["PLANNED", "DRAFT"] },
-          dailyPlanId: { not: dailyPlan?.dailyPlanId || "" },
-          productionDate: { gte: prodDate },
-          hourlyProductions: { none: { totalQtyProduced: { gt: 0 } } },
-        },
-      });
+      const isCurrentShiftWinner =
+        recalcResult.record?.productionOrderId === data.productionOrderId;
+      const isActualNewRecord =
+        recalcResult.newCapacity > (recalcResult.previousBest ?? 0);
 
-      const curDateStr = prodDate.toISOString().split("T")[0];
-      for (const plan of unstartedPlans) {
-        const planDateStr = plan.productionDate.toISOString().split("T")[0];
-        if (planDateStr === curDateStr && plan.shiftId === data.shiftId) {
-          continue;
-        }
-
-        await tx.dailyProductionPlan.update({
-          where: { dailyPlanId: plan.dailyPlanId },
-          data: { plannedQty: recalcResult.newCapacity },
+      if (isCurrentShiftWinner && isActualNewRecord) {
+        // Forward Target Propagation: ONLY on a true new high — update all future
+        // unstarted shifts for this machine+product to the new capacity.
+        const unstartedPlans = await tx.dailyProductionPlan.findMany({
+          where: {
+            machineId: data.machineId,
+            productionOrder: { productItemId: productId },
+            status: { in: ["PLANNED", "DRAFT"] },
+            dailyPlanId: { not: dailyPlan?.dailyPlanId || "" },
+            productionDate: { gte: prodDate },
+            hourlyProductions: { none: { totalQtyProduced: { gt: 0 } } },
+          },
         });
 
-        if (plan.weeklyProgramId) {
-          await tx.weeklyMachineProgram.update({
-            where: { weeklyProgramId: plan.weeklyProgramId },
+        const curDateStr = prodDate.toISOString().split("T")[0];
+        for (const plan of unstartedPlans) {
+          const planDateStr = plan.productionDate.toISOString().split("T")[0];
+          if (planDateStr === curDateStr && plan.shiftId === data.shiftId) continue;
+
+          await tx.dailyProductionPlan.update({
+            where: { dailyPlanId: plan.dailyPlanId },
             data: { plannedQty: recalcResult.newCapacity },
-          }).catch(() => {});
+          });
+
+          if (plan.weeklyProgramId) {
+            await tx.weeklyMachineProgram.update({
+              where: { weeklyProgramId: plan.weeklyProgramId },
+              data: { plannedQty: recalcResult.newCapacity },
+            }).catch(() => {});
+          }
         }
+
+        return {
+          newHighReached: true,
+          productId,
+          newHighDetails: recalcResult.newHighDetails,
+          winningRecord: recalcResult.record,
+        };
       }
 
       return {
-        newHighReached: true,
+        newHighReached: false,
         productId,
-        newHighDetails: recalcResult.newHighDetails,
         winningRecord: recalcResult.record,
       };
     }
@@ -696,6 +767,10 @@ class HourlyProductionService {
 
         if (!isMultiProductShift) {
           highCheckResult = await this.checkForNewCapacityHigh(tx, data, prodDate, dailyPlan, shiftGood, finalHourlyEntries);
+          // Always redistribute remaining qty to the last unstarted shift of this order.
+          // This runs after the new-high propagation so the last shift correctly reflects
+          // whatever gap remains regardless of whether a new record was broken.
+          await this.redistributeRemainingToLastShift(tx, data.productionOrderId, dailyPlan?.dailyPlanId ?? null);
         }
       }
 

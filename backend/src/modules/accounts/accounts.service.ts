@@ -747,7 +747,7 @@ class AccountsService {
         si.id,
         {
           items: si.items.map((it: any) => ({
-            description: it.product?.productName || it.description || "",
+            description: it.description || it.product?.productName || "",
             uom: it.uom || null,
             quantity: Number(it.quantity),
             unitPrice: Number(it.unitPrice),

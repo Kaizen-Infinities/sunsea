@@ -274,9 +274,16 @@ class SalesOrderController {
     }
 
     private parseSalesOrderStatuses(value: unknown): SalesOrderStatus[] | undefined {
-        if (!value || typeof value !== "string") return undefined;
+        if (!value) return undefined;
+        const rawList = Array.isArray(value)
+            ? value.flatMap((s) => String(s).split(","))
+            : typeof value === "string"
+                ? value.split(",")
+                : [];
+        const normalized = rawList.map((s) => s.trim().toUpperCase()).filter(Boolean);
+        if (normalized.includes("ALL")) return undefined;
         const valid: SalesOrderStatus[] = [];
-        for (const s of value.split(",").map(s => s.trim().toUpperCase())) {
+        for (const s of normalized) {
             const r = SalesOrderStatusEnum.safeParse(s);
             if (r.success) valid.push(r.data);
         }

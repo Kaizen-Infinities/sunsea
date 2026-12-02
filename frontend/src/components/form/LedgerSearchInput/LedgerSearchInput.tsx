@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback } from "react";
 import { createPortal } from "react-dom";
 import type { AccountLedger } from "../../../services/accountService";
+import { focusNextFormField } from "../../../utils/focusNavigation";
 
 interface LedgerSearchInputProps {
   label?: string;
@@ -49,7 +50,12 @@ const LedgerSearchInput: React.FC<LedgerSearchInputProps> = ({
   const inputRef = useRef<HTMLInputElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const dismissedRef = useRef(false);
   const [dropdownPos, setDropdownPos] = useState({ top: 0, left: 0, width: 0 });
+
+  useEffect(() => {
+    dismissedRef.current = false;
+  }, [value]);
   // Blur-close guard: onBlur schedules a close, but a click on a dropdown
   // item must be able to run BEFORE the close fires so it can call handleSelect.
   // A short timeout gives the item's onClick time to land. Cancelled if the
@@ -144,6 +150,7 @@ const LedgerSearchInput: React.FC<LedgerSearchInputProps> = ({
   }, [selectedLedger]);
 
   const handleSelect = (ledger: AccountLedger) => {
+    dismissedRef.current = false;
     onChange(String(ledger.id));
     setSearchText("");
     setIsOpen(false);
@@ -152,14 +159,31 @@ const LedgerSearchInput: React.FC<LedgerSearchInputProps> = ({
       // Fire on next tick so parent can shift focus AFTER dropdown closes /
       // the current input finishes its blur/state transitions.
       setTimeout(() => onSelected(ledger), 0);
+    } else {
+      inputRef.current?.focus();
     }
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (!isOpen) {
-      if (e.key === "ArrowDown" || e.key === "Enter") {
+      if (e.key === "ArrowDown") {
+        dismissedRef.current = false;
         setIsOpen(true);
         e.preventDefault();
+        return;
+      }
+      if (e.key === "Enter") {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!value && !dismissedRef.current) {
+          dismissedRef.current = false;
+          setIsOpen(true);
+        } else if (selectedLedger && onSelected) {
+          setTimeout(() => onSelected(selectedLedger), 0);
+        } else {
+          focusNextFormField(inputRef.current);
+        }
+        return;
       }
       return;
     }
@@ -178,9 +202,17 @@ const LedgerSearchInput: React.FC<LedgerSearchInputProps> = ({
       const idx = highlightIndex >= 0 ? highlightIndex : 0;
       if (flatFiltered.length > 0 && idx < flatFiltered.length) {
         e.preventDefault();
+        e.stopPropagation();
         handleSelect(flatFiltered[idx]);
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        e.stopPropagation();
+        setIsOpen(false);
       }
     } else if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      dismissedRef.current = true;
       setIsOpen(false);
       setSearchText("");
     }
@@ -228,7 +260,7 @@ const LedgerSearchInput: React.FC<LedgerSearchInputProps> = ({
       // white bold text so the operator always knows which cell keystrokes
       // land in. Non-cell variants keep their normal ring/outline.
       ? `w-full px-2 py-1 bg-transparent border-0 text-xs text-ink focus:outline-none focus:bg-slate-900 focus:text-white focus:font-semibold`
-      : `w-full px-3 py-2 border border-line bg-card rounded-lg text-sm text-ink focus:ring-2 ${ringClass} focus:outline-none`;
+      : `w-full px-3 py-2 border border-line bg-card rounded-[5px] text-sm text-ink focus:ring-2 ${ringClass} focus:outline-none`;
 
   return (
     <div ref={containerRef} className="relative">
@@ -246,6 +278,7 @@ const LedgerSearchInput: React.FC<LedgerSearchInputProps> = ({
         required={required && !value}
         disabled={disabled}
         onChange={(e) => {
+          dismissedRef.current = false;
           setSearchText(e.target.value);
           setIsOpen(true);
           setHighlightIndex(-1);
@@ -255,6 +288,7 @@ const LedgerSearchInput: React.FC<LedgerSearchInputProps> = ({
         }}
         onFocus={() => {
           if (disabled) return;
+          dismissedRef.current = false;
           cancelBlurClose();
           setIsOpen(true);
           // If a value is already selected, pre-fill searchText with its
@@ -285,6 +319,7 @@ const LedgerSearchInput: React.FC<LedgerSearchInputProps> = ({
           }
           cancelBlurClose();
           blurCloseTimer.current = window.setTimeout(() => {
+            dismissedRef.current = false;
             setIsOpen(false);
             setSearchText("");
             setHighlightIndex(-1);
@@ -329,7 +364,7 @@ const LedgerSearchInput: React.FC<LedgerSearchInputProps> = ({
               e.preventDefault();
               cancelBlurClose();
             }}
-            className="fixed z-[9999] bg-card border border-line rounded-xl shadow-2xl overflow-hidden"
+            className="fixed z-[9999] bg-card border border-line rounded-md shadow-2xl overflow-hidden"
             style={{
               top: dropdownPos.top,
               left: dropdownPos.left,

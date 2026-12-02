@@ -138,6 +138,13 @@ class ProductShiftRecordService {
     const db = dbTx || prisma;
     const pId = BigInt(productId);
 
+    // Snapshot the current best BEFORE any writes so we can report it accurately.
+    const prevProduct = await db.product.findUnique({
+      where: { id: pId },
+      select: { capacityLitres: true },
+    });
+    const previousBest = Number(prevProduct?.capacityLitres || 0);
+
     // 1. Fetch all hourly production rows for this product
     const hps = await db.hourlyProduction.findMany({
       where: {
@@ -333,7 +340,7 @@ class ProductShiftRecordService {
         await db.productCapacityHistory.create({
           data: {
             productId: pId,
-            previousCapacity: 0,
+            previousCapacity: previousBest,
             newCapacity: winner.achievedQty,
             productionDate: winner.recordedDate,
             machineId: winner.machineId,
@@ -359,6 +366,7 @@ class ProductShiftRecordService {
 
       return {
         hasRecord: true,
+        previousBest,
         newCapacity: winner.achievedQty,
         record: winningRecord,
         operators: operatorNamesStr,
@@ -371,6 +379,7 @@ class ProductShiftRecordService {
           shiftName,
           operators: operatorNamesStr || "N/A",
           newCapacity: winner.achievedQty,
+          previousCapacity: previousBest,
         }
       };
     } else {

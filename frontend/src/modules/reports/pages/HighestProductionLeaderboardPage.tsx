@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { toast } from "react-toastify";
-import { FaCalendarAlt, FaFilter, FaTrophy, FaLayerGroup, FaUsers, FaTimes } from "react-icons/fa";
+import { FaFilter, FaTrophy, FaLayerGroup, FaUsers, FaTimes } from "react-icons/fa";
 import { formatDate } from "../../../utils/dateUtils";
 
 import ViewButton from "../../../components/ui/viewbutton/ViewButton";
@@ -35,6 +35,13 @@ interface LeaderboardEntry {
 }
 
 const STORAGE_KEY = "sunsea_highest_production_date_filter";
+
+const getShiftLabel = (shiftId: string | null | undefined): string => {
+  if (!shiftId) return "—";
+  const up = String(shiftId).toUpperCase();
+  if (up.includes("NIGHT") || up === "2" || up === "S2" || up.includes("EVENING")) return "Night Shift";
+  return "Day Shift";
+};
 
 const HighestProductionLeaderboardPage: React.FC = () => {
   // ── Load Initial Filter from LocalStorage ───────────────────────
@@ -224,7 +231,7 @@ const HighestProductionLeaderboardPage: React.FC = () => {
                 <td className="p-3 text-ink">
                   {rec.machineName} <span className="text-ink-subtle font-mono text-[11px]">({rec.machineId})</span>
                 </td>
-                <td className="p-3 text-ink-muted">{rec.shiftId} Shift</td>
+                <td className="p-3 text-ink-muted">{getShiftLabel(rec.shiftId)}</td>
                 <td className="p-3 text-ink-muted font-mono">{rec.recordedDate ? formatDate(rec.recordedDate) : "—"}</td>
               </tr>
             ))}

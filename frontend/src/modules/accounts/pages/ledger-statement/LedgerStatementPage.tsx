@@ -2693,6 +2693,12 @@ export const LedgerStatementPage: React.FC = () => {
                           <>Bundles : {meta.numberOfBundle}</>
                         )));
                       }
+                      // DC No (below bundle count)
+                      if (row.dcNo) {
+                        rows.push(subRow(`${row.id}-dcno`, (
+                          <>DC No : {row.dcNo}</>
+                        )));
+                      }
                       // Line items
                       if (items && items.length > 0) {
                         items.forEach((it, i) => {

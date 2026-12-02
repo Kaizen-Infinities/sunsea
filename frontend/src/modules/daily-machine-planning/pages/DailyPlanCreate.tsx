@@ -185,13 +185,13 @@ const OrderCard: React.FC<OrderCardProps> = ({
   onDragStart, onMouseEnter, onMouseLeave, onClearGroup, onEditCapacity,
 }) => {
   const isStopped      = Boolean(
-    order.isStopped || 
+    order.isStopped ||
     ["STOPPED", "COMPLETED_WITH_SHORTFALL", "SHORT_CLOSED", "CANCELLED"].includes((order.status || "").toUpperCase()) ||
     /Permanently Stopped|Short Closed|Stopped:/i.test(order.remarks || "")
   );
-  const isComplete     = remaining <= 0 || isStopped;
+  const unproduced     = Math.max(0, order.targetQty - order.producedQty);
+  const isComplete     = unproduced <= 0 || isStopped;
   const hasAllocations = allocatedQty > 0;
-  const remainingPct   = order.targetQty > 0 ? Math.max(0, remaining / order.targetQty) : 0;
   const prodPct        = order.targetQty > 0 ? Math.min(100, Math.round((order.producedQty / order.targetQty) * 100)) : 0;
 
   return (
@@ -244,44 +244,49 @@ const OrderCard: React.FC<OrderCardProps> = ({
             <span>Carried forward · Pending {remaining.toLocaleString()}</span>
           </div>
         )}
-        <div className="flex items-center justify-between text-[9.5px] text-ink-muted mt-0.5">
+        <div className="flex items-center justify-between text-[11px] text-ink-muted mt-1">
           <span>Target: <strong className="text-ink font-semibold">{order.targetQty.toLocaleString()}</strong></span>
           {isStopped ? (
             order.producedQty > 0 ? (
               <span>Prod: <strong className="text-ink font-semibold">{order.producedQty.toLocaleString()}</strong></span>
             ) : (
-              <span className="text-ink-muted text-[9px] font-medium">Closed</span>
+              <span className="text-ink-muted text-[10px] font-medium">Closed</span>
             )
           ) : isComplete ? (
             <span className="text-emerald-600 dark:text-emerald-400 font-bold flex items-center gap-0.5">
-              <FaCheckCircle size={8} /> Done
+              <FaCheckCircle size={10} /> Done
             </span>
-          ) : (
+          ) : remaining > 0 ? (
             <span>Rem: <strong className="text-primary font-bold">{remaining.toLocaleString()}</strong></span>
+          ) : (
+            <span className="text-amber-500 dark:text-amber-400 font-bold flex items-center gap-0.5 text-[10px]">
+              Short: {unproduced.toLocaleString()} pcs
+            </span>
           )}
         </div>
         {/* Mini progress bar */}
         <div className="mt-1 h-[2px] w-full bg-line-soft rounded-full overflow-hidden">
           <div
-            className={`h-full rounded-full transition-all ${isStopped ? "bg-slate-400 dark:bg-slate-600" : isComplete ? "bg-emerald-500" : "bg-primary/60"}`}
-            style={{ width: `${isStopped ? prodPct : Math.round((1 - remainingPct) * 100)}%` }}
+            className={`h-full rounded-full transition-all ${isStopped ? "bg-slate-400 dark:bg-slate-600" : isComplete ? "bg-emerald-500" : unproduced > 0 && remaining <= 0 ? "bg-amber-500/70" : "bg-primary/60"}`}
+            style={{ width: `${prodPct}%` }}
           />
         </div>
-        <div className="flex items-center gap-1.5 mt-0.5">
+        <div className="flex items-center gap-1.5 mt-1">
           {order.capacityPerShift > 0 ? (
-            <div className="text-[8.5px] text-ink-muted flex items-center gap-1 flex-wrap">
-              <span>Cap: <strong className="text-ink">{order.capacityPerShift.toLocaleString()}</strong>/shift</span>
+            <div className="text-[11px] text-ink-muted flex items-center gap-1.5 flex-wrap">
+              <span>Cap: <strong className="text-ink font-semibold">{order.capacityPerShift.toLocaleString()}</strong>/shift</span>
               {order.hasCustomCapacity && !order.hasHistoricalCapacity && (
-                <span className="text-[7.5px] font-semibold px-1 py-0.2 rounded bg-sky-500/10 text-sky-400 border border-sky-500/20">Custom</span>
+                <span className="text-[9px] font-semibold px-1.5 py-0.2 rounded bg-sky-500/10 text-sky-400 border border-sky-500/20">Custom</span>
               )}
               {onEditCapacity && (
                 <button
                   type="button"
                   onClick={(e) => { e.stopPropagation(); onEditCapacity(order); }}
-                  className="text-ink-muted hover:text-primary p-0.5 rounded cursor-pointer"
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-line bg-card-2 hover:bg-card hover:border-primary text-primary transition-colors cursor-pointer"
                   title="Change planned quantity per shift"
                 >
-                  <FaPencilAlt size={7.5} />
+                  <FaPencilAlt size={10} />
+                  <span className="text-[9.5px] font-semibold">Edit</span>
                 </button>
               )}
             </div>
@@ -289,9 +294,10 @@ const OrderCard: React.FC<OrderCardProps> = ({
             <button
               type="button"
               onClick={(e) => { e.stopPropagation(); onEditCapacity?.(order); }}
-              className="text-[8.5px] font-bold text-ink-muted hover:text-ink bg-card-2 hover:bg-card px-1.5 py-0.5 rounded border border-line-soft flex items-center gap-1 cursor-pointer transition-colors"
+              className="text-[10.5px] font-semibold text-amber-400 hover:text-amber-300 bg-amber-500/10 hover:bg-amber-500/15 px-2 py-0.5 rounded border border-amber-500/30 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
               title="Set planned quantity per shift"
             >
+              <FaPencilAlt size={10} />
               <span>Cap not set — Click to set</span>
             </button>
           )}
@@ -304,12 +310,12 @@ const OrderCard: React.FC<OrderCardProps> = ({
             type="button"
             onClick={(e) => { e.stopPropagation(); onClearGroup(); }}
             title="Remove all shifts"
-            className="p-1 rounded text-ink-muted hover:text-red-400 hover:bg-red-500/10 opacity-0 group-hover:opacity-100 transition-all cursor-pointer"
+            className="p-1 rounded text-ink-muted hover:text-red-400 hover:bg-red-500/10 opacity-75 group-hover:opacity-100 transition-all cursor-pointer"
           >
-            <FaTimes size={9} />
+            <FaTimes size={11} />
           </button>
         )}
-        <FaGripVertical className="text-ink-muted/30 group-hover:text-ink-muted transition-colors" size={9} />
+        <FaGripVertical className="text-ink-muted/50 group-hover:text-ink-muted transition-colors" size={11} />
       </div>
     </div>
   );
@@ -318,46 +324,42 @@ const OrderCard: React.FC<OrderCardProps> = ({
 // ─── DropCell ────────────────────────────────────────────────────────────────
 
 interface DropCellProps {
-  assignment:             CellAssignment | null;
+  assignments:            CellAssignment[];
   cellKeyStr?:            string;
   isOver:                 boolean;
-  isGroupHovered:         boolean;
+  hoveredOrderId?:        string;
   draggingOrderId?:       string;
   isLocked?:              boolean;  // true when RM has been issued for this date
   onDragEnter?:           (e: React.DragEvent) => void;
   onDragOver:             (e: React.DragEvent) => void;
   onDrop:                 (e: React.DragEvent) => void;
   onDragLeave?:           (e: React.DragEvent) => void;
-  onClear:                () => void;
-  onMouseEnter:           () => void;
-  onMouseLeave:           () => void;
+  onClear:                (orderId: string) => void;
+  onHoverOrder:           (orderId: string) => void;
   onDragStartAssignment?: (orderId: string) => void;
   onDragEndAssignment?:   () => void;
 }
 
 const DropCell: React.FC<DropCellProps> = ({
-  assignment, cellKeyStr, isOver, isGroupHovered, draggingOrderId,
+  assignments, cellKeyStr, isOver, hoveredOrderId, draggingOrderId,
   isLocked = false,
   onDragEnter, onDragOver, onDrop, onDragLeave, onClear,
-  onMouseEnter, onMouseLeave, onDragStartAssignment, onDragEndAssignment,
+  onHoverOrder, onDragStartAssignment, onDragEndAssignment,
 }) => {
   const isDraggingAny = Boolean(draggingOrderId);
-  // Locked cells can never be a swap/drop target
-  const isSwapTarget  = !isLocked && isOver && Boolean(assignment) && isDraggingAny && assignment?.orderId !== draggingOrderId;
-  const isSelfMove    = !isLocked && isOver && Boolean(assignment) && isDraggingAny && assignment?.orderId === draggingOrderId;
-  const isEmptyDrop   = !isLocked && isOver && !assignment && isDraggingAny;
+  const hasAny = assignments.length > 0;
+  const alreadyHasDragging = Boolean(draggingOrderId && assignments.some((a) => a.orderId === draggingOrderId));
+  const isAddTarget   = !isLocked && isOver && hasAny && isDraggingAny && !alreadyHasDragging;
+  const isSelfMove    = !isLocked && isOver && alreadyHasDragging;
+  const isEmptyDrop   = !isLocked && isOver && !hasAny && isDraggingAny;
   const isInvalidDrop = isOver && isDraggingAny && isLocked;
 
-  let cellCls = "";
-  if      (assignment?.isStopped) cellCls = "border border-rose-500/30 dark:border-rose-500/40 bg-rose-500/5 dark:bg-rose-500/10 cursor-default";
-  else if (isLocked && assignment) cellCls = "border border-dotted border-line-soft/80 bg-card-2/25 cursor-default opacity-85";
-  else if (isInvalidDrop) cellCls = "border-red-500/50 bg-red-500/8 cursor-not-allowed";
-  else if (isSwapTarget)  cellCls = "border-amber-400 bg-amber-500/15 ring-1 ring-amber-400/60 scale-[1.02] z-10 shadow-md";
-  else if (isSelfMove)    cellCls = "border-primary/60 bg-primary/12 ring-1 ring-primary/30";
-  else if (isEmptyDrop)   cellCls = "border-primary bg-primary/15 ring-2 ring-primary/40 scale-[1.01] z-10 shadow-sm";
-  else if (isGroupHovered && !isLocked) cellCls = "ring-1 ring-primary/50 border-primary/60 bg-primary/8";
+  if (!hasAny) {
+    let emptyCls = "border-dashed border-line-soft/40 hover:border-line-soft hover:bg-card-2/30";
+    if (isLocked) emptyCls = "border-dotted border-line-soft/40 bg-card-2/15 cursor-default";
+    else if (isInvalidDrop) emptyCls = "border-dashed border-red-500/50 bg-red-500/8 cursor-not-allowed";
+    else if (isEmptyDrop) emptyCls = "border-dashed border-primary bg-primary/15 ring-2 ring-primary/40 scale-[1.01] z-10 shadow-sm";
 
-  if (!assignment) {
     return (
       <div
         title={isLocked ? "Production started, cannot be changed" : undefined}
@@ -365,10 +367,7 @@ const DropCell: React.FC<DropCellProps> = ({
         onDragOver={isLocked ? undefined : onDragOver}
         onDragLeave={isLocked ? undefined : onDragLeave}
         onDrop={isLocked ? undefined : onDrop}
-        className={`
-          relative h-[62px] rounded-lg border transition-all duration-150 flex items-center justify-center select-none
-          ${isLocked ? "border-dotted border-line-soft/40 bg-card-2/15 cursor-default" : `border-dashed ${cellCls || "border-line-soft/40 hover:border-line-soft hover:bg-card-2/30"}`}
-        `}
+        className={`relative min-h-[62px] rounded-lg border transition-all duration-150 flex items-center justify-center select-none ${emptyCls}`}
       >
         {isLocked ? (
           <span className="text-[8.5px] font-semibold tracking-wider uppercase text-ink-muted/50">
@@ -383,93 +382,107 @@ const DropCell: React.FC<DropCellProps> = ({
     );
   }
 
+  let containerCls = "border-line-soft/60 bg-card-2/20";
+  if (isInvalidDrop) containerCls = "border-red-500/50 bg-red-500/8 cursor-not-allowed";
+  else if (isAddTarget) containerCls = "border-primary bg-primary/12 ring-2 ring-primary/40 z-10 shadow-sm";
+  else if (isSelfMove) containerCls = "border-primary/60 bg-primary/10 ring-1 ring-primary/30";
+
   return (
     <div
-      title={assignment.isStopped ? (assignment.stopReason ? `Stopped: ${assignment.stopReason}` : "Production Stopped") : isLocked ? "Production started, cannot be changed" : undefined}
-      draggable={!isLocked && !assignment.isStopped}
-      onMouseEnter={onMouseEnter}
-      onMouseLeave={onMouseLeave}
-      onDragEnter={isLocked || assignment.isStopped ? undefined : onDragEnter}
-      onDragOver={isLocked || assignment.isStopped ? undefined : onDragOver}
-      onDragLeave={isLocked || assignment.isStopped ? undefined : onDragLeave}
-      onDrop={isLocked || assignment.isStopped ? undefined : onDrop}
-      onDragStart={isLocked || assignment.isStopped ? undefined : (e) => {
-        e.dataTransfer.effectAllowed = "copyMove";
-        e.dataTransfer.setData("orderId", assignment.orderId);
-        e.dataTransfer.setData("fromCellKey", cellKeyStr || "");
-        e.dataTransfer.setData("text/plain", assignment.orderId);
-        onDragStartAssignment?.(assignment.orderId);
-      }}
-      onDragEnd={isLocked || assignment.isStopped ? undefined : onDragEndAssignment}
-      className={`
-        group/cell relative h-[62px] rounded-lg px-2 py-1 flex flex-col justify-between transition-all duration-150 select-none
-        overflow-hidden shadow-2xs
-        ${assignment.isStopped
-          ? (cellCls || "border border-rose-500/30 dark:border-rose-500/40 bg-rose-500/5 dark:bg-rose-500/10 cursor-default")
-          : isLocked
-          ? (cellCls || "border border-dotted border-line-soft/80 bg-card-2/25 cursor-default opacity-85")
-          : (`border cursor-grab active:cursor-grabbing ${cellCls || "border-line bg-card hover:border-primary/50 hover:bg-card-2/80"}`)
-        }
-      `}
+      onDragEnter={isLocked ? undefined : onDragEnter}
+      onDragOver={isLocked ? undefined : onDragOver}
+      onDragLeave={isLocked ? undefined : onDragLeave}
+      onDrop={isLocked ? undefined : onDrop}
+      className={`relative min-h-[62px] rounded-lg border p-1 flex flex-col gap-1 transition-all duration-150 select-none ${containerCls}`}
     >
+      {assignments.map((assignment) => {
+        const isItemLocked = isLocked;
+        const isItemGroupHovered = Boolean(hoveredOrderId && hoveredOrderId === assignment.orderId && !isItemLocked);
 
-      {/* Header: PO Reference + lock/sequence tag */}
-      <div className="flex items-center justify-between gap-1 min-w-0">
-        <span className="text-[8.5px] font-mono font-bold text-ink-muted/80 truncate leading-tight flex-1" title={assignment.orderId}>
-          {assignment.orderId}
-        </span>
-        <div className="flex items-center gap-1 shrink-0">
-          {assignment.isStopped ? (
-            <span
-              title={assignment.stopReason ? `Stopped: ${assignment.stopReason}` : "Production Stopped"}
-              className="text-[7.5px] font-bold tracking-wider uppercase text-rose-600 dark:text-rose-400 bg-rose-500/10 dark:bg-rose-500/15 border border-rose-500/25 px-1.5 py-0.5 rounded flex items-center gap-0.5"
-            >
-              <FaStopCircle size={7} /> Stop
-            </span>
-          ) : isLocked ? (
-            <span
-              title="Production started, cannot be changed"
-              className="text-[7.5px] font-semibold tracking-wider uppercase text-ink-muted/60 bg-card-2/40 border border-dotted border-line-soft/60 px-1.5 py-0.5 rounded"
-            >
-              Locked
-            </span>
-          ) : null}
-          {assignment.seqNo && (
-            <span className="text-[8px] font-mono font-extrabold text-ink-muted/70 bg-card-2 px-1 rounded">
-              #{assignment.seqNo}
-            </span>
-          )}
-        </div>
-      </div>
-
-      {/* Body: Product Name */}
-      <div className="text-[10px] font-bold text-ink truncate leading-tight" title={assignment.productName}>
-        {assignment.productName}
-      </div>
-
-      {/* Footer: assigned qty + remove button (hidden when locked or stopped) */}
-      <div className="flex items-center justify-between gap-1">
-        <span className={`text-[9.5px] font-extrabold ${assignment.isStopped ? "text-ink font-bold" : isLocked ? "text-primary/75" : "text-primary"}`}>
-          {assignment.qty.toLocaleString()} <span className="text-[8px] font-normal text-ink-muted">pcs</span>
-        </span>
-        {!isLocked && !assignment.isStopped && (
-          <button
-            type="button"
-            onClick={(e) => { e.stopPropagation(); onClear(); }}
-            title="Remove assignment"
-            className="w-4 h-4 rounded flex items-center justify-center text-ink-muted hover:text-red-400 hover:bg-red-500/10 opacity-0 group-hover/cell:opacity-100 transition-all cursor-pointer"
+        return (
+          <div
+            key={assignment.orderId}
+            title={assignment.isStopped ? (assignment.stopReason ? `Stopped: ${assignment.stopReason}` : "Production Stopped") : isItemLocked ? "Production started, cannot be changed" : undefined}
+            draggable={!isItemLocked && !assignment.isStopped}
+            onMouseEnter={() => onHoverOrder(assignment.orderId)}
+            onMouseLeave={() => onHoverOrder("")}
+            onDragStart={isItemLocked || assignment.isStopped ? undefined : (e) => {
+              e.dataTransfer.effectAllowed = "copyMove";
+              e.dataTransfer.setData("orderId", assignment.orderId);
+              e.dataTransfer.setData("fromCellKey", cellKeyStr || "");
+              e.dataTransfer.setData("text/plain", assignment.orderId);
+              onDragStartAssignment?.(assignment.orderId);
+            }}
+            onDragEnd={isItemLocked || assignment.isStopped ? undefined : onDragEndAssignment}
+            className={`
+              group/cell relative rounded-md px-1.5 py-1 flex flex-col justify-between transition-all duration-150 overflow-hidden shadow-2xs
+              ${assignment.isStopped
+                ? "border border-rose-500/30 dark:border-rose-500/40 bg-rose-500/5 dark:bg-rose-500/10 cursor-default"
+                : isItemLocked
+                ? "border border-dotted border-line-soft/80 bg-card-2/25 cursor-default opacity-85"
+                : isItemGroupHovered
+                ? "border border-primary/60 bg-primary/10 ring-1 ring-primary/50 cursor-grab active:cursor-grabbing"
+                : "border border-line bg-card hover:border-primary/50 hover:bg-card-2/80 cursor-grab active:cursor-grabbing"
+              }
+            `}
           >
-            <FaTimes size={8} />
-          </button>
-        )}
-      </div>
+            {/* Header: PO Reference + lock/sequence tag */}
+            <div className="flex items-center justify-between gap-1 min-w-0">
+              <span className="text-[8.5px] font-mono font-bold text-ink-muted/80 truncate leading-tight flex-1" title={assignment.orderId}>
+                {assignment.orderId}
+              </span>
+              <div className="flex items-center gap-1 shrink-0">
+                {assignment.isStopped ? (
+                  <span
+                    title={assignment.stopReason ? `Stopped: ${assignment.stopReason}` : "Production Stopped"}
+                    className="text-[7.5px] font-bold tracking-wider uppercase text-rose-600 dark:text-rose-400 bg-rose-500/10 dark:bg-rose-500/15 border border-rose-500/25 px-1.5 py-0.5 rounded flex items-center gap-0.5"
+                  >
+                    <FaStopCircle size={7} /> Stop
+                  </span>
+                ) : isItemLocked ? (
+                  <span
+                    title="Production started, cannot be changed"
+                    className="text-[7.5px] font-semibold tracking-wider uppercase text-ink-muted/60 bg-card-2/40 border border-dotted border-line-soft/60 px-1.5 py-0.5 rounded"
+                  >
+                    Locked
+                  </span>
+                ) : null}
+                {assignment.seqNo && (
+                  <span className="text-[8px] font-mono font-extrabold text-ink-muted/70 bg-card-2 px-1 rounded">
+                    #{assignment.seqNo}
+                  </span>
+                )}
+              </div>
+            </div>
 
-      {/* Swap indicator overlay */}
-      {isSwapTarget && (
-        <div className="absolute inset-0 bg-amber-500/20 rounded-lg flex items-center justify-center pointer-events-none">
-          <span className="text-[9.5px] font-black text-amber-300 bg-black/60 px-1.5 py-0.5 rounded shadow">
-            ⇄ SWAP
-          </span>
+            {/* Body: Product Name */}
+            <div className="text-[10px] font-bold text-ink truncate leading-tight" title={assignment.productName}>
+              {assignment.productName}
+            </div>
+
+            {/* Footer: assigned qty + remove button */}
+            <div className="flex items-center justify-between gap-1">
+              <span className={`text-[9.5px] font-extrabold ${assignment.isStopped ? "text-ink font-bold" : isItemLocked ? "text-primary/75" : "text-primary"}`}>
+                {assignment.qty.toLocaleString()} <span className="text-[8px] font-normal text-ink-muted">pcs</span>
+              </span>
+              {!isItemLocked && !assignment.isStopped && (
+                <button
+                  type="button"
+                  onClick={(e) => { e.stopPropagation(); onClear(assignment.orderId); }}
+                  title="Remove assignment"
+                  className="w-4 h-4 rounded flex items-center justify-center text-ink-muted hover:text-red-400 hover:bg-red-500/10 opacity-75 group-hover/cell:opacity-100 transition-all cursor-pointer"
+                >
+                  <FaTimes size={9} />
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })}
+
+      {isAddTarget && (
+        <div className="text-[9px] font-bold text-primary text-center py-0.5 rounded bg-primary/10 border border-dashed border-primary/50 pointer-events-none">
+          + Add to shift
         </div>
       )}
     </div>
@@ -497,7 +510,7 @@ const DailyPlanCreate: React.FC = () => {
   const passedIsEdit = Boolean((location.state as any)?.isEdit);
   const [weekStart] = useState<string>(urlWeek ? snapToMonday(urlWeek) : getTodayMonday());
   const [selectedDay,    setSelectedDay]    = useState<DayName | "ALL">("ALL");
-  const [boardMap,       setBoardMap]       = useState<Record<CellKey, CellAssignment>>({});
+  const [boardMap,       setBoardMap]       = useState<Record<CellKey, CellAssignment[]>>({});
   const [draggingId,     setDraggingId]     = useState<string>("");
   const [hoverKey,       setHoverKey]       = useState<CellKey | "">("");
   const [hoveredOrderId, setHoveredOrderId] = useState<string>("");
@@ -752,7 +765,7 @@ const DailyPlanCreate: React.FC = () => {
       if (existingWeekPlans.length > 0) {
         setIsEditMode(true);
         const orderSeqMap: Record<string, number> = {};
-        const initialBoardMap: Record<CellKey, CellAssignment> = {};
+        const initialBoardMap: Record<CellKey, CellAssignment[]> = {};
         const initialLockedCellKeys = new Set<CellKey>();
         const issuedDatesSet = new Set((issuedDatesArr || []).map((d: string) => normalizeDateStr(d)));
 
@@ -833,7 +846,8 @@ const DailyPlanCreate: React.FC = () => {
           }
           orderCumMap[orderId] = currentCum + cellQty;
 
-          initialBoardMap[k] = {
+          if (!initialBoardMap[k]) initialBoardMap[k] = [];
+          initialBoardMap[k].push({
             orderId,
             productName: pName,
             qty: cellQty,
@@ -843,7 +857,7 @@ const DailyPlanCreate: React.FC = () => {
             status: plan.status,
             isStopped: cellIsStopped,
             stopReason: planStopReason || (cellIsStopped ? "Stopped" : null),
-          };
+          });
         });
 
         setBoardMap(initialBoardMap);
@@ -920,11 +934,13 @@ const DailyPlanCreate: React.FC = () => {
   const orderStats = useMemo(() => {
     const stats: Record<string, { allocatedQty: number; seqCount: number }> = {};
     productionOrders.forEach((o) => { stats[o.id] = { allocatedQty: 0, seqCount: 0 }; });
-    Object.values(boardMap).forEach((cell) => {
-      if (stats[cell.orderId]) {
-        stats[cell.orderId].allocatedQty += cell.qty;
-        stats[cell.orderId].seqCount     += 1;
-      }
+    Object.values(boardMap).forEach((cells) => {
+      cells.forEach((cell) => {
+        if (stats[cell.orderId]) {
+          stats[cell.orderId].allocatedQty += cell.qty;
+          stats[cell.orderId].seqCount     += 1;
+        }
+      });
     });
     return stats;
   }, [boardMap, productionOrders]);
@@ -1083,7 +1099,7 @@ const DailyPlanCreate: React.FC = () => {
     }
 
     const targetKey        = cellKey(machineId, day, shift);
-    const targetAssignment = boardMap[targetKey];
+    const targetList       = boardMap[targetKey] || [];
 
     const isCellLocked = (k: string) => {
       return lockedCellKeys.has(k as CellKey);
@@ -1098,26 +1114,28 @@ const DailyPlanCreate: React.FC = () => {
       setHoverKey(""); setDraggingId(""); return;
     }
 
-    const nextMap = { ...boardMap };
+    const nextMap: Record<CellKey, CellAssignment[]> = { ...boardMap };
 
-    // ── CASE 1: Moving / Swapping an existing cell on the board ───
+    // ── CASE 1: Moving an existing assignment to another shift cell ───
     if (fromCellKey && fromCellKey !== targetKey) {
       if (isCellLocked(fromCellKey)) {
         toast.error("Production started, cannot be changed.");
         setHoverKey(""); setDraggingId(""); return;
       }
-      const sourceAssignment = boardMap[fromCellKey as CellKey];
-      if (sourceAssignment) {
-        if (targetAssignment) {
-          // Swap the two cells
-          nextMap[targetKey] = sourceAssignment;
-          nextMap[fromCellKey as CellKey] = targetAssignment;
-          toast.info("Swapped shifts", { autoClose: 1500 });
+      const sourceList = boardMap[fromCellKey as CellKey] || [];
+      const movingItem = sourceList.find((a) => a.orderId === order.id);
+      if (movingItem) {
+        if (targetList.some((a) => a.orderId === order.id)) {
+          toast.info(`"${order.productName}" is already in that shift.`, { autoClose: 2000 });
+          setHoverKey(""); setDraggingId(""); return;
+        }
+        const remainingSource = sourceList.filter((a) => a.orderId !== order.id);
+        if (remainingSource.length > 0) {
+          nextMap[fromCellKey as CellKey] = remainingSource;
         } else {
-          // Move from source to target
-          nextMap[targetKey] = sourceAssignment;
           delete nextMap[fromCellKey as CellKey];
         }
+        nextMap[targetKey] = [...targetList, movingItem];
         setBoardMap(nextMap);
         setHoverKey("");
         setDraggingId("");
@@ -1126,14 +1144,15 @@ const DailyPlanCreate: React.FC = () => {
     }
 
     // ── CASE 2: Allocating a single shift from the Program List ────
-    if (targetAssignment?.orderId === order.id) {
+    if (targetList.some((a) => a.orderId === order.id)) {
       setHoverKey(""); setDraggingId(""); return;
     }
 
-    // Calculate available remaining for this order (excluding target cell if replacing)
-    const currentAllocated = Object.entries(boardMap)
-      .filter(([k, cell]) => cell.orderId === order.id && k !== targetKey)
-      .reduce((sum, [, cell]) => sum + cell.qty, 0);
+    // Calculate available remaining for this order across all shifts
+    const currentAllocated = Object.values(boardMap)
+      .flat()
+      .filter((cell) => cell.orderId === order.id)
+      .reduce((sum, cell) => sum + cell.qty, 0);
 
     const availableRem = Math.max(0, trueRemainingFor(order) - currentAllocated);
 
@@ -1142,20 +1161,24 @@ const DailyPlanCreate: React.FC = () => {
       setHoverKey(""); setDraggingId(""); return;
     }
 
-    // Allocate ONLY this specific shift with up to capacity
+    // Allocate ONLY this specific shift with up to capacity, appending to existing shift items
     const shiftQty = Math.min(availableRem, order.capacityPerShift);
-    const existingSeqCount = Object.values(boardMap).filter(
-      (cell) => cell.orderId === order.id && (!targetAssignment || cell !== targetAssignment)
-    ).length;
+    const existingSeqCount = Object.values(boardMap)
+      .flat()
+      .filter((cell) => cell.orderId === order.id)
+      .length;
 
-    nextMap[targetKey] = {
-      orderId: order.id,
-      productName: order.productName,
-      qty: shiftQty,
-      targetQty: order.targetQty,
-      color: order.color,
-      seqNo: existingSeqCount + 1,
-    };
+    nextMap[targetKey] = [
+      ...targetList,
+      {
+        orderId: order.id,
+        productName: order.productName,
+        qty: shiftQty,
+        targetQty: order.targetQty,
+        color: order.color,
+        seqNo: existingSeqCount + 1,
+      },
+    ];
 
     setBoardMap(nextMap);
     setHoverKey("");
@@ -1230,13 +1253,19 @@ const DailyPlanCreate: React.FC = () => {
   const handleClearOrderGroup = (orderId: string) => {
     let hadLocked = false;
     setBoardMap((prev) => {
-      const next = { ...prev };
-      Object.keys(next).forEach((k) => {
-        if (next[k as CellKey].orderId !== orderId) return;
+      const next: Record<CellKey, CellAssignment[]> = {};
+      Object.entries(prev).forEach(([k, list]) => {
+        const hasOrder = list.some((a) => a.orderId === orderId);
+        if (!hasOrder) {
+          next[k as CellKey] = list;
+          return;
+        }
         if (lockedCellKeys.has(k as CellKey)) {
           hadLocked = true; // keep locked cells intact
+          next[k as CellKey] = list;
         } else {
-          delete next[k as CellKey];
+          const remaining = list.filter((a) => a.orderId !== orderId);
+          if (remaining.length > 0) next[k as CellKey] = remaining;
         }
       });
       return next;
@@ -1247,7 +1276,7 @@ const DailyPlanCreate: React.FC = () => {
     if (hoveredOrderId === orderId) setHoveredOrderId("");
   };
 
-  const handleClear = (key: CellKey) => {
+  const handleClear = (key: CellKey, orderId?: string) => {
     // Safety guard: locked cells should never reach here (DropCell hides the X button),
     // but we double-check to prevent bypassing the lock via keyboard or other means.
     if (lockedCellKeys.has(key)) {
@@ -1256,7 +1285,13 @@ const DailyPlanCreate: React.FC = () => {
     }
     setBoardMap((prev) => {
       const next = { ...prev };
-      delete next[key];
+      if (!orderId) {
+        delete next[key];
+      } else {
+        const remaining = (next[key] || []).filter((a) => a.orderId !== orderId);
+        if (remaining.length > 0) next[key] = remaining;
+        else delete next[key];
+      }
       return next;
     });
   };
@@ -1280,19 +1315,19 @@ const DailyPlanCreate: React.FC = () => {
   }, []);
 
   const buildPlanItems = useCallback(() => {
-    return Object.entries(boardMap).map(([key, cell]) => {
+    return Object.entries(boardMap).flatMap(([key, list]) => {
       const parts     = key.split("__");
       const machineId = parts[0];
       const dayName   = parts[1] as DayName;
       const slotCode  = parts[2] as ShiftSlot;
       const date      = dayDates[dayName];
-      return {
+      return (list || []).map((cell) => ({
         productionOrderId: cell.orderId,
         machineId,
         shiftId:           getShiftId(slotCode),
         productionDate:    date,
         plannedQty:        cell.qty,
-      };
+      }));
     });
   }, [boardMap, dayDates, getShiftId]);
 
@@ -1332,7 +1367,7 @@ const DailyPlanCreate: React.FC = () => {
   // ── Stats ─────────────────────────────────────────────────────────────────
   const totalPlanned   = Object.keys(boardMap).length;
   const totalShifts    = machines.length * 12;
-  const fullyDone      = productionOrders.filter((o) => remainingFor(o) <= 0).length;
+  const fullyDone      = productionOrders.filter((o) => o.producedQty >= o.targetQty || o.isStopped).length;
   const hasUnallocated = productionOrders.some((o) => remainingFor(o) > 0);
   const carriedForwardCount = productionOrders.filter(
     (o) => remainingFor(o) > 0 && isCarriedForward(o)
@@ -1483,7 +1518,7 @@ const DailyPlanCreate: React.FC = () => {
                 {machines.map(({ machineId, machineName }, rowIdx) => {
                   const filledCells = DAY_NAMES.flatMap((d) =>
                     SHIFT_SLOTS.map(({ code }) => cellKey(machineId, d, code as ShiftSlot))
-                  ).filter((k) => boardMap[k]).length;
+                  ).filter((k) => (boardMap[k]?.length ?? 0) > 0).length;
                   const utilPct = Math.round((filledCells / 12) * 100);
 
                   const rowBg = rowIdx % 2 === 0 ? "var(--card)" : "color-mix(in srgb, var(--card) 65%, transparent)";
@@ -1504,10 +1539,9 @@ const DailyPlanCreate: React.FC = () => {
                       </td>
                       {filteredDays.flatMap((day) =>
                         SHIFT_SLOTS.map(({ code }) => {
-                          const key        = cellKey(machineId, day, code as ShiftSlot);
-                          const assignment = boardMap[key] ?? null;
-                          const isGroupHov = !!(assignment && hoveredOrderId === assignment.orderId);
-                          const isLocked   = Boolean(assignment && lockedCellKeys.has(key));
+                          const key         = cellKey(machineId, day, code as ShiftSlot);
+                          const assignments = boardMap[key] ?? [];
+                          const isLocked    = assignments.length > 0 && lockedCellKeys.has(key);
                           return (
                             <td
                               key={key}
@@ -1516,19 +1550,18 @@ const DailyPlanCreate: React.FC = () => {
                               title={isLocked ? "Production started, cannot be changed" : undefined}
                             >
                               <DropCell
-                                assignment={assignment}
+                                assignments={assignments}
                                 cellKeyStr={key}
                                 isOver={hoverKey === key}
-                                isGroupHovered={isGroupHov}
+                                hoveredOrderId={hoveredOrderId}
                                 draggingOrderId={draggingId}
                                 isLocked={isLocked}
                                 onDragEnter={handleDragEnter(machineId, key)}
                                 onDragOver={handleDragOver(machineId, key)}
                                 onDrop={handleDrop(machineId, day, code as ShiftSlot)}
                                 onDragLeave={handleDragLeave(key)}
-                                onClear={() => handleClear(key)}
-                                onMouseEnter={() => assignment && setHoveredOrderId(assignment.orderId)}
-                                onMouseLeave={() => setHoveredOrderId("")}
+                                onClear={(orderId) => handleClear(key, orderId)}
+                                onHoverOrder={setHoveredOrderId}
                                 onDragStartAssignment={setDraggingId}
                                 onDragEndAssignment={() => { setDraggingId(""); setHoverKey(""); }}
                               />
@@ -1616,7 +1649,7 @@ const DailyPlanCreate: React.FC = () => {
           {!loadingOrders && (
             <div className="p-3 flex flex-col gap-3">
               {displayedMachineGroups.map(({ machine, orders }) => {
-                const machineDone = orders.filter((o) => remainingFor(o) <= 0).length;
+                const machineDone = orders.filter((o) => o.producedQty >= o.targetQty || o.isStopped).length;
                 const allDone = machineDone === orders.length;
                 return (
                   <div key={machine.machineId} className="bg-card-2/60 border border-line rounded-xl overflow-hidden shadow-xs flex flex-col">

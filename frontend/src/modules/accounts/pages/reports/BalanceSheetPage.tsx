@@ -176,13 +176,7 @@ const BalanceSheetPage: React.FC = () => {
     return m;
   }, [ledgers]);
 
-  // Drill helper — sends the operator into the appropriate ledger
-  // statement view. Group headers open the "Group of Accounts" ledger;
-  // sub-item rows open the "One Account" ledger for that specific code.
-  const drillGroup = useCallback((groupName: string) => {
-    if (!groupName) return;
-    navigate(`/accounts/ledger-statement?fmt=std&mode=group&grp=${encodeURIComponent(groupName)}&from=${startDate}&to=${endDate}`);
-  }, [navigate, startDate, endDate]);
+  // Drill into a specific account's ledger statement.
   const drillItem = useCallback((code: string) => {
     const l = ledgerByCode.get(code);
     if (!l) return;
@@ -289,23 +283,36 @@ const BalanceSheetPage: React.FC = () => {
   const navRef = useRef(nav);
   useEffect(() => { navRef.current = nav; }, [nav]);
 
+  // Per-side accordion: set of group names that are currently expanded.
+  const [expandedGroups, setExpandedGroups] = useState<{ L: Set<string>; R: Set<string> }>({
+    L: new Set(),
+    R: new Set(),
+  });
+  const toggleGroup = useCallback((side: Side, groupName: string) => {
+    setExpandedGroups(prev => {
+      const s = new Set(prev[side]);
+      if (s.has(groupName)) s.delete(groupName); else s.add(groupName);
+      return { ...prev, [side]: s };
+    });
+  }, []);
+
   // Build the per-side flat row lists (used for both keyboard bounds AND for
   // rendering). Kept here (not inside the render) so length is available for
   // key handlers without re-computing.
   type FlatRow = { kind: "group" | "item"; name: string; balance: number; code?: string };
   const { leftRows, rightRows } = useMemo(() => {
     if (!view) return { leftRows: [] as FlatRow[], rightRows: [] as FlatRow[] };
-    const expand = (g: { group: string; items: BSItem[]; groupTotal: number }): FlatRow[] => [
+    const makeExpand = (side: Side) => (g: { group: string; items: BSItem[]; groupTotal: number }): FlatRow[] => [
       { kind: "group", name: g.group, balance: g.groupTotal },
-      ...(options.showSecondLevelGroups
+      ...(options.showSecondLevelGroups && expandedGroups[side].has(g.group)
         ? g.items.map((i) => ({ kind: "item" as const, name: i.name, balance: i.balance, code: i.code }))
         : []),
     ];
     return {
-      leftRows: view.leftGroups.flatMap(expand),
-      rightRows: view.rightGroups.flatMap(expand),
+      leftRows: view.leftGroups.flatMap(makeExpand("L")),
+      rightRows: view.rightGroups.flatMap(makeExpand("R")),
     };
-  }, [view, options.showSecondLevelGroups]);
+  }, [view, options.showSecondLevelGroups, expandedGroups]);
 
   // Auto-select first row when table becomes visible.
   useEffect(() => {
@@ -345,18 +352,16 @@ const BalanceSheetPage: React.FC = () => {
       else if (e.key === "PageDown") { e.preventDefault(); setNav({ ...cur, idx: Math.min(cur.idx + 10, maxIdx) }); }
       else if (e.key === "PageUp") { e.preventDefault(); setNav({ ...cur, idx: Math.max(cur.idx - 10, 0) }); }
       else if (e.key === "Enter" && cur.idx >= 0) {
-        // Drill into the highlighted row: group header → group ledger,
-        // sub-item → one ledger. Same behaviour as double-click on the row.
         e.preventDefault();
         const row = (cur.side === "L" ? leftRows : rightRows)[cur.idx];
         if (!row) return;
-        if (row.kind === "group") drillGroup(row.name);
+        if (row.kind === "group") toggleGroup(cur.side, row.name);
         else if (row.kind === "item" && row.code) drillItem(row.code);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [showOptionsDialog, leftRows, rightRows, drillGroup, drillItem]);
+  }, [showOptionsDialog, leftRows, rightRows, toggleGroup, drillItem]);
 
   // ─── Export / Print ─────────────────────────────────────────────────
   const handlePrint = () => window.print();
@@ -496,20 +501,21 @@ const BalanceSheetPage: React.FC = () => {
                         ? (L!.balance >= 0 ? "text-emerald-600" : "text-red-600")
                         : "text-ink";
 
-                      // Click handlers — single click selects (highlight),
-                      // double click drills into the ledger statement.
-                      const onLClick = () => setNav({ side: "L", idx: i });
-                      const onLDbl = () => {
+                      // Click: group header → expand/collapse; item → drill into ledger.
+                      const onLClick = () => {
+                        setNav({ side: "L", idx: i });
                         if (!L) return;
-                        if (L.kind === "group") drillGroup(L.name);
+                        if (L.kind === "group") toggleGroup("L", L.name);
                         else if (L.kind === "item" && L.code) drillItem(L.code);
                       };
-                      const onRClick = () => setNav({ side: "R", idx: i });
-                      const onRDbl = () => {
+                      const onLDbl = onLClick;
+                      const onRClick = () => {
+                        setNav({ side: "R", idx: i });
                         if (!R) return;
-                        if (R.kind === "group") drillGroup(R.name);
+                        if (R.kind === "group") toggleGroup("R", R.name);
                         else if (R.kind === "item" && R.code) drillItem(R.code);
                       };
+                      const onRDbl = onRClick;
 
                       rows.push(
                         <tr key={`row-${i}`} className="border-b border-line-soft/60 hover:bg-card-2/40">
@@ -520,14 +526,19 @@ const BalanceSheetPage: React.FC = () => {
                                 data-bs-row={`L-${i}`}
                                 onClick={onLClick}
                                 onDoubleClick={onLDbl}
-                                title="Double-click (or Enter) to drill into ledger"
+                                title={L.kind === "group" ? (expandedGroups.L.has(L.name) ? "Click to collapse" : "Click to expand") : "Click to drill into ledger"}
                                 className={`px-3 py-0.5 text-[13px] border-r border-line-soft/50 cursor-pointer ${
                                   L.kind === "group"
                                     ? `font-bold uppercase ${isLPnl ? lPnlClass : "text-ink"}`
                                     : "pl-6 text-ink-muted"
                                 } ${lHl ? "bg-black text-white" : ""}`}
                               >
-                                {L.name}
+                                {L.kind === "group" && options.showSecondLevelGroups ? (
+                                  <span className="flex items-center gap-1.5">
+                                    <span className="text-[9px] opacity-60">{expandedGroups.L.has(L.name) ? "▼" : "▶"}</span>
+                                    {L.name}
+                                  </span>
+                                ) : L.name}
                               </td>
                               <td
                                 onClick={onLClick}
@@ -554,14 +565,19 @@ const BalanceSheetPage: React.FC = () => {
                                 data-bs-row={`R-${i}`}
                                 onClick={onRClick}
                                 onDoubleClick={onRDbl}
-                                title="Double-click (or Enter) to drill into ledger"
+                                title={R.kind === "group" ? (expandedGroups.R.has(R.name) ? "Click to collapse" : "Click to expand") : "Click to drill into ledger"}
                                 className={`px-3 py-0.5 text-[13px] border-r border-line-soft/50 cursor-pointer ${
                                   R.kind === "group"
                                     ? "font-bold uppercase text-ink"
                                     : "pl-6 text-ink-muted"
                                 } ${rHl ? "bg-black text-white" : ""}`}
                               >
-                                {R.name}
+                                {R.kind === "group" && options.showSecondLevelGroups ? (
+                                  <span className="flex items-center gap-1.5">
+                                    <span className="text-[9px] opacity-60">{expandedGroups.R.has(R.name) ? "▼" : "▶"}</span>
+                                    {R.name}
+                                  </span>
+                                ) : R.name}
                               </td>
                               <td
                                 onClick={onRClick}
@@ -624,7 +640,7 @@ const BalanceSheetPage: React.FC = () => {
 
               <div className="px-3 py-1 text-[13px] text-ink-subtle italic border-t border-line bg-card-2/40 flex items-center gap-3 shrink-0">
                 <span><kbd className="px-1 border border-line rounded bg-card">↑ ↓ ← →</kbd> nav</span>
-                <span><kbd className="px-1 border border-line rounded bg-card">Enter</kbd> drill into ledger</span>
+                <span><kbd className="px-1 border border-line rounded bg-card">Enter</kbd> expand / drill into ledger</span>
                 <span><kbd className="px-1 border border-line rounded bg-card">Home / End</kbd> jump</span>
                 <span><kbd className="px-1 border border-line rounded bg-card">Esc</kbd> filters</span>
               </div>

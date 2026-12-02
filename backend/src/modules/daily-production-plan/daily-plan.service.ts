@@ -136,23 +136,6 @@ class DailyPlanService {
         throw new ApiError(409, `Machine ${data.machineId} is already scheduled with production order ${data.productionOrderId} on shift ${data.shiftId} for date ${data.productionDate}`);
       }
 
-      // Cross-PO double-booking check: machine cannot be assigned to two DIFFERENT production orders on the same shift+date
-      const crossPoConflict = await tx.dailyProductionPlan.count({
-        where: {
-          productionDate: prodDate,
-          machineId: data.machineId,
-          shiftId: data.shiftId,
-          productionOrderId: { not: data.productionOrderId },
-          status: { notIn: ["CANCELLED", "COMPLETED", "STOPPED", "SHORT_CLOSED"] },
-        },
-      });
-      if (crossPoConflict > 0) {
-        throw new ApiError(
-          409,
-          `Machine ${data.machineId} is already assigned to another Production Order on shift ${data.shiftId} for ${data.productionDate}. A machine can only run one Production Order per shift.`
-        );
-      }
-
       const nextId = await this.generateNextDailyPlanId(tx);
 
       const created = await dailyPlanRepository.create(
@@ -282,24 +265,6 @@ class DailyPlanService {
         throw new ApiError(
           409,
           `Machine ${checkMachineId} is already scheduled with production order ${checkProductionOrderId} on shift ${checkShiftId} for date ${prodDate.toISOString().split("T")[0]}`
-        );
-      }
-
-      // Cross-PO double-booking check on update: machine cannot switch to a slot occupied by another PO
-      const crossPoConflict = await tx.dailyProductionPlan.count({
-        where: {
-          productionDate: prodDate,
-          machineId: checkMachineId,
-          shiftId: checkShiftId,
-          productionOrderId: { not: checkProductionOrderId },
-          dailyPlanId: { not: dailyPlanId },
-          status: { notIn: ["CANCELLED", "COMPLETED", "STOPPED", "SHORT_CLOSED"] },
-        },
-      });
-      if (crossPoConflict > 0) {
-        throw new ApiError(
-          409,
-          `Machine ${checkMachineId} is already assigned to another Production Order on shift ${checkShiftId} for ${prodDate.toISOString().split("T")[0]}. A machine can only run one Production Order per shift.`
         );
       }
 
