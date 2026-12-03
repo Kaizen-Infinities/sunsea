@@ -314,8 +314,9 @@ const DailyReportPage: React.FC = () => {
       const rejectedPcs = hpTotalReject;
       const perfectPcs = Math.max(0, actualProduction - rejectedPcs);
       const pendingQty = Math.max(0, plannedCapacity - actualProduction);
+      const product = plan.product || plan.productionOrder?.productItem;
       const efficiency = plannedCapacity > 0 ? (perfectPcs / plannedCapacity) * 100 : 0;
-      
+
       const { statusText, customColor } = getPlanStatusInfo(plannedCapacity, perfectPcs);
       const status = plannedCapacity > 0 ? statusText : (actualProduction > 0 ? statusText : "—");
 
@@ -337,7 +338,6 @@ const DailyReportPage: React.FC = () => {
 
       const mId = plan.machineId || plan.machineMachineId || machineName;
 
-      const product = plan.product || plan.productionOrder?.productItem;
       const productName = product?.productName || "Unknown Product";
       const productCode = product?.productCode || "";
       const uom = product?.uom?.uomName || product?.uom || "Pcs";

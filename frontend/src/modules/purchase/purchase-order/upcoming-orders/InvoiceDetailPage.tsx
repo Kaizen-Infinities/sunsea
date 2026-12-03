@@ -173,6 +173,7 @@ const InvoiceDetailPage: React.FC = () => {
     const lastF2AtRef = useRef(0);
     const savingRef = useRef(false);
     const showPrintModalRef = useRef(false);
+    const printModalDialogRef = useRef<HTMLDivElement>(null);
     const handleF2Ref = useRef<() => void>(() => {});
     const [supplierLiveBalance, setSupplierLiveBalance] = useState<{ amount: number; type: string } | null>(null);
     const isInterState = useMemo(() => {
@@ -1455,17 +1456,60 @@ const InvoiceDetailPage: React.FC = () => {
     useEffect(() => { savingRef.current = saving; }, [saving]);
     useEffect(() => { showPrintModalRef.current = showPrintModal; }, [showPrintModal]);
 
+    // Auto-focus Print button & handle Enter / Arrow / Tab / Escape inside Purchase Invoice Print Preview Modal
     useEffect(() => {
         if (!showPrintModal) return;
-        const handleEsc = (e: KeyboardEvent) => {
+        const focusTimer = setTimeout(() => {
+            const printBtn = printModalDialogRef.current?.querySelector<HTMLButtonElement>("[data-grn-print-btn]");
+            printBtn?.focus();
+        }, 50);
+
+        const handlePrintModalKeys = (e: KeyboardEvent) => {
             if (e.key === "Escape") {
                 e.preventDefault();
                 e.stopPropagation();
+                e.stopImmediatePropagation();
                 setShowPrintModal(false);
+                return;
+            }
+            const target = e.target as HTMLElement | null;
+            if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) {
+                return;
+            }
+            if (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "Tab") {
+                const btns = Array.from(
+                    printModalDialogRef.current?.querySelectorAll<HTMLButtonElement>("button:not([disabled])") ?? []
+                );
+                if (btns.length === 0) return;
+                e.preventDefault();
+                e.stopPropagation();
+                e.stopImmediatePropagation();
+                const idx = btns.indexOf(document.activeElement as HTMLButtonElement);
+                const prev = e.key === "ArrowLeft" || (e.key === "Tab" && e.shiftKey);
+                const nextIdx = prev
+                    ? (idx <= 0 ? btns.length - 1 : idx - 1)
+                    : (idx === -1 || idx >= btns.length - 1 ? 0 : idx + 1);
+                btns[nextIdx].focus();
+            } else if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                e.stopPropagation();
+                e.stopImmediatePropagation();
+                const active = document.activeElement as HTMLElement | null;
+                if (active && printModalDialogRef.current?.contains(active) && active.tagName === "BUTTON") {
+                    (active as HTMLButtonElement).click();
+                } else {
+                    const printBtn = printModalDialogRef.current?.querySelector<HTMLButtonElement>("[data-grn-print-btn]");
+                    if (printBtn) printBtn.click();
+                    else window.print();
+                }
             }
         };
-        window.addEventListener("keydown", handleEsc, true);
-        return () => window.removeEventListener("keydown", handleEsc, true);
+
+        window.addEventListener("keydown", handlePrintModalKeys, true);
+        return () => {
+            clearTimeout(focusTimer);
+            window.removeEventListener("keydown", handlePrintModalKeys, true);
+        };
     }, [showPrintModal]);
 
     const focusBillSundryTable = useCallback(() => {
@@ -1515,22 +1559,38 @@ const InvoiceDetailPage: React.FC = () => {
 
     handleF2Ref.current = () => {
         const now = performance.now();
-        if (now - lastF2AtRef.current < 100) return;
+        if (now - lastF2AtRef.current < 150) return;
         lastF2AtRef.current = now;
 
-        if (savingRef.current || showPrintModalRef.current) return;
+        if (savingRef.current) return;
+
+        // 4th F2 (inside Print Preview Modal): click Print button
+        if (showPrintModalRef.current) {
+            const printBtn = printModalDialogRef.current?.querySelector<HTMLButtonElement>("[data-grn-print-btn]");
+            if (printBtn) {
+                printBtn.click();
+            } else {
+                window.print();
+            }
+            return;
+        }
 
         // 3rd F2: Open print preview for saved Purchase Invoice
         if (f2SavedRef.current) {
             window.dispatchEvent(new CustomEvent("sunsea:close-autocompletes"));
+            requestAnimationFrame(() => window.dispatchEvent(new CustomEvent("sunsea:close-autocompletes")));
             handleOpenPrintPreview();
             return;
         }
 
-        // 1st F2 (when cursor is inside Invoice Items): move focus to Bill Sundry table
+        // 1st F2 (unless already inside Bill Sundry): move focus to Bill Sundry table first
         const activeEl = document.activeElement as HTMLElement | null;
-        const isInItems = Boolean(itemsTableRef.current && activeEl && itemsTableRef.current.contains(activeEl));
-        if (isInItems && !f2MovedToSundryRef.current) {
+        const isInSundry = Boolean(
+            sundryTableRef.current &&
+            activeEl &&
+            (sundryTableRef.current.contains(activeEl) || activeEl.getAttribute("name")?.includes("sundry"))
+        );
+        if (!f2MovedToSundryRef.current && !isInSundry) {
             f2MovedToSundryRef.current = true;
             focusBillSundryTable();
             return;
@@ -1538,6 +1598,7 @@ const InvoiceDetailPage: React.FC = () => {
 
         // 2nd F2 (or F2 after Bill Sundry): save without clearing form
         window.dispatchEvent(new CustomEvent("sunsea:close-autocompletes"));
+        requestAnimationFrame(() => window.dispatchEvent(new CustomEvent("sunsea:close-autocompletes")));
         handleSubmit(undefined, { preserveForm: true });
     };
 
@@ -2210,7 +2271,10 @@ const InvoiceDetailPage: React.FC = () => {
                             onClick={() => setShowPrintModal(false)}
                         />
                         <div className="flex min-h-full items-end justify-center p-4 text-center sm:items-center sm:p-0">
-                            <div className="relative transform overflow-hidden rounded-2xl bg-card text-left shadow-xl transition-all sm:my-8 sm:w-full sm:max-w-4xl">
+                            <div
+                                ref={printModalDialogRef}
+                                className="relative transform overflow-hidden rounded-2xl bg-card text-left shadow-xl transition-all sm:my-8 sm:w-full sm:max-w-4xl"
+                            >
                                 {/* Header */}
                                 <div className="px-6 py-4 border-b border-line-soft flex items-center justify-between">
                                     <h3 className="text-lg font-bold text-ink">
@@ -2233,6 +2297,7 @@ const InvoiceDetailPage: React.FC = () => {
                                 {/* Footer */}
                                 <div className="px-6 py-4 border-t border-line-soft bg-card-2 flex items-center justify-end gap-2">
                                     <CustomButton
+                                        data-grn-print-btn="true"
                                         text="Print"
                                         icon={FaPrint}
                                         onClick={() => window.print()}

@@ -432,11 +432,11 @@ const ContraVoucherPage: React.FC = () => {
               </thead>
               <tbody>
                 {flatRows.map(({ voucher, item, itemIdx, isFirst }, rowIdx) => {
-                  const ledger = item.debitLedger || item.creditLedger;
+                  const ledger = item.creditLedger || item.debitLedger;
                   const accountLabel =
                     applied.accountShownBy === "Code" ? ledger?.code : ledger?.name;
-                  const dr = Number(item.debitAmount || 0);
-                  const cr = Number(item.creditAmount || 0);
+                  const dr = Number(item.creditAmount || 0);
+                  const cr = Number(item.debitAmount || 0);
                   const isChecked = selectedIds.has(voucher.id);
                   // Cell ring — only shown on the isFirst row of the currently
                   // selected voucher, on the active column. Applies across all

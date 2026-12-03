@@ -450,12 +450,12 @@ const TrialBalancePage: React.FC = () => {
                         <tr
                           key={r.ledgerId}
                           data-tb-row={i}
-                          onClick={() => setRowIdx(i)}
-                          onDoubleClick={() =>
-                            navigate(`/accounts/ledger-statement?fmt=std&mode=one&acc=${r.ledgerId}&from=${asOnDate}&to=${asOnDate}`)
-                          }
+                          onClick={() => {
+                            setRowIdx(i);
+                            navigate(`/accounts/ledger-statement?fmt=std&mode=one&acc=${r.ledgerId}&from=${asOnDate}&to=${asOnDate}`);
+                          }}
                           className="border-b border-line-soft/60 hover:bg-card-2/40 cursor-pointer"
-                          title="Double-click (or Enter) to drill into ledger statement"
+                          title="Click (or Enter) to drill into ledger statement"
                         >
                           <td onClick={clickFor(accCol)} className={`px-3 py-0.5 text-[13px] border-r border-line-soft/50 uppercase ${rowCls}${ringFor(accCol)}`}>
                             {options.accountBy === "code" ? r.code : r.name}

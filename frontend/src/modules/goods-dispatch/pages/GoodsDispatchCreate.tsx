@@ -564,11 +564,11 @@ const GoodsDispatchCreate: React.FC = () => {
       </div>
 
       {/* ── Body ────────────────────────────────────────────────────────── */}
-      <div className="flex-1 overflow-auto flex flex-col">
+      <div className="flex-1 min-h-0 overflow-hidden flex flex-col">
 
-        {/* SECTION 1 — Production Orders */}
-        <div className="border-b border-line shrink-0">
-          <div className="flex items-center justify-between px-6 py-2.5 bg-card-2/50 border-b border-line">
+        {/* SECTION 1 — Production Orders (scrollable, max 40% viewport) */}
+        <div className="border-b border-line flex flex-col shrink-0" style={{ maxHeight: "clamp(180px, 38vh, 420px)" }}>
+          <div className="flex items-center justify-between px-6 py-2.5 bg-card-2/50 border-b border-line shrink-0">
             <div className="flex items-center gap-2">
               <span className="text-[11px] font-extrabold text-ink-subtle uppercase tracking-widest">Production Orders</span>
             </div>
@@ -578,20 +578,23 @@ const GoodsDispatchCreate: React.FC = () => {
               </span>
             )}
           </div>
-          <DataTable
-            columns={combinedColumns}
-            data={filteredEligibleOrders}
-            loading={loading}
-            rowKey={(item) => item.productionOrderId}
-            emptyMessage="No eligible production orders available for dispatch."
-            minHeightClassName=""
-            density="default"
-            rowClassName={() => "hover:bg-card-2/40 transition-colors"}
-          />
+          <div className="overflow-y-auto flex-1 min-h-0">
+            <DataTable
+              columns={combinedColumns}
+              data={filteredEligibleOrders}
+              loading={loading}
+              rowKey={(item) => item.productionOrderId}
+              emptyMessage="No eligible production orders available for dispatch."
+              minHeightClassName=""
+              maxHeightClassName=""
+              density="default"
+              rowClassName={() => "hover:bg-card-2/40 transition-colors"}
+            />
+          </div>
         </div>
 
-        {/* SECTION 2 — Vehicle & Dispatch Details */}
-        <div className="shrink-0">
+        {/* SECTION 2 — Vehicle & Dispatch Details (scrollable remainder) */}
+        <div className="flex-1 min-h-0 overflow-y-auto">
           <div className="flex items-center gap-2 px-6 py-2.5 bg-card-2/50 border-b border-line">
             <span className="text-[11px] font-extrabold text-ink-subtle uppercase tracking-widest">Vehicle & Dispatch Details</span>
           </div>

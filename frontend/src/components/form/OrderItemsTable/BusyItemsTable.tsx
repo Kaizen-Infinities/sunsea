@@ -240,6 +240,10 @@ function BusyItemsTable<T extends Record<string, any>>({
             }
             return true;
           }
+          if (r >= rows.length && cell.tabIndex >= 0) {
+            cell.focus();
+            return true;
+          }
         }
         if (direction === "right") {
           targetCol++;
@@ -255,7 +259,7 @@ function BusyItemsTable<T extends Record<string, any>>({
       setTimeout(doFocus, 30);
       setTimeout(doFocus, 80);
     }
-  }, [columns.length]);
+  }, [columns.length, rows.length]);
 
   const onKey = useCallback((e: React.KeyboardEvent) => {
     const tgt = e.target as HTMLElement;
@@ -285,11 +289,13 @@ function BusyItemsTable<T extends Record<string, any>>({
       return;
     }
 
-    // If inside an autocomplete dropdown (open or closed), let AutocompleteInput handle dropdown keys
-    if (tgt.closest("[data-autocomplete]") || tgt.closest("[data-dropdown-open='true']")) {
+    // If an autocomplete dropdown is open, let AutocompleteInput handle dropdown keys;
+    // when closed, still let it handle open/enter keys while allowing ArrowUp to exit/move up.
+    const isAutocompleteOpen = Boolean(tgt.closest("[data-dropdown-open='true']"));
+    if (isAutocompleteOpen || tgt.closest("[data-autocomplete]")) {
       if (
         e.key === "ArrowDown" ||
-        e.key === "ArrowUp" ||
+        (e.key === "ArrowUp" && isAutocompleteOpen) ||
         e.key === "Enter" ||
         e.key === " " ||
         e.key === "F2" ||
@@ -349,14 +355,18 @@ function BusyItemsTable<T extends Record<string, any>>({
             return;
           }
         }
+        e.preventDefault();
+        e.stopPropagation();
         if (c > 0) {
-          e.preventDefault();
-          e.stopPropagation();
-          focus(r, c - 1);
+          focus(r, c - 1, "left");
         } else if (r > 0) {
-          e.preventDefault();
-          e.stopPropagation();
-          focus(r - 1, lastEditableCol);
+          focus(r - 1, lastEditableCol, "left");
+        } else {
+          const prevField = propGetFieldBefore ? propGetFieldBefore() : getFieldBeforeTable(tableRef.current);
+          if (prevField) {
+            prevField.focus();
+            try { (prevField as HTMLInputElement).select?.(); } catch {}
+          }
         }
         return;
       }

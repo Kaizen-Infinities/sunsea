@@ -54,10 +54,11 @@ const parseStatuses = (val: unknown): SalesOrderStatus[] | undefined => {
     if (!val) return undefined;
     let list: string[] = [];
     if (Array.isArray(val)) {
-        list = val.map((s) => String(s).trim().toUpperCase());
+        list = val.flatMap((s) => String(s).split(",")).map((s) => s.trim().toUpperCase()).filter(Boolean);
     } else if (typeof val === "string") {
-        list = val.split(",").map((s) => s.trim().toUpperCase());
+        list = val.split(",").map((s) => s.trim().toUpperCase()).filter(Boolean);
     }
+    if (list.includes("ALL")) return undefined;
     const valid = list.filter((s) => SalesOrderStatusEnum.options.includes(s as any));
     return valid.length > 0 ? (valid as SalesOrderStatus[]) : undefined;
 };
