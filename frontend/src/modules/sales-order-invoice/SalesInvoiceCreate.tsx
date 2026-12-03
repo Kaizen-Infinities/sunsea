@@ -258,6 +258,7 @@ const SalesInvoiceForm: React.FC = () => {
   const [discountType, setDiscountType] = useState<string>("PERCENT");
   const [discountValue, setDiscountValue] = useState<string>("0.00");
   const [originalInvoiceAmount, setOriginalInvoiceAmount] = useState<number>(0);
+  const [originalLineQtys, setOriginalLineQtys] = useState<Record<string, number>>({});
   const [billingAddress, setBillingAddress] = useState({ line1: "", city: "", state: "", pincode: "" });
   const [customerAddresses, setCustomerAddresses] = useState<any[]>([]);
   const [selectedShippingIdx, setSelectedShippingIdx] = useState<number>(0);
@@ -517,6 +518,7 @@ const SalesInvoiceForm: React.FC = () => {
 
         if (invoice.items?.length > 0) {
           const newExcluded: Record<string, Set<string>> = {};
+          const origQtys: Record<string, number> = {};
           let parsedNarration: any = {};
           try {
             if (invoice.narration) parsedNarration = JSON.parse(invoice.narration);
@@ -525,6 +527,8 @@ const SalesInvoiceForm: React.FC = () => {
           const loadedLines = invoice.items.map((item: any) => {
             const lineId = crypto.randomUUID();
             const itemId = String(item.productId || "");
+            const qty = Number(item.quantity) || 0;
+            if (itemId) origQtys[itemId] = (origQtys[itemId] || 0) + qty;
 
             if (parsedNarration.__excludedComponents__ && parsedNarration.__excludedComponents__[itemId]) {
               newExcluded[lineId] = new Set(parsedNarration.__excludedComponents__[itemId]);
@@ -549,6 +553,7 @@ const SalesInvoiceForm: React.FC = () => {
           });
           setLines(loadedLines);
           setExcludedComponents(newExcluded);
+          setOriginalLineQtys(origQtys);
         }
         setChargeRows(parseChargeRowsFromNarration((invoice as any).narration));
 
@@ -983,6 +988,23 @@ const SalesInvoiceForm: React.FC = () => {
     return product.defaultRate;
   }, [customersRaw, customerId]);
 
+  const getComponentGradePrice = useCallback((comp: any): number => {
+    const compId = String(comp?.componentProductId || comp?.componentProduct?.id || "");
+    const itemOpt = items.find((i) => i.id === compId);
+    if (itemOpt) return getGradeRate(itemOpt);
+
+    const cp = comp?.componentProduct;
+    if (!cp) return 0;
+    const fallbackOpt: ItemOption = {
+      id: compId,
+      name: cp.productName || "",
+      defaultRate: Number(cp.rate) || Number(cp.b2b) || Number(cp.mrp) || 0,
+      gstRate: Number(cp.gstRate) || 0,
+      gradeRates: cp.gradeRates && typeof cp.gradeRates === "object" ? cp.gradeRates : null,
+    };
+    return getGradeRate(fallbackOpt);
+  }, [items, getGradeRate]);
+
   // ---- Line item handlers ----
   const recalcLine = (line: InvoiceLineItem): InvoiceLineItem => {
     const amount = line.qty * line.rate;
@@ -1050,16 +1072,30 @@ const SalesInvoiceForm: React.FC = () => {
     setLines((prev) =>
       prev.map((line) => {
         if (!line.itemId || line.fromOrder) return line;
-        const product = items.find((i) => i.id === line.itemId);
-        if (!product) return line;
-        const newRate = getGradeRate(product);
+        const sp = salesProducts.find((s: any) => String(s.id) === line.itemId);
+        let newRate: number | null = null;
+        if (sp) {
+          const spComps = SP_COMPONENTS(sp);
+          if (spComps.length > 0) {
+            const excl = excludedComponents[line.id];
+            newRate = spComps.reduce((sum: number, c: any) => {
+              if (excl?.has(String(c.componentProductId))) return sum;
+              return sum + getComponentGradePrice(c) * Number(c.quantity || 1);
+            }, 0);
+          }
+        }
+        if (newRate === null) {
+          const product = items.find((i) => i.id === line.itemId);
+          if (!product) return line;
+          newRate = getGradeRate(product);
+        }
         const amount = line.qty * newRate;
         const taxableAmount = amount - (line.discountAmount || 0);
         const taxAmount = (taxableAmount * line.taxPercent) / 100;
         return { ...line, rate: newRate, amount, taxAmount, total: taxableAmount + taxAmount };
       })
     );
-  }, [customerId, items, getGradeRate]);
+  }, [customerId, items, salesProducts, excludedComponents, getGradeRate, getComponentGradePrice]);
 
   // ---- Auto-calculate due date from customer creditDays ----
   useEffect(() => {
@@ -1162,23 +1198,48 @@ const SalesInvoiceForm: React.FC = () => {
   }, [customersRaw, customerId, totals.grandTotal, isEditMode, originalInvoiceAmount]);
 
   // ---- Validation ----
-  const validate = (): boolean => {
+  const getValidationErrors = (): Record<string, string> => {
     const errs: Record<string, string> = {};
     if (!customerId) errs.customerId = "Customer is required";
     if (!invoiceDate) errs.invoiceDate = "Invoice date is required";
     const hasValidLine = lines.some((l) => l.itemId && l.qty > 0);
     if (!hasValidLine) errs.lines = "Add at least one item with quantity greater than 0";
+    const lowStockMessages: string[] = [];
     for (const l of lines) {
       if (l.itemId && l.qty > 0) {
-        const available = stockMap.get(l.itemId) || 0;
+        const sp = salesProducts.find((s: any) => String(s.id) === l.itemId);
+        const allComps = SP_COMPONENTS(sp);
+        const origQty = isEditMode ? (originalLineQtys[l.itemId] || 0) : 0;
+
+        let available = 0;
+        if (allComps.length > 0) {
+          const lineExcluded = excludedComponents[l.id];
+          const includedComps = lineExcluded
+            ? allComps.filter((c: any) => !lineExcluded.has(String(c.componentProductId)))
+            : allComps;
+          if (includedComps.length > 0) {
+            const possible = includedComps.map((c: any) => {
+              const compStock = stockMap.get(String(c.componentProductId)) ?? 0;
+              const perUnit = Number(c.quantity || 1);
+              const effectiveStock = compStock + origQty * perUnit;
+              return perUnit > 0 ? Math.floor(effectiveStock / perUnit) : 0;
+            });
+            available = Math.max(0, Math.min(...possible));
+          }
+        } else {
+          available = (stockMap.get(l.itemId) || 0) + origQty;
+        }
+
         if (l.qty > available) {
-          errs.lines = `Stock not available for ${l.itemName} (Available: ${Math.round(available * 100) / 100})`;
-          break;
+          lowStockMessages.push(`${l.itemName} (Requested: ${l.qty}, Available: ${Math.round(available * 100) / 100})`);
         }
       }
     }
+    if (lowStockMessages.length > 0) {
+      errs.lines = `Insufficient stock for: ${lowStockMessages.join(" • ")}`;
+    }
     setErrors(errs);
-    return Object.keys(errs).length === 0;
+    return errs;
   };
 
   // isLocked: only PAID invoices are read-only
@@ -1191,8 +1252,9 @@ const SalesInvoiceForm: React.FC = () => {
     options?: { preserveForm?: boolean }
   ) => {
     if (e) e.preventDefault();
-    if (!validate()) {
-      toast.error("Please fill all required fields.");
+    const validationErrs = getValidationErrors();
+    if (Object.keys(validationErrs).length > 0) {
+      toast.error(validationErrs.lines || "Please fill all required fields.");
       setTimeout(() => {
         if (!customerId) {
           focusFieldByName("customerId");
@@ -1774,7 +1836,10 @@ const SalesInvoiceForm: React.FC = () => {
                 const sp = salesProducts.find((s: any) => String(s.id) === val);
                 setLines((prev) => prev.map((l) => {
                   if (l.id !== row.id) return l;
-                  const rate = sp ? computeSalesProductUnitPrice(sp) : 0;
+                  const spComps = sp ? SP_COMPONENTS(sp) : [];
+                  const rate = spComps.length > 0
+                    ? spComps.reduce((sum: number, c: any) => sum + getComponentGradePrice(c) * Number(c.quantity || 1), 0)
+                    : (sp ? computeSalesProductUnitPrice(sp) : 0);
                   const weightPerUnit = sp ? computeSalesProductWeightPerUnit(sp) : 0;
                   const qty = l.qty || 0;
                   const amount = qty * rate;
@@ -1900,10 +1965,12 @@ const SalesInvoiceForm: React.FC = () => {
     return (
       <div className="px-4 py-2">
         <div className="ml-6 rounded-md border border-line-soft overflow-hidden">
-          <div className="grid grid-cols-[auto_1fr_auto_80px] gap-2 px-3 py-1.5 bg-card-2 border-b border-line-soft">
+          <div className="grid grid-cols-[auto_1fr_90px_80px_70px_70px] gap-2 px-3 py-1.5 bg-card-2 border-b border-line-soft">
             <div className="w-4" />
             <span className="text-[10px] font-bold text-ink-subtle uppercase tracking-wider">Component</span>
-            <span className="text-[10px] font-bold text-ink-subtle uppercase tracking-wider text-center w-12">Per Unit</span>
+            <span className="text-[10px] font-bold text-ink-subtle uppercase tracking-wider text-center">Available</span>
+            <span className="text-[10px] font-bold text-ink-subtle uppercase tracking-wider text-right">Price</span>
+            <span className="text-[10px] font-bold text-ink-subtle uppercase tracking-wider text-center">Per Unit</span>
             <span className="text-[10px] font-bold text-ink-subtle uppercase tracking-wider text-center">Qty</span>
           </div>
           {spComps.map((comp: any) => {
@@ -1911,8 +1978,12 @@ const SalesInvoiceForm: React.FC = () => {
             const compPerUnit = Number(comp.quantity || 1);
             const isExcluded = excludedComponents[row.id]?.has(compId) || false;
             const compQty = isExcluded ? 0 : compPerUnit * row.qty;
+            const compAvailable = stockMap.get(compId) ?? 0;
+            const hasEnoughStock = isExcluded || (compAvailable >= compQty && compAvailable > 0);
+            const cp = comp.componentProduct;
+            const compPrice = getComponentGradePrice(comp);
             return (
-              <div key={compId} className={`grid grid-cols-[auto_1fr_auto_80px] gap-2 items-center px-3 py-1.5 border-b border-line-soft last:border-b-0 ${isExcluded ? "bg-card-2 opacity-60" : "bg-card"}`}>
+              <div key={compId} className={`grid grid-cols-[auto_1fr_90px_80px_70px_70px] gap-2 items-center px-3 py-1.5 border-b border-line-soft last:border-b-0 ${isExcluded ? "bg-card-2 opacity-60" : "bg-card"}`}>
                 <input type="checkbox" checked={!isExcluded}
                   onChange={() => {
                     setExcludedComponents(prev => {
@@ -1927,7 +1998,7 @@ const SalesInvoiceForm: React.FC = () => {
                         spComps.forEach((c: any) => {
                           if (!lineSet.has(String(c.componentProductId))) {
                             w += Number(c.componentProduct?.weightPerPiece || 0) * Number(c.quantity || 1);
-                            ratePerUnit += Number(c.componentProduct?.rate || 0) * Number(c.quantity || 1);
+                            ratePerUnit += getComponentGradePrice(c) * Number(c.quantity || 1);
                           }
                         });
                         const newRate = ratePerUnit;
@@ -1941,9 +2012,15 @@ const SalesInvoiceForm: React.FC = () => {
                   }}
                   className="w-3.5 h-3.5 rounded accent-blue-600 cursor-pointer" />
                 <span className={`text-xs ${isExcluded ? "line-through text-ink-subtle" : "text-ink font-medium"}`}>
-                  {comp.componentProduct?.productName || comp.componentProduct?.productCode || `Product #${compId}`}
+                  {cp?.productName || cp?.productCode || `Product #${compId}`}
                 </span>
-                <span className="text-[11px] text-ink-subtle text-center w-12">x{compPerUnit}</span>
+                <span className={`text-[11px] font-semibold text-center ${hasEnoughStock ? "text-emerald-500" : "text-rose-500"}`}>
+                  {Math.round(compAvailable * 100) / 100} pcs
+                </span>
+                <span className="text-xs text-ink font-medium text-right">
+                  ₹{compPrice.toFixed(2)}
+                </span>
+                <span className="text-[11px] text-ink-subtle text-center">x{compPerUnit}</span>
                 <span className="text-xs text-ink font-medium text-center">{isExcluded ? "0" : compQty}</span>
               </div>
             );
@@ -1951,7 +2028,7 @@ const SalesInvoiceForm: React.FC = () => {
         </div>
       </div>
     );
-  }, [selectedSalesOrderId, salesProducts, excludedComponents]);
+  }, [selectedSalesOrderId, salesProducts, excludedComponents, stockMap, getComponentGradePrice]);
 
   // ── Bill Sundry columns for BusyItemsTable ──
   const subTotalRef = useRef(0);
@@ -2446,16 +2523,6 @@ const SalesInvoiceForm: React.FC = () => {
 
   if (loading) return <CommonLoader text="Loading Invoice Form..." fullScreen={false} />;
 
-  const isStockNotEnough = lines.some((l) => {
-    if (!l.itemId || l.qty <= 0) return false;
-    const sp = salesProducts.find((s: any) => String(s.id) === l.itemId);
-    let available = stockMap.get(l.itemId) || 0;
-    if (sp) {
-      available = computeSalesProductLiveStock(sp, stockMap);
-    }
-    return l.qty > available;
-  });
-
   return (
     <div className="w-full">
       <div className="bg-card rounded-2xl shadow-sm border border-line max-w-[1600px] overflow-visible">
@@ -2942,7 +3009,7 @@ const SalesInvoiceForm: React.FC = () => {
             text={saving ? "Saving..." : isEditMode ? "Update Invoice" : "Confirm Invoice"}
             icon={FaSave}
             type="submit"
-            disabled={saving || isStockNotEnough}
+            disabled={saving}
             variant="primary"
             onClick={(e) => handleSubmit(e, false)}
           />

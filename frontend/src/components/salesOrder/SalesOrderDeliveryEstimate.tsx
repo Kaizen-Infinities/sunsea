@@ -298,10 +298,27 @@ export const SalesOrderDeliveryEstimate: React.FC<SalesOrderDeliveryEstimateProp
                                         {isEditable ? (
                                             <input
                                                 type="text"
+                                                data-remark-input={idx}
                                                 value={remarkValue}
                                                 onChange={(e) =>
                                                     onItemRemarksChange?.(item.id, e.target.value)
                                                 }
+                                                onKeyDown={(e) => {
+                                                    if (e.key === "Enter" || e.key === "ArrowDown" || e.key === "ArrowUp") {
+                                                        e.preventDefault();
+                                                        const tableBody = e.currentTarget.closest("tbody");
+                                                        const inputs = Array.from(
+                                                            tableBody?.querySelectorAll<HTMLInputElement>("[data-remark-input]") ?? []
+                                                        );
+                                                        const currentIndex = inputs.indexOf(e.currentTarget);
+                                                        if (currentIndex === -1) return;
+                                                        const nextIndex = e.key === "ArrowUp" ? currentIndex - 1 : currentIndex + 1;
+                                                        if (nextIndex >= 0 && nextIndex < inputs.length) {
+                                                            inputs[nextIndex].focus();
+                                                            inputs[nextIndex].select();
+                                                        }
+                                                    }
+                                                }}
                                                 style={{
                                                     width:      "100%",
                                                     border:     "none",

@@ -145,6 +145,9 @@ export const HourlyProductionEntryPage: React.FC = () => {
   const [totalWastageUom, setTotalWastageUom] = useState<string>("g");
   const [roles, setRoles] = useState<any[]>([]);
   const [selectedRoleIds, setSelectedRoleIds] = useState<string[]>([]);
+  const roleFilterRef = useRef<HTMLDivElement>(null);
+  const hourlyTableRef = useRef<HTMLDivElement>(null);
+  const hasFocusedRoleFilterRef = useRef(false);
 
   const [isSaving, setIsSaving] = useState(false);
   const [showSubmitModal, setShowSubmitModal] = useState(false);
@@ -1742,6 +1745,16 @@ export const HourlyProductionEntryPage: React.FC = () => {
     ? Math.min(100, Math.round((totalGoodQty / poTargetQty) * 100))
     : 0;
 
+  useEffect(() => {
+    if (loading || hasFocusedRoleFilterRef.current) return;
+    hasFocusedRoleFilterRef.current = true;
+    const timer = setTimeout(() => {
+      const input = roleFilterRef.current?.querySelector<HTMLInputElement>("input");
+      input?.focus();
+    }, 50);
+    return () => clearTimeout(timer);
+  }, [loading]);
+
   if (loading) {
     return (
       <div className="p-8 flex items-center justify-center min-h-[400px]">
@@ -1999,7 +2012,7 @@ export const HourlyProductionEntryPage: React.FC = () => {
             </span>
           </div>
 
-          <div className="w-full sm:w-72">
+          <div ref={roleFilterRef} className="w-full sm:w-72">
             <MultiSelect
               name="selectedRoleIds"
               options={roles.map((r: any) => ({
@@ -2009,10 +2022,20 @@ export const HourlyProductionEntryPage: React.FC = () => {
               value={selectedRoleIds}
               onChange={(_, vals) => setSelectedRoleIds(vals)}
               placeholder={selectedRoleIds.length > 0 ? `${selectedRoleIds.length} Role(s) Selected` : "Filter Operators by Role..."}
+              onEnterNavigate={() => {
+                const firstInput = hourlyTableRef.current?.querySelector<HTMLInputElement>(
+                  "[data-busy-table] input:not([disabled])"
+                );
+                if (firstInput) {
+                  firstInput.focus();
+                  try { firstInput.select(); } catch {}
+                }
+              }}
             />
           </div>
         </div>
 
+        <div ref={hourlyTableRef}>
           <BusyItemsTable
             columns={columns}
             rows={rows}
@@ -2032,6 +2055,7 @@ export const HourlyProductionEntryPage: React.FC = () => {
               { colKey: "downtime", value: summary.totalDowntimeMins > 0 ? `${summary.totalDowntimeMins} min` : "0 min" },
             ]}
           />
+        </div>
 
         {/* ── 5. Total Shift Wastage & Rejected Material Table ────── */}
         <div className="border border-line rounded-xl p-4 flex flex-col gap-4">
@@ -2046,7 +2070,22 @@ export const HourlyProductionEntryPage: React.FC = () => {
               </p>
             </div>
 
-            <div className="w-full sm:w-64">
+            <div
+              className="w-full sm:w-64"
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  const firstInput = document.querySelector<HTMLInputElement>(
+                    "#wastage-items-table [data-busy-table] [data-r='0'] input:not([disabled]), #wastage-items-table [data-busy-table] input:not([disabled])"
+                  );
+                  if (firstInput) {
+                    firstInput.focus();
+                    try { firstInput.select(); } catch {}
+                  }
+                }
+              }}
+            >
               <QuantityInput
                 name="totalWastageWeight"
                 value={totalWastageWeight}

@@ -673,13 +673,39 @@ class SalesInvoiceService {
 
         // 3. Revert old invoicedQty on SalesOrderItems
         if (existing.salesOrderId) {
+          const oldSoItems = await tx.salesOrderItem.findMany({
+            where: { salesOrderId: existing.salesOrderId },
+          });
+          let oldExcludedMap: Record<string, string[]> = {};
+          try {
+            if ((existing as any).narration) {
+              const parsed = JSON.parse((existing as any).narration);
+              if (parsed?.__excludedComponents__) oldExcludedMap = parsed.__excludedComponents__;
+            }
+          } catch { /* ignore */ }
+
           for (const item of existing.items) {
             const qty = Number(item.quantity);
             if (qty <= 0) continue;
-            await tx.salesOrderItem.updateMany({
-              where: { salesOrderId: existing.salesOrderId, productId: item.productId },
-              data: { invoicedQty: { decrement: qty } },
-            });
+            const itemPidStr = String(item.productId);
+            const matchingSoItems = oldSoItems.filter(
+              (soi) => String(soi.salesProductId) === itemPidStr
+            );
+            if (matchingSoItems.length > 0) {
+              const excl = new Set((oldExcludedMap[itemPidStr] || []).map(String));
+              for (const soi of matchingSoItems) {
+                if (excl.has(String(soi.productId))) continue;
+                await tx.salesOrderItem.update({
+                  where: { id: soi.id },
+                  data: { invoicedQty: { decrement: qty } },
+                });
+              }
+            } else {
+              await tx.salesOrderItem.updateMany({
+                where: { salesOrderId: existing.salesOrderId, productId: item.productId },
+                data: { invoicedQty: { decrement: qty } },
+              });
+            }
           }
         }
 
@@ -718,6 +744,21 @@ class SalesInvoiceService {
       const custState = billingAddr?.state_code || (billingAddr?.address as any)?.state?.toLowerCase()?.trim() || "";
       const isInterState = company.state?.toLowerCase().trim() !== custState;
 
+      // Resolve SalesProduct descriptions & valid Product IDs so SalesInvoiceItem FK never fails
+      const updSpIds = [...new Set(data.items.map(i => String(i.productId)))];
+      const [updSalesProducts, updValidProducts] = await Promise.all([
+        tx.salesProduct.findMany({
+          where: { id: { in: updSpIds.map(id => BigInt(id)) } },
+          include: { components: true },
+        }).catch(() => []),
+        tx.product.findMany({
+          where: { id: { in: updSpIds.map(id => BigInt(id)) } },
+          select: { id: true },
+        }).catch(() => []),
+      ]);
+      const updSpMap = new Map(updSalesProducts.map((sp: any) => [sp.id.toString(), sp]));
+      const validProductIdSet = new Set(updValidProducts.map((p: any) => p.id.toString()));
+
       let subTotal = 0;
       let taxTotal = 0;
 
@@ -752,8 +793,14 @@ class SalesInvoiceService {
         subTotal += lineSubtotal;
         taxTotal += lineTax;
 
+        const sp = updSpMap.get(String(item.productId)) as any;
+        const resolvedProductId = validProductIdSet.has(String(item.productId))
+          ? BigInt(item.productId)
+          : (sp?.components?.[0]?.componentProductId ?? BigInt(item.productId));
+
         return {
-          productId: BigInt(item.productId),
+          productId: resolvedProductId,
+          description: sp ? (sp.salesProductName || sp.salesProductCode || null) : null,
           quantity: qty,
           unitPrice: rate,
           weight: Number(item.weight) || 0,
@@ -838,7 +885,14 @@ class SalesInvoiceService {
 
       const computedStatus = "CONFIRMED";
 
-      // 6. Delete old invoice items and update record
+      // 6. Detach any salesReturnItems referencing old invoice items, then delete old items and update record
+      const oldItemIds = existing.items.map((i) => i.id);
+      if (oldItemIds.length > 0) {
+        await tx.salesReturnItem.updateMany({
+          where: { salesInvoiceItemId: { in: oldItemIds } },
+          data: { salesInvoiceItemId: null },
+        });
+      }
       await tx.salesInvoiceItem.deleteMany({ where: { salesInvoiceId: id } });
 
       const updatedInvoice = await tx.salesInvoice.update({
@@ -888,19 +942,36 @@ class SalesInvoiceService {
           data: { outstandingAmount: { increment: newUnpaidPortion } },
         });
 
-        // 9. Apply new invoicedQty on SalesOrderItems
+        // 9. Apply new invoicedQty on SalesOrderItems (expand SalesProduct components)
         if (data.salesOrderId) {
+          const newSoItems = await tx.salesOrderItem.findMany({
+            where: { salesOrderId: data.salesOrderId },
+          });
           for (const item of data.items) {
-            const qty = Number(item.qty);
-            if (qty <= 0) continue;
-            await tx.salesOrderItem.updateMany({
-              where: { salesOrderId: data.salesOrderId, productId: BigInt(item.productId) },
-              data: { invoicedQty: { increment: qty } },
-            });
+            const invoiceQty = Number(item.qty);
+            if (invoiceQty <= 0) continue;
+            const excludedComps = new Set(((item as any).excludedComponents || []).map(String));
+            const matchingItems = newSoItems.filter(
+              (soi) => String(soi.salesProductId) === String(item.productId)
+            );
+            if (matchingItems.length > 0) {
+              for (const soi of matchingItems) {
+                if (excludedComps.has(String(soi.productId))) continue;
+                await tx.salesOrderItem.update({
+                  where: { id: soi.id },
+                  data: { invoicedQty: { increment: invoiceQty } },
+                });
+              }
+            } else {
+              await tx.salesOrderItem.updateMany({
+                where: { salesOrderId: data.salesOrderId, productId: BigInt(item.productId) },
+                data: { invoicedQty: { increment: invoiceQty } },
+              });
+            }
           }
         }
 
-        // 10. Apply new stock adjustments
+        // 10. Apply new stock adjustments (expand SalesProduct components like createSalesInvoice)
         const adjustmentPrefix = `ADJ-${new Date().getFullYear()}-`;
         const lastAdjNew = await tx.stockAdjustment.findFirst({
           where: { adjustmentNumber: { startsWith: adjustmentPrefix } },
@@ -918,55 +989,84 @@ class SalesInvoiceService {
         let stockAdjustmentId = BigInt(0);
 
         for (const item of data.items) {
-          const qty = Number(item.qty);
-          if (qty <= 0) continue;
+          const invoiceQty = Number(item.qty);
+          if (invoiceQty <= 0) continue;
+          const excludedComps = new Set(((item as any).excludedComponents || []).map(String));
 
-          const fgStocks = await tx.finishedGoodsStock.findMany({
-            where: { productItemId: BigInt(item.productId) },
-            orderBy: { onHandQty: 'desc' },
-          });
-          if (fgStocks.length === 0) continue;
-
-          const targetStoreId = fgStocks[0].storeId;
-          const fgStock = fgStocks[0];
-
-          if (!stockAdjustmentCreated) {
-            const newAdj = await tx.stockAdjustment.create({
-              data: {
-                adjustmentNumber: newAdjustmentNumber,
-                adjustmentDate: new Date(data.invoiceDate),
-                adjustmentType: "SALES_INVOICE_DISPATCH",
-                reason: `Sales Invoice ${updatedInvoice.invoiceNo} (Updated)`,
-                status: "APPROVED",
-                createdBy: currentUser.userId,
-                updatedBy: currentUser.userId,
-                approvedBy: currentUser.userId,
-                approvedAt: new Date(),
-                autoGenerated: true,
-                sourceDocument: "SALES_INVOICE",
-                sourceDocId: updatedInvoice.id,
-              },
-            });
-            stockAdjustmentId = newAdj.id;
-            stockAdjustmentCreated = true;
+          const salesProduct = updSpMap.get(String(item.productId)) as any;
+          const productsToDeduct: { productId: bigint; qty: number }[] = [];
+          if (salesProduct && salesProduct.components?.length > 0) {
+            for (const comp of salesProduct.components) {
+              if (excludedComps.has(String(comp.componentProductId))) continue;
+              const compQty = Number(comp.quantity || 1) * invoiceQty;
+              productsToDeduct.push({ productId: comp.componentProductId, qty: compQty });
+            }
+          } else {
+            productsToDeduct.push({ productId: BigInt(item.productId), qty: invoiceQty });
           }
 
-          await tx.finishedGoodsStock.update({
-            where: { storeId_productItemId: { storeId: targetStoreId, productItemId: BigInt(item.productId) } },
-            data: { onHandQty: { decrement: qty } },
-          });
+          for (const { productId: pid, qty } of productsToDeduct) {
+            const fgStocks = await tx.finishedGoodsStock.findMany({
+              where: { productItemId: pid },
+              orderBy: { onHandQty: 'desc' },
+            });
+            if (fgStocks.length === 0) continue;
 
-          await tx.stockAdjustmentItem.create({
-            data: {
-              stockAdjustmentId,
-              itemType: "FINISHED_GOODS",
-              productItemId: BigInt(item.productId),
-              storeId: targetStoreId,
-              currentQty: fgStock.onHandQty,
-              adjustedQty: fgStock.onHandQty.minus(qty),
-              difference: -qty,
-            },
-          });
+            const targetStoreId = fgStocks[0].storeId;
+            const fgStock = fgStocks[0];
+
+            if (!stockAdjustmentCreated) {
+              const newAdj = await tx.stockAdjustment.create({
+                data: {
+                  adjustmentNumber: newAdjustmentNumber,
+                  adjustmentDate: new Date(data.invoiceDate),
+                  adjustmentType: "SALES_INVOICE_DISPATCH",
+                  reason: `Sales Invoice ${updatedInvoice.invoiceNo} (Updated)`,
+                  status: "APPROVED",
+                  createdBy: currentUser.userId,
+                  updatedBy: currentUser.userId,
+                  approvedBy: currentUser.userId,
+                  approvedAt: new Date(),
+                  autoGenerated: true,
+                  sourceDocument: "SALES_INVOICE",
+                  sourceDocId: updatedInvoice.id,
+                },
+              });
+              stockAdjustmentId = newAdj.id;
+              stockAdjustmentCreated = true;
+            }
+
+            await tx.finishedGoodsStock.update({
+              where: { storeId_productItemId: { storeId: targetStoreId, productItemId: pid } },
+              data: { onHandQty: { decrement: qty } },
+            });
+
+            await tx.stockAdjustmentItem.create({
+              data: {
+                stockAdjustmentId,
+                itemType: "FINISHED_GOODS",
+                productItemId: pid,
+                storeId: targetStoreId,
+                currentQty: fgStock.onHandQty,
+                adjustedQty: Number(fgStock.onHandQty) - qty,
+                difference: -qty,
+                remarks: `Invoice ${updatedInvoice.invoiceNo}`,
+              },
+            });
+
+            await tx.finishedGoodsTransaction.create({
+              data: {
+                txnDateTime: new Date(),
+                storeId: targetStoreId,
+                productItemId: pid,
+                txnType: "STOCK_ADJUSTMENT_OUT",
+                qty: new (require('decimal.js').Decimal)(qty),
+                relatedDocNo: newAdjustmentNumber,
+                remarks: `Invoice ${updatedInvoice.invoiceNo}`,
+                createdBy: currentUser.userId,
+              },
+            });
+          }
         }
       }
 

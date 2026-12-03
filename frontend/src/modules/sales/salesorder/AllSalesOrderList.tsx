@@ -311,16 +311,25 @@ const AllSalesOrderList: React.FC = () => {
         }
     }, [estimateOrder?.id, remarksMap, draftRemarks]);
 
-    // Handle Escape and arrow/Enter keyboard navigation inside Estimate modal
+    // Focus the first remark input when the Estimate modal opens
     useEffect(() => {
-        if (!showEstimateModal) return;
-
-        const timer = estimateOrder
-            ? setTimeout(() => {
+        if (!showEstimateModal || !estimateOrder) return;
+        const timer = setTimeout(() => {
+            const firstRemark = estimateDialogRef.current?.querySelector<HTMLInputElement>("[data-remark-input]");
+            if (firstRemark) {
+                firstRemark.focus();
+                firstRemark.select();
+            } else {
                 const printBtn = estimateDialogRef.current?.querySelector<HTMLButtonElement>("[data-estimate-print-btn]");
                 printBtn?.focus();
-            }, 50)
-            : undefined;
+            }
+        }, 50);
+        return () => clearTimeout(timer);
+    }, [showEstimateModal, estimateOrder]);
+
+    // Handle Escape, F2 save, and arrow/Enter keyboard navigation inside Estimate modal
+    useEffect(() => {
+        if (!showEstimateModal) return;
 
         const handleKeyDown = (e: KeyboardEvent) => {
             if (showSaveConfirmModal || showEmailModal || showWhatsappModal) return;
@@ -328,6 +337,22 @@ const AllSalesOrderList: React.FC = () => {
                 e.preventDefault();
                 e.stopPropagation();
                 handleRequestCloseEstimate();
+                return;
+            }
+            if (e.key === "F2") {
+                e.preventDefault();
+                e.stopPropagation();
+                e.stopImmediatePropagation();
+                if (isRemarksDirty) {
+                    handleSaveRemarksDirectly();
+                } else {
+                    const printBtn = estimateDialogRef.current?.querySelector<HTMLButtonElement>("[data-estimate-print-btn]");
+                    if (printBtn) {
+                        printBtn.click();
+                    } else {
+                        window.print();
+                    }
+                }
                 return;
             }
             const target = e.target as HTMLElement | null;
@@ -359,10 +384,9 @@ const AllSalesOrderList: React.FC = () => {
 
         window.addEventListener("keydown", handleKeyDown, true);
         return () => {
-            if (timer) clearTimeout(timer);
             window.removeEventListener("keydown", handleKeyDown, true);
         };
-    }, [showEstimateModal, estimateOrder, showSaveConfirmModal, showEmailModal, showWhatsappModal, handleRequestCloseEstimate]);
+    }, [showEstimateModal, showSaveConfirmModal, showEmailModal, showWhatsappModal, isRemarksDirty, handleRequestCloseEstimate, handleSaveRemarksDirectly]);
 
     const [showDeleteModal, setShowDeleteModal] = useState(false);
     const [itemToDelete, setItemToDelete] = useState<number | null>(null);

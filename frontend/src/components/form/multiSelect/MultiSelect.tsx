@@ -20,6 +20,7 @@ interface MultiSelectProps {
     horizontal?: boolean;
     inline?: boolean;
     maxDisplayTags?: number;
+    onEnterNavigate?: () => void;
 }
 
 const MultiSelect: React.FC<MultiSelectProps> = ({
@@ -34,6 +35,7 @@ const MultiSelect: React.FC<MultiSelectProps> = ({
     horizontal = false,
     inline = false,
     maxDisplayTags = 2,
+    onEnterNavigate,
 }) => {
     const [open, setOpen] = useState(false);
     const [search, setSearch] = useState("");
@@ -207,6 +209,8 @@ const MultiSelect: React.FC<MultiSelectProps> = ({
                     dismissedRef.current = false;
                     window.dispatchEvent(new CustomEvent("close-all-multiselects", { detail: name }));
                     setOpen(true);
+                } else if (onEnterNavigate) {
+                    onEnterNavigate();
                 } else {
                     focusNextFormField(inputRef.current);
                 }
