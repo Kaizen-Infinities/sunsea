@@ -227,6 +227,7 @@ export const ChartOfAccountsPage: React.FC = () => {
             <div className="relative">
               <input
                 type="text"
+                autoFocus
                 className="w-full border border-line bg-card rounded pl-7 pr-2 py-1.5 text-xs text-ink focus:outline-none focus:ring-1 focus:ring-slate-500/40 focus:border-slate-500"
                 value={draftSearchTerm}
                 onChange={(e) => setDraftSearchTerm(e.target.value)}

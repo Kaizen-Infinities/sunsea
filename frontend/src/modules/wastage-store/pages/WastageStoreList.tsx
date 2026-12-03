@@ -5,7 +5,7 @@ import { toast } from "react-toastify";
 
 import type { RawMaterial } from "../../../features/raw-materials/types";
 import { usePermission } from "../../../hooks/usePermission";
-import { useListCache } from "../../../hooks/useListCache";
+import { useInfiniteList } from "../../../hooks/useInfiniteList";
 import { usePageShortcuts } from "../../../hooks/usePageShortcuts";
 import { useTableKeyboardNav } from "../../../hooks/useTableKeyboardNav";
 import { storeService } from "../../../services/storeService";
@@ -26,8 +26,6 @@ import ExportCSVButton from "../../../components/ui/ExportCSVButton/ExportCSVBut
 import { rawMaterialService } from "../../../services/rawMaterialService";
 import { formatStockQty, parseBaseUom } from "../../../utils/uomConversion";
 
-const ITEMS_PER_PAGE = 15;
-
 type SortOrder = "default" | "asc" | "desc";
 const WASTAGE_SORT_KEY = "sunsea_wastage_sort_name";
 
@@ -40,7 +38,6 @@ const WastageStoreList: React.FC = () => {
     const [storeFilter, setStoreFilter] = useState("");
     const [draftCategoryFilter, setDraftCategoryFilter] = useState("");
     const [draftStoreFilter, setDraftStoreFilter] = useState("");
-    const [currentPage, setCurrentPage] = useState(1);
 
     const [showDeleteModal, setShowDeleteModal] = useState(false);
     const [itemToDelete, setItemToDelete] = useState<string | null>(null);
@@ -66,7 +63,6 @@ const WastageStoreList: React.FC = () => {
             try { localStorage.setItem(WASTAGE_SORT_KEY, next); } catch (_) {}
             return next;
         });
-        setCurrentPage(1);
     }, []);
 
     const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -85,7 +81,6 @@ const WastageStoreList: React.FC = () => {
     const handleApplyFilters = useCallback(() => {
         setCategoryFilter(draftCategoryFilter);
         setStoreFilter(draftStoreFilter);
-        setCurrentPage(1);
     }, [draftCategoryFilter, draftStoreFilter]);
 
     const handleClearFilters = useCallback(() => {
@@ -93,7 +88,6 @@ const WastageStoreList: React.FC = () => {
         setDraftStoreFilter("");
         setCategoryFilter("");
         setStoreFilter("");
-        setCurrentPage(1);
     }, []);
 
     // Fetch WASTAGE stores for filter dropdown
@@ -112,28 +106,24 @@ const WastageStoreList: React.FC = () => {
         }).catch(() => {});
     }, []);
 
-    const cacheKey = `wastageStore:list:${currentPage}:${ITEMS_PER_PAGE}:${debouncedSearch}:${categoryFilter}:${storeFilter}:${sortOrder}`;
-
-    const fetcher = useCallback(async (_signal: AbortSignal) => {
-        const res = await rawMaterialService.fetchAll({
-            itemType: "WASTAGE",
-            page: currentPage,
-            limit: ITEMS_PER_PAGE,
-            search: debouncedSearch || undefined,
-            categoryId: categoryFilter || undefined,
-            storeId: storeFilter || undefined,
-            sortBy: sortOrder !== "default" ? "materialName" : undefined,
-            sortOrder: sortOrder !== "default" ? sortOrder : undefined,
-        });
-        const list = Array.isArray(res) ? res : (res?.rawMaterials || res?.data || []);
-        const total = Array.isArray(res) ? res.length : (res?.total ?? list.length);
-        return { data: list, total };
-    }, [currentPage, debouncedSearch, categoryFilter, storeFilter, sortOrder]);
-
-    const { data: wastageItems, total, loading, refresh } = useListCache<any>({
-        cacheKey,
+    const { items: wastageItems, total, loading, loadingMore, hasMore, loadMore, refresh } = useInfiniteList<any>({
+        fetcher: useCallback((page: number, pageSize: number) =>
+            rawMaterialService.fetchAll({
+                itemType: "WASTAGE",
+                page,
+                limit: pageSize,
+                search: debouncedSearch || undefined,
+                categoryId: categoryFilter || undefined,
+                storeId: storeFilter || undefined,
+                sortBy: sortOrder !== "default" ? "materialName" : undefined,
+                sortOrder: sortOrder !== "default" ? sortOrder : undefined,
+            }).then((res) => {
+                const list = Array.isArray(res) ? res : (res?.rawMaterials || res?.data || []);
+                const total = Array.isArray(res) ? res.length : (res?.total ?? list.length);
+                return { data: list, total };
+            }), [debouncedSearch, categoryFilter, storeFilter, sortOrder]),
+        resetKey: `${debouncedSearch}:${categoryFilter}:${storeFilter}:${sortOrder}`,
         socketModule: "rawMaterial",
-        fetcher,
     });
 
     usePageShortcuts({
@@ -143,12 +133,10 @@ const WastageStoreList: React.FC = () => {
         onSort: () => toggleSortOrder(),
     });
 
-    const totalPages = Math.ceil((total || 0) / ITEMS_PER_PAGE);
     const paginatedData = wastageItems;
 
     const handleSearch = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
         setSearchTerm(e.target.value);
-        setCurrentPage(1);
     }, []);
 
     const storeOptions = useMemo(
@@ -229,8 +217,8 @@ const WastageStoreList: React.FC = () => {
         const columns = [
             { header: "Product ID", accessor: (item: any) => item.rawMaterialId },
             { header: "Product Name", accessor: (item: any) => item.materialName },
-            { header: "Category", accessor: (item: any) => item.category?.name || "—" },
-            { header: "Store", accessor: (item: any) => item.store?.storeName || item.storeId || "—" },
+            { header: "Category", accessor: (item: any) => item.category?.name || "N/A" },
+            { header: "Store", accessor: (item: any) => item.store?.storeName || item.storeId || "N/A" },
             {
                 header: "Physical Stock",
                 accessor: (item: any) => formatStockQty(item.onHandQty, item.baseUom),
@@ -248,7 +236,7 @@ const WastageStoreList: React.FC = () => {
             header: "#",
             width: "60px",
             align: "center",
-            render: (_, index) => (currentPage - 1) * ITEMS_PER_PAGE + index + 1,
+            render: (_, index) => index + 1,
         },
         {
             header: "NAME",
@@ -256,7 +244,7 @@ const WastageStoreList: React.FC = () => {
                 <button
                     type="button"
                     onClick={(e) => { e.stopPropagation(); toggleSortOrder(); }}
-                    title={`Sort Alphabetically (F6) — ${sortOrder === "default" ? "Default" : sortOrder === "asc" ? "A to Z" : "Z to A"}`}
+                    title={`Sort Alphabetically (F6) N/A ${sortOrder === "default" ? "Default" : sortOrder === "asc" ? "A to Z" : "Z to A"}`}
                     className="flex items-center gap-1.5 cursor-pointer select-none group/sort bg-transparent border-none p-0 text-inherit font-inherit uppercase tracking-[1.5px] outline-none hover:opacity-90 transition-opacity"
                 >
                     <span className={sortOrder !== "default" ? "text-primary font-black" : "group-hover/sort:text-ink transition-colors"}>NAME</span>
@@ -325,10 +313,10 @@ const WastageStoreList: React.FC = () => {
     ];
 
     return (
-        <div>
-            <div className="max-w-[1250px] xl:mr-auto bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
+        <div className="w-full">
+            <div className="w-full bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
                 {/* Page Header */}
-                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 px-3.5 sm:px-6 py-3 sm:py-4 border-b border-line">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 px-3.5 sm:px-6 py-3 sm:py-4 border-b border-line shrink-0">
                     <div className="flex items-center justify-between gap-2.5 w-full lg:w-auto">
                         <h2 className="text-sm min-[992px]:text-base font-bold text-ink flex items-center gap-2">
                             Raw Material Wastage
@@ -427,7 +415,7 @@ const WastageStoreList: React.FC = () => {
 
                 {/* Active filter chips */}
                 {hasActiveFilters && (
-                    <div className="flex items-center gap-2 px-6 py-2.5 border-b border-line flex-wrap">
+                    <div className="flex items-center gap-2 px-6 py-2.5 border-b border-line flex-wrap shrink-0">
                         <span className="text-xs text-ink-subtle">Active filters:</span>
 
                         {categoryFilter && (
@@ -435,7 +423,7 @@ const WastageStoreList: React.FC = () => {
                                 Category: {categoryOptions.find((c) => c.value === categoryFilter)?.label || categoryFilter}
                                 <FaTimes
                                     className="cursor-pointer hover:text-indigo-200 ml-0.5"
-                                    onClick={() => { setCategoryFilter(""); setDraftCategoryFilter(""); setCurrentPage(1); }}
+                                    onClick={() => { setCategoryFilter(""); setDraftCategoryFilter(""); }}
                                 />
                             </span>
                         )}
@@ -445,7 +433,7 @@ const WastageStoreList: React.FC = () => {
                                 Store: {storeOptions.find((s) => s.value === storeFilter)?.label || storeFilter}
                                 <FaTimes
                                     className="cursor-pointer hover:text-indigo-200 ml-0.5"
-                                    onClick={() => { setStoreFilter(""); setDraftStoreFilter(""); setCurrentPage(1); }}
+                                    onClick={() => { setStoreFilter(""); setDraftStoreFilter(""); }}
                                 />
                             </span>
                         )}
@@ -453,7 +441,7 @@ const WastageStoreList: React.FC = () => {
                 )}
 
                 {/* Data Table */}
-                <div ref={tableRef} tabIndex={0} data-table-nav className="outline-none">
+                <div ref={tableRef} tabIndex={0} data-table-nav className="outline-none flex-1 min-h-0 flex flex-col">
                     <DataTable
                         columns={columns}
                         data={paginatedData}
@@ -462,11 +450,10 @@ const WastageStoreList: React.FC = () => {
                         emptyMessage="No wastage products found."
                         rowClassName={(_, i) => i === focusedIndex ? "bg-primary/8" : ""}
                         onRowClick={(item, i) => { setFocusedIndex(i); handleOpenView(item); }}
-                        pagination={
-                            totalPages > 1
-                                ? { currentPage, totalPages, onPageChange: setCurrentPage }
-                                : undefined
-                        }
+                        onLoadMore={loadMore}
+                        loadingMore={loadingMore}
+                        hasMore={hasMore}
+                        className="border-0 rounded-none shadow-none"
                     />
                 </div>
             </div>
@@ -516,3 +503,4 @@ const WastageStoreList: React.FC = () => {
 };
 
 export default WastageStoreList;
+

@@ -302,7 +302,7 @@ const TrialBalancePage: React.FC = () => {
     onEnter: (r) => {
       if (filteredRows[r]) {
         const row = filteredRows[r];
-        navigate(`/accounts/ledger-statement?fmt=std&mode=one&acc=${row.ledgerId}&from=${asOnDate}&to=${asOnDate}`);
+        navigate(`/accounts/ledger-statement?fmt=std&mode=one&acc=${row.ledgerId}&from=${asOnDate}&to=${asOnDate}&step=options`);
       }
     },
     disabled: showOptionsDialog || showModeDialog,
@@ -348,7 +348,7 @@ const TrialBalancePage: React.FC = () => {
   return (
     // `data-escape-guarded` opts this page OUT of the global Esc→back
     // shortcut so our own handler walks table → options → mode → back.
-    <div data-escape-guarded className="p-2 font-sans text-ink" style={{ minHeight: "calc(100vh - 100px)" }}>
+    <div data-escape-guarded className="w-full flex-1 flex flex-col min-h-0 p-2 font-sans text-ink">
       {/* Top action bar — hidden while dialogs are open. */}
       {!showOptionsDialog && !showModeDialog && (
       <div className="bg-card rounded border border-line px-3 py-1.5 mb-2 flex items-center gap-3">
@@ -452,7 +452,7 @@ const TrialBalancePage: React.FC = () => {
                           data-tb-row={i}
                           onClick={() => {
                             setRowIdx(i);
-                            navigate(`/accounts/ledger-statement?fmt=std&mode=one&acc=${r.ledgerId}&from=${asOnDate}&to=${asOnDate}`);
+                            navigate(`/accounts/ledger-statement?fmt=std&mode=one&acc=${r.ledgerId}&from=${asOnDate}&to=${asOnDate}&step=options`);
                           }}
                           className="border-b border-line-soft/60 hover:bg-card-2/40 cursor-pointer"
                           title="Click (or Enter) to drill into ledger statement"

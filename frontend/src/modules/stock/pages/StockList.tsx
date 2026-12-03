@@ -2,9 +2,9 @@ import React, { useState, useCallback, useEffect } from "react";
 
 import { toast } from "react-toastify";
 
-import { useListCache } from "../../../hooks/useListCache";
+import { useInfiniteList } from "../../../hooks/useInfiniteList";
 import { rawMaterialStockService } from "../../../services/rawMaterialStockService";
-import { useSocketSync } from "../../../hooks/useSocketSync";
+import { useSocketSync } from "../../../hooks/useSocketSync"; // still used for category refresh
 import ViewButton from "../../../components/ui/viewbutton/ViewButton";
 import DataTable from "../../../components/ui/table/DataTable";
 import ExportCSVButton from "../../../components/ui/ExportCSVButton/ExportCSVButton";
@@ -17,8 +17,6 @@ import FilterPopover from "../../../components/ui/FilterPopover/FilterPopover";
 import SelectInput from "../../../components/form/SelectInput/SelectInput";
 import { categoryService } from "../../../services/categoryService";
 import { usePermission } from "../../../hooks/usePermission";
-
-const ITEMS_PER_PAGE = 20;
 
 interface StockListProps {
     storeId?: string;
@@ -41,7 +39,6 @@ const StockList: React.FC<StockListProps> = ({ storeId: propStoreId }) => {
     const [debouncedSearch, setDebouncedSearch] = useState("");
 
     const activeStoreId = propStoreId ?? "";
-    const [currentPage, setCurrentPage] = useState(1);
     const [showView, setShowView] = useState(false);
     const [selectedItem, setSelectedItem] = useState<any>(null);
 
@@ -65,38 +62,30 @@ const StockList: React.FC<StockListProps> = ({ storeId: propStoreId }) => {
         fetchCategoriesData();
     }, [fetchCategoriesData]);
 
-    // Debounce search — 300 ms
+    // Debounce search N/A 300 ms
     useEffect(() => {
         const timer = setTimeout(() => {
             setDebouncedSearch(searchTerm);
-            setCurrentPage(1);
         }, 300);
         return () => clearTimeout(timer);
     }, [searchTerm]);
 
-    const cacheKey = `rawMaterialStock:${currentPage}:${ITEMS_PER_PAGE}:${debouncedSearch}:${activeStoreId}:${appliedCategory}:${appliedStatus}`;
-
-    const fetcher = useCallback(async (_signal: AbortSignal) => {
-        const res = await rawMaterialStockService.fetchAll({
-            search: debouncedSearch || undefined,
-            storeId: activeStoreId || undefined,
-            storeCategory: "RAW_MATERIAL",
-            itemType: "RAW_MATERIAL",
-            categoryId: appliedCategory || undefined,
-            status: appliedStatus || undefined,
-            page: currentPage,
-            limit: ITEMS_PER_PAGE,
-        });
-        return { data: res.data || [], total: res.total || 0 };
-    }, [debouncedSearch, activeStoreId, appliedCategory, appliedStatus, currentPage]);
-
-    const { data, total, loading } = useListCache({
-        cacheKey,
+    const { items: data, total, loading, loadingMore, hasMore, loadMore } = useInfiniteList({
+        fetcher: useCallback((page: number, pageSize: number) =>
+            rawMaterialStockService.fetchAll({
+                search: debouncedSearch || undefined,
+                storeId: activeStoreId || undefined,
+                storeCategory: "RAW_MATERIAL",
+                itemType: "RAW_MATERIAL",
+                categoryId: appliedCategory || undefined,
+                status: appliedStatus || undefined,
+                page,
+                limit: pageSize,
+            }).then((res: any) => ({ data: res.data || [], total: res.total || 0 })),
+        [debouncedSearch, activeStoreId, appliedCategory, appliedStatus]),
+        resetKey: `${debouncedSearch}:${activeStoreId}:${appliedCategory}:${appliedStatus}`,
         socketModule: "rawMaterialStock",
-        fetcher,
     });
-
-    const totalPages = Math.ceil((total || 0) / ITEMS_PER_PAGE) || 1;
 
     // Re-fetch category filter options whenever a category is created/updated/deleted
     useSocketSync("category", undefined, fetchCategoriesData);
@@ -111,7 +100,6 @@ const StockList: React.FC<StockListProps> = ({ storeId: propStoreId }) => {
     const handleApplyFilters = useCallback(() => {
         setAppliedCategory(categoryFilter);
         setAppliedStatus(statusFilter);
-        setCurrentPage(1);
     }, [categoryFilter, statusFilter]);
 
     const handleClearFilters = useCallback(() => {
@@ -119,7 +107,6 @@ const StockList: React.FC<StockListProps> = ({ storeId: propStoreId }) => {
         setAppliedCategory("");
         setStatusFilter("");
         setAppliedStatus("");
-        setCurrentPage(1);
     }, []);
 
     const handleOpenView = useCallback((item: any) => {
@@ -159,10 +146,10 @@ const StockList: React.FC<StockListProps> = ({ storeId: propStoreId }) => {
     ];
 
     return (
-        <div>
-            <div className="max-w-[1300px] xl:mr-auto bg-card rounded-2xl shadow-sm border border-line overflow-visible">
+        <div className="w-full">
+            <div className="w-full bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
                 {/* Page Header */}
-                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 px-3.5 sm:px-6 py-3 sm:py-4 border-b border-line">
+                <div className="shrink-0 flex flex-col lg:flex-row lg:items-center justify-between gap-3 px-3.5 sm:px-6 py-3 sm:py-4 border-b border-line">
                     <div className="flex items-center justify-between gap-2.5 w-full lg:w-auto">
                         <h2 className="text-sm min-[992px]:text-base font-bold text-ink flex items-center gap-2">
                             Stock Ledger Management
@@ -234,21 +221,20 @@ const StockList: React.FC<StockListProps> = ({ storeId: propStoreId }) => {
                 </div>
 
                 {/* Table */}
-                <div className="p-0 overflow-hidden rounded-b-2xl">
+                <div className="flex-1 min-h-0 flex flex-col p-0 overflow-hidden rounded-b-2xl">
                 <DataTable
                     data={data || []}
                     rowKey={(item) => item.rawMaterialId || item.id}
                     loading={loading}
+                    className="border-0 rounded-none shadow-none"
                     emptyMessage="No stock records found."
-                    pagination={
-                        totalPages > 1
-                            ? { currentPage, totalPages, onPageChange: setCurrentPage }
-                            : undefined
-                    }
+                    onLoadMore={loadMore}
+                    loadingMore={loadingMore}
+                    hasMore={hasMore}
                     columns={[
                         {
                             header: "#",
-                            render: (_, index) => <span className="text-ink-subtle">{(currentPage - 1) * ITEMS_PER_PAGE + index + 1}</span>
+                            render: (_, index) => <span className="text-ink-subtle">{index + 1}</span>
                         },
                         {
                             header: "NAME",
@@ -350,3 +336,4 @@ const StockList: React.FC<StockListProps> = ({ storeId: propStoreId }) => {
 };
 
 export default StockList;
+

@@ -21,10 +21,8 @@ import EmailButton from "../../components/ui/EmailButton/EmailButton";
 import WhatsappButton from "../../components/ui/WhatsappButton/WhatsappButton";
 import { Mail } from "lucide-react";
 import { useAppSelector } from "../../hooks/reduxHooks";
-import { useListCache, markStaleByPrefix } from "../../hooks/useListCache";
+import { useInfiniteList } from "../../hooks/useInfiniteList";
 import { usePermission } from "../../hooks/usePermission";
-
-const ITEMS_PER_PAGE = 15;
 
 type SortOrder = "default" | "asc" | "desc";
 const SORT_STORAGE_KEY = "sunsea_sales_invoice_sort";
@@ -39,7 +37,6 @@ const getMobileFromCustomer = (cust: any) => {
     return "";
 };
 
-const INVOICE_CACHE_PREFIX = "salesInvoices:";
 
 const SalesInvoiceList: React.FC = () => {
     const navigate = useNavigate();
@@ -53,7 +50,6 @@ const SalesInvoiceList: React.FC = () => {
 
     const [searchTerm, setSearchTerm] = useState("");
     const [debouncedSearch, setDebouncedSearch] = useState("");
-    const [currentPage, setCurrentPage] = useState(1);
 
     const [showViewModal, setShowViewModal] = useState(false);
     const [selectedItem, setSelectedItem] = useState<any | null>(null);
@@ -75,7 +71,7 @@ const SalesInvoiceList: React.FC = () => {
     const [whatsappMessage, setWhatsappMessage] = useState("");
     const [sendingWhatsapp, setSendingWhatsapp] = useState(false);
 
-    // ── Alphabetical / Column Sorting with localStorage persistence ──────────
+    // â”€â”€ Alphabetical / Column Sorting with localStorage persistence â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     const [sortOrder, setSortOrder] = useState<SortOrder>(() => {
         try {
             const saved = localStorage.getItem(SORT_STORAGE_KEY);
@@ -95,7 +91,6 @@ const SalesInvoiceList: React.FC = () => {
             } catch (_) { }
             return next;
         });
-        setCurrentPage(1);
     }, []);
 
     // Shortcut key (Alt+S) to toggle alphabetical sort (F6 is handled by usePageShortcuts)
@@ -120,31 +115,21 @@ const SalesInvoiceList: React.FC = () => {
         return () => clearTimeout(timer);
     }, [searchTerm]);
 
-    const cacheKey = `${INVOICE_CACHE_PREFIX}${currentPage}:${ITEMS_PER_PAGE}:${debouncedSearch}:${sortOrder}`;
-
-    const fetcher = useCallback(async (_signal: AbortSignal) => {
-        const response = await salesInvoiceService.fetchAll({
-            page: currentPage,
-            pageSize: ITEMS_PER_PAGE,
+    const { items: data, total, loading, loadingMore, hasMore, loadMore, refresh } = useInfiniteList({
+        fetcher: useCallback((page: number, pageSize: number) => salesInvoiceService.fetchAll({
+            page,
+            pageSize,
             search: debouncedSearch || undefined,
             sortBy: (sortOrder === "asc" || sortOrder === "desc") ? "customer" : undefined,
             sortOrder: (sortOrder === "asc" || sortOrder === "desc") ? sortOrder : undefined,
-        });
-        return { data: response.data || [], total: response.total ?? 0 };
-    }, [currentPage, debouncedSearch, sortOrder]);
-
-    const { data: rawData, total, loading, refresh } = useListCache({
-        cacheKey,
+        }), [debouncedSearch, sortOrder]),
+        resetKey: `${debouncedSearch}:${sortOrder}`,
         socketModule: "salesInvoice",
-        fetcher,
         enabled: can("sales-invoices.view"),
     });
 
-    const data = rawData || [];
-
     const handleSearch = (e: React.ChangeEvent<HTMLInputElement>) => {
         setSearchTerm(e.target.value);
-        setCurrentPage(1);
     };
 
     const handleEdit = useCallback((invoice: any) => {
@@ -157,7 +142,7 @@ const SalesInvoiceList: React.FC = () => {
         navigate(`/sales-invoices/details/${item.id}`);
     }, [navigate]);
 
-    // ── Table keyboard navigation (Arrow keys, Enter to view, E to edit) ────
+    // â”€â”€ Table keyboard navigation (Arrow keys, Enter to view, E to edit) â”€â”€â”€â”€
     const { focusedIndex, setFocusedIndex } = useTableKeyboardNav({
         count: data?.length ?? 0,
         onEnter: (i) => {
@@ -171,7 +156,7 @@ const SalesInvoiceList: React.FC = () => {
         containerRef: tableRef,
     });
 
-    // ── Page Shortcuts (F5 refresh, F6 sort, F8 delete, Ins new, Ctrl+Shift+E export) ──
+    // â”€â”€ Page Shortcuts (F5 refresh, F6 sort, F8 delete, Ins new, Ctrl+Shift+E export) â”€â”€
     usePageShortcuts({
         onRefresh: () => refresh(),
         onSort: () => toggleSortOrder(),
@@ -197,7 +182,6 @@ const SalesInvoiceList: React.FC = () => {
             toast.success("Invoice deleted successfully!");
             setShowDeleteModal(false);
             setItemToDelete(null);
-            markStaleByPrefix(INVOICE_CACHE_PREFIX);
             refresh();
             setTimeout(() => tableRef.current?.focus({ preventScroll: true }), 100);
         } catch (error: any) {
@@ -209,9 +193,7 @@ const SalesInvoiceList: React.FC = () => {
 
 
     const formatCurrency = (amount: any) =>
-        `₹${Number(amount ?? 0).toLocaleString("en-IN", { minimumFractionDigits: 2 })}`;
-
-    const totalPages = Math.ceil(total / ITEMS_PER_PAGE);
+        `â‚¹${Number(amount ?? 0).toLocaleString("en-IN", { minimumFractionDigits: 2 })}`;
 
     const getCustomerContactOptions = (customer: any, kind: "email" | "phone") => {
         const list: Array<{ label: string; value: string }> = [];
@@ -398,7 +380,7 @@ const SalesInvoiceList: React.FC = () => {
         {
             header: "#",
             width: "60px",
-            render: (_item, index) => (currentPage - 1) * ITEMS_PER_PAGE + index + 1,
+            render: (_item, index) => index + 1,
             align: "center",
         },
         {
@@ -496,10 +478,10 @@ const SalesInvoiceList: React.FC = () => {
     ];
 
     return (
-        <div>
-            <div className="max-w-[1200px] xl:mr-auto bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
+        <div className="w-full">
+            <div className="w-full bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
                 {/* Page Header */}
-                <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 p-6 border-b border-line">
+                <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 p-3 border-b border-line shrink-0">
                     <div>
                         <h2 className="text-2xl font-bold text-ink flex items-center gap-2">
                             Sales Invoice List
@@ -541,6 +523,7 @@ const SalesInvoiceList: React.FC = () => {
                     className="p-0 outline-none"
                 >
                     <DataTable
+                        className="border-0 rounded-none shadow-none"
                         columns={columns}
                         data={data}
                         rowKey={(item) => item.id}
@@ -556,11 +539,9 @@ const SalesInvoiceList: React.FC = () => {
                             tableRef.current?.focus({ preventScroll: true });
                             handleOpenView(item);
                         }}
-                        pagination={{
-                            currentPage,
-                            totalPages,
-                            onPageChange: (page) => setCurrentPage(page),
-                        }}
+                        onLoadMore={loadMore}
+                        loadingMore={loadingMore}
+                        hasMore={hasMore}
                     />
                 </div>
             </div>
@@ -711,3 +692,4 @@ const SalesInvoiceList: React.FC = () => {
 };
 
 export default SalesInvoiceList;
+

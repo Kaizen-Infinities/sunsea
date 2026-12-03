@@ -56,7 +56,7 @@ function getEndOfMonthString(): string {
   return `${year}-${String(month).padStart(2, "0")}-${String(lastDay).padStart(2, "0")}`;
 }
 
-const ITEMS_PER_PAGE = 15;
+const VISIBLE_PAGE_SIZE = 12;
 
 export const SalesRepRemindersPage: React.FC = () => {
   const navigate = useNavigate();
@@ -73,8 +73,9 @@ export const SalesRepRemindersPage: React.FC = () => {
   const [selectedReminderForResolve, setSelectedReminderForResolve] = useState<any | null>(null);
   const [isResolving, setIsResolving] = useState(false);
 
-  // Pagination
-  const [currentPage, setCurrentPage] = useState(1);
+  // Visible count for infinite scroll (local pagination)
+  const [visibleCount, setVisibleCount] = useState(VISIBLE_PAGE_SIZE);
+  const [loadingMore, setLoadingMore] = useState(false);
 
   // Filters
   const [selectedRepId, setSelectedRepId] = useState<string>(
@@ -122,6 +123,7 @@ export const SalesRepRemindersPage: React.FC = () => {
   // Load Reminders
   const loadReminders = useCallback(async () => {
     setLoading(true);
+    setVisibleCount(VISIBLE_PAGE_SIZE);
     try {
       const data = await salesRepService.fetchReminders(
         selectedRepId === "all" ? undefined : selectedRepId,
@@ -177,7 +179,6 @@ export const SalesRepRemindersPage: React.FC = () => {
   // Quick Date Preset handler
   const handlePresetChange = (preset: "all" | "today" | "upcoming" | "month" | "overdue") => {
     setDateFilterPreset(preset);
-    setCurrentPage(1);
     const today = getTodayString();
 
     if (preset === "all") {
@@ -268,13 +269,18 @@ export const SalesRepRemindersPage: React.FC = () => {
     }
   };
 
-  // Pagination calculations
-  const totalPages = Math.ceil(reminders.length / ITEMS_PER_PAGE);
+  // Infinite scroll state derived from full reminders array
+  const visibleReminders = reminders.slice(0, visibleCount);
+  const hasMore = visibleCount < reminders.length;
 
-  const paginatedReminders = useMemo(() => {
-    const start = (currentPage - 1) * ITEMS_PER_PAGE;
-    return reminders.slice(start, start + ITEMS_PER_PAGE);
-  }, [reminders, currentPage]);
+  const loadMore = useCallback(() => {
+    if (loadingMore || !hasMore) return;
+    setLoadingMore(true);
+    setTimeout(() => {
+      setVisibleCount((prev) => Math.min(prev + VISIBLE_PAGE_SIZE, reminders.length));
+      setLoadingMore(false);
+    }, 0);
+  }, [loadingMore, hasMore, reminders.length]);
 
   // DataTable Column Definitions
   const columns: DataTableColumn<any>[] = useMemo(
@@ -285,7 +291,7 @@ export const SalesRepRemindersPage: React.FC = () => {
         align: "center",
         render: (_row, idx) => (
           <span className="text-ink-subtle font-mono font-medium text-xs">
-            {(currentPage - 1) * ITEMS_PER_PAGE + idx + 1}
+            {idx + 1}
           </span>
         ),
       },
@@ -404,7 +410,7 @@ export const SalesRepRemindersPage: React.FC = () => {
         ),
       },
     ],
-    [selectedRepId, navigate, todayStr, canEdit, canViewDailyLog, currentPage]
+    [selectedRepId, navigate, todayStr, canEdit, canViewDailyLog]
   );
 
   // Global F2 / Insert shortcut to open Create Reminder Modal
@@ -435,7 +441,7 @@ export const SalesRepRemindersPage: React.FC = () => {
   }, [canCreate, showCreateModal]);
 
   return (
-    <div className="w-full">
+    <div className="w-full p-4 sm:p-5">
       <div className="w-full bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
         {/* ── 1. Page Header (Standard Master Header) ── */}
         <div className="shrink-0 flex flex-col md:flex-row justify-between items-start md:items-center gap-3 px-5 py-3.5 border-b border-line">
@@ -448,7 +454,6 @@ export const SalesRepRemindersPage: React.FC = () => {
               value={searchTerm}
               onChange={(e) => {
                 setSearchTerm(e.target.value);
-                setCurrentPage(1);
               }}
               placeholder="Search reminders..."
             />
@@ -460,7 +465,6 @@ export const SalesRepRemindersPage: React.FC = () => {
                 value={selectedRepId}
                 onChange={(e) => {
                   setSelectedRepId(e.target.value);
-                  setCurrentPage(1);
                 }}
                 options={repOptions}
                 noMargin
@@ -479,7 +483,7 @@ export const SalesRepRemindersPage: React.FC = () => {
         </div>
 
         {/* ── 2. Filter Toolbar Ribbon: KPI Tabs & Date Range ── */}
-        <div className="px-5 py-3 border-b border-line bg-card-2/20 flex flex-wrap items-center justify-between gap-3">
+        <div className="shrink-0 px-5 py-3 border-b border-line bg-card-2/20 flex flex-wrap items-center justify-between gap-3">
           {/* Quick Preset Filter Tabs */}
           <div className="flex flex-wrap items-center gap-1.5">
             {[
@@ -551,7 +555,6 @@ export const SalesRepRemindersPage: React.FC = () => {
                 onChange={(e) => {
                   setStartDate(e.target.value);
                   setDateFilterPreset("all");
-                  setCurrentPage(1);
                 }}
                 placeholder="dd-mm-yyyy"
               />
@@ -565,7 +568,6 @@ export const SalesRepRemindersPage: React.FC = () => {
                 onChange={(e) => {
                   setEndDate(e.target.value);
                   setDateFilterPreset("all");
-                  setCurrentPage(1);
                 }}
                 placeholder="dd-mm-yyyy"
               />
@@ -580,7 +582,6 @@ export const SalesRepRemindersPage: React.FC = () => {
                   setSearchTerm("");
                   setSelectedRepId("all");
                   setDateFilterPreset("all");
-                  setCurrentPage(1);
                 }}
                 className="text-xs text-ink-muted hover:text-primary underline transition-colors cursor-pointer font-medium ml-1"
               >
@@ -593,22 +594,15 @@ export const SalesRepRemindersPage: React.FC = () => {
         {/* ── 3. Table View (Common DataTable Component) ── */}
         <div className="p-0 outline-none">
           <DataTable
-            data={paginatedReminders}
+            className="border-0 rounded-none shadow-none"
+            data={visibleReminders}
             rowKey={(r) => r.id}
             loading={loading}
             emptyMessage="No promised reminders or follow-ups found."
             columns={columns}
-            pagination={
-              totalPages > 1
-                ? {
-                    currentPage,
-                    totalPages,
-                    totalItems: reminders.length,
-                    pageSize: ITEMS_PER_PAGE,
-                    onPageChange: (p) => setCurrentPage(p),
-                  }
-                : undefined
-            }
+            onLoadMore={loadMore}
+            loadingMore={loadingMore}
+            hasMore={hasMore}
           />
         </div>
       </div>

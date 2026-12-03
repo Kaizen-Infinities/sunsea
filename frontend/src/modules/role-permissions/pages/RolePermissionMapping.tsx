@@ -586,7 +586,8 @@ const RolePermissionMapping: React.FC = () => {
 
   // ── Render ──────────────────────────────────────────────────────────────────
   return (
-    <div className="max-w-[1180px] xl:mr-auto space-y-5">
+    <div className="flex-1 min-h-0 overflow-y-auto">
+    <div className="max-w-[1180px] xl:mr-auto space-y-5 pb-6">
       {/* ROLE SELECTOR */}
       <div className="bg-card rounded-2xl border border-line shadow-sm overflow-hidden">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 py-4 border-b border-line">
@@ -958,6 +959,7 @@ const RolePermissionMapping: React.FC = () => {
           </div>
         </div>
       )}
+    </div>
     </div>
   );
 };

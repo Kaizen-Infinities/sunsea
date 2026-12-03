@@ -22,7 +22,6 @@ import { productionOrderService } from "../../../services/productionOrderService
 import { useSocketSync } from "../../../hooks/useSocketSync";
 import { usePermission } from "../../../hooks/usePermission";
 
-const ITEMS_PER_PAGE = 15;
 const SORT_STORAGE_KEY = "sunsea_production_order_sort";
 
 type SortOrder = "default" | "asc" | "desc";
@@ -55,8 +54,6 @@ const ProductionOrderList: React.FC = () => {
     // --- State ---
     const [combinedData, setCombinedData] = useState<any[]>([]);
     const [loading, setLoading] = useState(false);
-    const [currentPage, setCurrentPage] = useState(1);
-    const [totalItems, setTotalItems] = useState(0);
     const [searchTerm, setSearchTerm] = useState("");
     const [draftFilters, setDraftFilters] = useState<FilterState>(DEFAULT_FILTERS);
     const [appliedFilters, setAppliedFilters] = useState<FilterState>(DEFAULT_FILTERS);
@@ -124,13 +121,11 @@ const ProductionOrderList: React.FC = () => {
 
     const handleApplyFilters = useCallback(() => {
         setAppliedFilters(draftFilters);
-        setCurrentPage(1);
     }, [draftFilters]);
 
     const handleClearFilters = useCallback(() => {
         setDraftFilters(DEFAULT_FILTERS);
         setAppliedFilters(DEFAULT_FILTERS);
-        setCurrentPage(1);
     }, []);
 
     const getBaseId = (poId: string): string | null => {
@@ -154,7 +149,7 @@ const ProductionOrderList: React.FC = () => {
                 toast.error(err?.response?.data?.message || "Failed to load production orders");
             }
 
-            // Group all POs — weekly plan POs by base ID, standalone as-is
+            // Group all POs N/A weekly plan POs by base ID, standalone as-is
             const weeklyGroupMap = new Map<string, any[]>();
             const standalonePOs: any[] = [];
 
@@ -276,25 +271,19 @@ const ProductionOrderList: React.FC = () => {
                 combinedList.sort((a, b) => new Date(b.orderDate || 0).getTime() - new Date(a.orderDate || 0).getTime());
             }
 
-            setTotalItems(combinedList.length);
-
-            // Paginate
-            const start = (currentPage - 1) * ITEMS_PER_PAGE;
-            setCombinedData(combinedList.slice(start, start + ITEMS_PER_PAGE));
+            setCombinedData(combinedList);
         } catch {
             toast.error("Failed to load production orders");
         } finally {
             setLoading(false);
         }
-    }, [currentPage, searchTerm, appliedFilters, sortOrder]);
+    }, [searchTerm, appliedFilters, sortOrder]);
 
     useEffect(() => {
         fetchCombinedData();
     }, [fetchCombinedData]);
 
     useSocketSync("productionOrder", undefined, fetchCombinedData);
-
-    const totalPages = Math.ceil(totalItems / ITEMS_PER_PAGE);
 
     const tableRef = useRef<HTMLDivElement>(null);
 
@@ -380,9 +369,6 @@ const ProductionOrderList: React.FC = () => {
             }
             toast.success("Production order(s) deleted successfully!");
             setShowDeleteModal(false);
-            if (combinedData.length <= itemToDelete.length && currentPage > 1) {
-                setCurrentPage(prev => Math.max(1, prev - 1));
-            }
             setItemToDelete([]);
             fetchCombinedData();
             setTimeout(() => tableRef.current?.focus({ preventScroll: true }), 100);
@@ -405,7 +391,7 @@ const ProductionOrderList: React.FC = () => {
             align: "center",
             render: (_item, idx) => (
                 <span className="text-ink-subtle text-xs">
-                    {(currentPage - 1) * ITEMS_PER_PAGE + idx + 1}
+                    {idx + 1}
                 </span>
             ),
         },
@@ -477,14 +463,14 @@ const ProductionOrderList: React.FC = () => {
                     return (
                         <span className="text-ink-muted text-xs">
                             {item.weekStart && item.weekEnd
-                                ? `${formatDate(item.weekStart)} – ${formatDate(item.weekEnd)}`
-                                : "—"}
+                                ? `${formatDate(item.weekStart)} â€“ ${formatDate(item.weekEnd)}`
+                                : "N/A"}
                         </span>
                     );
                 }
                 return (
                     <span className="text-ink-muted text-xs">
-                        {item.expectedCompletionDate ? formatDate(item.expectedCompletionDate) : "—"}
+                        {item.expectedCompletionDate ? formatDate(item.expectedCompletionDate) : "N/A"}
                     </span>
                 );
             },
@@ -498,11 +484,11 @@ const ProductionOrderList: React.FC = () => {
                             ?.map((po: any) => po.Machine?.machineName || po.machineMachineId || "")
                             ?.filter(Boolean) || []
                     )].join(", ");
-                    return <span className="text-ink-muted text-xs">{machinesList || "—"}</span>;
+                    return <span className="text-ink-muted text-xs">{machinesList || "N/A"}</span>;
                 }
                 const productsList = item.productionOrders && item.productionOrders.length > 0
                     ? item.productionOrders.map((po: any) => po.productItem?.productName || "Unknown").join(", ")
-                    : "—";
+                    : "N/A";
                 return <span className="text-ink-muted text-xs">{productsList}</span>;
             },
         },
@@ -560,7 +546,6 @@ const ProductionOrderList: React.FC = () => {
             },
         },
     ], [
-        currentPage,
         sortOrder,
         toggleSortOrder,
         can,
@@ -610,7 +595,7 @@ const ProductionOrderList: React.FC = () => {
                     <div className="flex flex-wrap items-center gap-3 relative">
                         <SearchInput
                             value={searchTerm}
-                            onChange={(e) => { setSearchTerm(e.target.value); setCurrentPage(1); }}
+                            onChange={(e) => { setSearchTerm(e.target.value); }}
                             placeholder="Search PO / product... ( / )"
                         />
                         <FilterPopover
@@ -715,7 +700,7 @@ const ProductionOrderList: React.FC = () => {
                                 Status: {statusOptions.find(s => s.value === appliedFilters.status)?.label || appliedFilters.status}
                                 <FaTimes
                                     className="cursor-pointer hover:opacity-75 ml-0.5"
-                                    onClick={() => { setAppliedFilters((p) => ({ ...p, status: "" })); setCurrentPage(1); }}
+                                    onClick={() => { setAppliedFilters((p) => ({ ...p, status: "" })); }}
                                 />
                             </span>
                         )}
@@ -725,7 +710,7 @@ const ProductionOrderList: React.FC = () => {
                                 Machine: {machineOptions.find(m => String(m.value) === String(appliedFilters.machineId))?.label || appliedFilters.machineId}
                                 <FaTimes
                                     className="cursor-pointer hover:opacity-75 ml-0.5"
-                                    onClick={() => { setAppliedFilters((p) => ({ ...p, machineId: "" })); setCurrentPage(1); }}
+                                    onClick={() => { setAppliedFilters((p) => ({ ...p, machineId: "" })); }}
                                 />
                             </span>
                         )}
@@ -735,7 +720,7 @@ const ProductionOrderList: React.FC = () => {
                                 From: {formatDate(appliedFilters.fromDate)}
                                 <FaTimes
                                     className="cursor-pointer hover:opacity-75 ml-0.5"
-                                    onClick={() => { setAppliedFilters((p) => ({ ...p, fromDate: "" })); setCurrentPage(1); }}
+                                    onClick={() => { setAppliedFilters((p) => ({ ...p, fromDate: "" })); }}
                                 />
                             </span>
                         )}
@@ -745,7 +730,7 @@ const ProductionOrderList: React.FC = () => {
                                 To: {formatDate(appliedFilters.toDate)}
                                 <FaTimes
                                     className="cursor-pointer hover:opacity-75 ml-0.5"
-                                    onClick={() => { setAppliedFilters((p) => ({ ...p, toDate: "" })); setCurrentPage(1); }}
+                                    onClick={() => { setAppliedFilters((p) => ({ ...p, toDate: "" })); }}
                                 />
                             </span>
                         )}
@@ -768,8 +753,7 @@ const ProductionOrderList: React.FC = () => {
                         rowKey={(item) => item.id}
                         loading={loading}
                         emptyMessage="No production orders found."
-                        className="border-0 rounded-none shadow-none flex-1 flex flex-col min-h-0"
-                        minHeightClassName="min-h-0 flex-1"
+                        className="border-0 rounded-none shadow-none"
                         rowClassName={(_, idx) => (idx === focusedIndex ? "bg-primary/8 font-medium ring-1 ring-inset ring-primary/30" : "")}
                         onRowClick={(item, idx) => {
                             setFocusedIndex(idx);
@@ -780,15 +764,6 @@ const ProductionOrderList: React.FC = () => {
                                 handleOpenViewItem(item);
                             }
                         }}
-                        pagination={
-                            totalPages > 1
-                                ? {
-                                      currentPage,
-                                      totalPages,
-                                      onPageChange: (page) => setCurrentPage(page),
-                                  }
-                                : undefined
-                        }
                     />
                 </div>
 
@@ -816,3 +791,4 @@ const ProductionOrderList: React.FC = () => {
 };
 
 export default ProductionOrderList;
+

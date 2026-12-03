@@ -1,7 +1,7 @@
-import React, { useState, useEffect, useMemo, useCallback } from "react";
+import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { Container, Row, Col, Modal } from "react-bootstrap";
-import { FaSearch, FaChevronLeft, FaChevronRight, FaSave } from "react-icons/fa";
+import { FaSearch, FaSave } from "react-icons/fa";
 import { toast } from "react-toastify";
 import { usePageShortcuts } from "../../../hooks/usePageShortcuts";
 import ViewButton from "../../../components/ui/viewbutton/ViewButton";
@@ -9,24 +9,21 @@ import EditButton from "../../../components/ui/EditButton/EditButton";
 import CustomButton from "../../../components/ui/Button/Button";
 import TextInput from "../../../components/form/TextInput/TextInput";
 import SelectInput from "../../../components/form/SelectInput/SelectInput";
-import { useUsers } from "../../../hooks/useUsers";
 import CommonViewModal from "../../../components/ui/CommonViewModal/CommonViewModal";
 import { usePermission } from "../../../hooks/usePermission";
 import StatusBadge from "../../../components/ui/StatusBadge/Badge";
 import ExportCSVButton from "../../../components/ui/ExportCSVButton/ExportCSVButton";
 import { userService } from "../../../services/userService";
-
-const ITEMS_PER_PAGE = 15;
+import { useInfiniteList } from "../../../hooks/useInfiniteList";
 
 const UserList: React.FC = () => {
     const navigate = useNavigate();
-    const { users, loading, error, loadUsers, changeUserStatus } = useUsers();
     const { can } = usePermission();
     const canEdit = can("users.edit");
     const canCreate = can("users.create");
 
     const [searchTerm, setSearchTerm] = useState("");
-    const [currentPage, setCurrentPage] = useState(1);
+    const [debouncedSearch, setDebouncedSearch] = useState("");
     const [showFormModal, setShowFormModal] = useState(false);
     const [showViewModal, setShowViewModal] = useState(false);
     const [selectedUser, setSelectedUser] = useState<any>(null);
@@ -37,17 +34,53 @@ const UserList: React.FC = () => {
         isActive: "true",
     });
 
-    usePageShortcuts({ onRefresh: () => loadUsers() });
-
+    // Debounce search
     useEffect(() => {
-        loadUsers();
-    }, [loadUsers]);
+        const handler = setTimeout(() => setDebouncedSearch(searchTerm), 400);
+        return () => clearTimeout(handler);
+    }, [searchTerm]);
 
+    const { items: data, loading, loadingMore, hasMore, loadMore, refresh } = useInfiniteList<any>({
+        fetcher: useCallback(async (page: number, pageSize: number) => {
+            const all = await userService.fetchAll();
+            const list: any[] = Array.isArray(all) ? all : [];
+            // Sort ascending by createdOn so last added comes last
+            const sorted = [...list].sort((a, b) => {
+                const dateA = a.createdOn ? new Date(a.createdOn).getTime() : 0;
+                const dateB = b.createdOn ? new Date(b.createdOn).getTime() : 0;
+                return dateA - dateB;
+            });
+            const search = debouncedSearch.toLowerCase();
+            const filtered = search
+                ? sorted.filter(u =>
+                    u.username.toLowerCase().includes(search) ||
+                    u.fullName.toLowerCase().includes(search) ||
+                    (u.email && u.email.toLowerCase().includes(search)) ||
+                    (u.roleId && u.roleId.toLowerCase().includes(search))
+                )
+                : sorted;
+            const start = (page - 1) * pageSize;
+            return { data: filtered.slice(start, start + pageSize), total: filtered.length };
+        }, [debouncedSearch]),
+        resetKey: debouncedSearch,
+        socketModule: "user",
+        enabled: true,
+    });
+
+    // Sentinel ref for infinite scroll
+    const sentinelRef = useRef<HTMLTableRowElement>(null);
     useEffect(() => {
-        if (error) {
-            toast.error(error);
-        }
-    }, [error]);
+        const el = sentinelRef.current;
+        if (!el) return;
+        const observer = new IntersectionObserver(
+            (entries) => { if (entries[0].isIntersecting && hasMore && !loadingMore) loadMore(); },
+            { threshold: 0.1 }
+        );
+        observer.observe(el);
+        return () => observer.disconnect();
+    }, [hasMore, loadingMore, loadMore]);
+
+    usePageShortcuts({ onRefresh: refresh });
 
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
@@ -64,36 +97,16 @@ const UserList: React.FC = () => {
 
     const handleSearch = (e: React.ChangeEvent<HTMLInputElement>) => {
         setSearchTerm(e.target.value);
-        setCurrentPage(1);
     };
-
-    const filteredUsers = useMemo(() => {
-        const filtered = users.filter(user =>
-            user.username.toLowerCase().includes(searchTerm.toLowerCase()) ||
-            user.fullName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-            (user.email && user.email.toLowerCase().includes(searchTerm.toLowerCase())) ||
-            (user.roleId && user.roleId.toLowerCase().includes(searchTerm.toLowerCase()))
-        );
-        // Sort ascending by createdOn so last added comes last
-        return [...filtered].sort((a, b) => {
-            const dateA = a.createdOn ? new Date(a.createdOn).getTime() : 0;
-            const dateB = b.createdOn ? new Date(b.createdOn).getTime() : 0;
-            return dateA - dateB;
-        });
-    }, [users, searchTerm]);
-
-    const totalPages = Math.ceil(filteredUsers.length / ITEMS_PER_PAGE);
-    const startIndex = (currentPage - 1) * ITEMS_PER_PAGE;
-    const paginatedUsers = filteredUsers.slice(startIndex, startIndex + ITEMS_PER_PAGE);
 
     const fetchUsersForExport = useCallback(async () => {
         try {
             const list = await userService.fetchAll();
             return Array.isArray(list) ? list : [];
         } catch {
-            return users;
+            return data;
         }
-    }, [users]);
+    }, [data]);
 
     const { csvColumns, csvFilename } = useMemo(() => {
         const columns = [
@@ -108,8 +121,6 @@ const UserList: React.FC = () => {
             csvFilename: `System_Users_${new Date().toISOString().split("T")[0]}.csv`,
         };
     }, []);
-
-
 
     const handleOpenEdit = (user: any) => {
         setSelectedUser(user);
@@ -138,7 +149,8 @@ const UserList: React.FC = () => {
         e.preventDefault();
         try {
             if (selectedUser) {
-                await changeUserStatus(selectedUser.userId, formData.isActive === "true");
+                await userService.updateStatus(selectedUser.userId, formData.isActive === "true");
+                refresh();
                 toast.success("User status updated successfully!");
             }
             setShowFormModal(false);
@@ -146,8 +158,6 @@ const UserList: React.FC = () => {
             toast.error(err.message || "Operation failed");
         }
     };
-
-
 
     return (
         <div className="inner-container">
@@ -158,7 +168,6 @@ const UserList: React.FC = () => {
                         <Col lg={6} md={12}>
                             <div className="page-header-info">
                                 <h2 className="page-title">User Management</h2>
-
                             </div>
                         </Col>
                         <Col lg={6} md={12}>
@@ -190,7 +199,7 @@ const UserList: React.FC = () => {
                 {/* Users Table */}
                 <div className="master-table-body table-wrap">
                     <div className="master-table-body">
-                        {loading && users.length === 0 ? (
+                        {loading && data.length === 0 ? (
                             <div className="text-center p-5">
                                 <div className="animate-spin rounded-full border-b-2 border-indigo-600 h-8 w-8"></div>
                             </div>
@@ -208,25 +217,29 @@ const UserList: React.FC = () => {
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    {paginatedUsers.length > 0 ? (
-                                        paginatedUsers.map((user, index) => (
-                                            <tr key={user.userId} className="master-data-row">
-                                                <td className="master-data-cell">{(currentPage - 1) * ITEMS_PER_PAGE + index + 1}</td>
-                                                <td className="master-data-cell">{user.username}</td>
-                                                <td className="master-data-cell">{user.fullName}</td>
-                                                <td className="master-data-cell">{user.email || "N/A"}</td>
-                                                <td className="master-data-cell">{user.roleId}</td>
-                                                <td className="master-data-cell">
-                                                    <StatusBadge status={user.status} />
-                                                </td>
-                                                <td className="master-data-cell">
-                                                    <div className="table-action-group">
-                                                        <ViewButton onClick={() => handleOpenView(user)} />
-                                                        {canEdit && <EditButton onClick={() => handleOpenEdit(user)} />}
-                                                    </div>
-                                                </td>
-                                            </tr>
-                                        ))
+                                    {data.length > 0 ? (
+                                        <>
+                                            {data.map((user, index) => (
+                                                <tr key={user.userId} className="master-data-row">
+                                                    <td className="master-data-cell">{index + 1}</td>
+                                                    <td className="master-data-cell">{user.username}</td>
+                                                    <td className="master-data-cell">{user.fullName}</td>
+                                                    <td className="master-data-cell">{user.email || "N/A"}</td>
+                                                    <td className="master-data-cell">{user.roleId}</td>
+                                                    <td className="master-data-cell">
+                                                        <StatusBadge status={user.status} />
+                                                    </td>
+                                                    <td className="master-data-cell">
+                                                        <div className="table-action-group">
+                                                            <ViewButton onClick={() => handleOpenView(user)} />
+                                                            {canEdit && <EditButton onClick={() => handleOpenEdit(user)} />}
+                                                        </div>
+                                                    </td>
+                                                </tr>
+                                            ))}
+                                            {/* Infinite scroll sentinel */}
+                                            <tr ref={sentinelRef} style={{ height: "1px" }} />
+                                        </>
                                     ) : (
                                         <tr>
                                             <td colSpan={7} className="text-center p-4">No users found.</td>
@@ -235,27 +248,9 @@ const UserList: React.FC = () => {
                                 </tbody>
                             </table>
                         )}
-
-                        {/* Pagination */}
-                        {totalPages > 1 && (
-                            <div className="pagination-wrap">
-                                <button
-                                    className="pagination-btn"
-                                    disabled={currentPage === 1}
-                                    onClick={() => setCurrentPage(prev => prev - 1)}
-                                >
-                                    <FaChevronLeft />
-                                </button>
-                                <div className="pagination-info">
-                                    Page {currentPage} of {totalPages}
-                                </div>
-                                <button
-                                    className="pagination-btn"
-                                    disabled={currentPage === totalPages}
-                                    onClick={() => setCurrentPage(prev => prev + 1)}
-                                >
-                                    <FaChevronRight />
-                                </button>
+                        {loadingMore && (
+                            <div className="text-center py-3">
+                                <div className="animate-spin rounded-full border-b-2 border-indigo-600 h-5 w-5 mx-auto"></div>
                             </div>
                         )}
                     </div>

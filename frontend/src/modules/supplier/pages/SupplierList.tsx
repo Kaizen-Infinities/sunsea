@@ -18,12 +18,11 @@ import ExportCSVButton from "../../../components/ui/ExportCSVButton/ExportCSVBut
 import { supplierService } from "../../../services/supplierService";
 import { usePermission } from "../../../hooks/usePermission";
 import DataTable from "../../../components/ui/table/DataTable";
-import { useListCache } from "../../../hooks/useListCache";
+import { useInfiniteList } from "../../../hooks/useInfiniteList";
 import { useTableKeyboardNav } from "../../../hooks/useTableKeyboardNav";
 
 type SortOrder = "default" | "asc" | "desc";
 
-const ITEMS_PER_PAGE = 15;
 const SORT_STORAGE_KEY = "sunsea_supplier_sort_name";
 
 interface FilterState {
@@ -45,7 +44,6 @@ const SupplierList: React.FC = () => {
 
     const [showViewModal, setShowViewModal] = useState(false);
     const [selectedSupplier, setSelectedSupplier] = useState<any>(null);
-    const [currentPage, setCurrentPage] = useState(1);
     const location = useLocation();
     const searchParams = new URLSearchParams(location.search);
     const initialSearch = searchParams.get("search") || "";
@@ -67,7 +65,7 @@ const SupplierList: React.FC = () => {
     const [supplierToDelete, setSupplierToDelete] = useState<string | null>(null);
     const [isDeleting, setIsDeleting] = useState(false);
 
-    // ── Alphabetical sort with localStorage persistence ───────────────────────
+    // â”€â”€ Alphabetical sort with localStorage persistence â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     const [sortOrder, setSortOrder] = useState<SortOrder>(() => {
         try {
             const saved = localStorage.getItem(SORT_STORAGE_KEY);
@@ -85,7 +83,6 @@ const SupplierList: React.FC = () => {
             try { localStorage.setItem(SORT_STORAGE_KEY, next); } catch (_) {}
             return next;
         });
-        setCurrentPage(1);
     }, []);
 
     // Alt+S direct listener (F6 is handled by usePageShortcuts)
@@ -116,26 +113,21 @@ const SupplierList: React.FC = () => {
         return Array.isArray(list) ? list : [];
     }, []);
 
-    const cacheKey = `suppliers:${currentPage}:${ITEMS_PER_PAGE}:${debouncedSearch}:${appliedFilters.status}:${sortOrder}`;
-
-    const fetcher = useCallback(async (_signal: AbortSignal) => {
-        const res = await supplierService.fetchAll({
-            page: currentPage,
-            limit: ITEMS_PER_PAGE,
+    const { items: rawSuppliers, total, loading, loadingMore, hasMore, loadMore, refresh } = useInfiniteList<any>({
+        fetcher: useCallback((page: number, pageSize: number) => supplierService.fetchAll({
+            page,
+            limit: pageSize,
             search: debouncedSearch || undefined,
             status: appliedFilters.status || undefined,
             sortBy: sortOrder !== "default" ? "name" : undefined,
             sortOrder: sortOrder !== "default" ? sortOrder : undefined,
-        });
-        const list = res?.suppliers || (Array.isArray(res?.data) ? res.data : (Array.isArray(res) ? res : []));
-        const total = res?.total ?? (Array.isArray(list) ? list.length : 0);
-        return { data: list, total };
-    }, [currentPage, debouncedSearch, appliedFilters.status, sortOrder]);
-
-    const { data: rawSuppliers, total, loading, refresh } = useListCache<any>({
-        cacheKey,
+        }).then((res) => {
+            const list = res?.suppliers || (Array.isArray(res?.data) ? res.data : (Array.isArray(res) ? res : []));
+            const total = res?.total ?? (Array.isArray(list) ? list.length : 0);
+            return { data: list, total };
+        }), [debouncedSearch, appliedFilters.status, sortOrder]),
+        resetKey: `${debouncedSearch}:${appliedFilters.status}:${sortOrder}`,
         socketModule: "supplier",
-        fetcher,
     });
 
     usePageShortcuts({
@@ -151,11 +143,9 @@ const SupplierList: React.FC = () => {
 
     // Suppliers are sorted across all total records in the database on the backend before pagination
     const suppliers = rawSuppliers ?? [];
-    const totalPages = Math.ceil((total || 0) / ITEMS_PER_PAGE);
-    const startIndex = (currentPage - 1) * ITEMS_PER_PAGE;
     const paginatedSuppliers = suppliers;
 
-    // ── Table keyboard navigation ─────────────────────────────────────────────
+    // â”€â”€ Table keyboard navigation â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     const { focusedIndex, setFocusedIndex } = useTableKeyboardNav({
         count: paginatedSuppliers.length,
         onEnter: (i) => { const sup = paginatedSuppliers[i]; if (sup) handleOpenView(sup); },
@@ -165,7 +155,6 @@ const SupplierList: React.FC = () => {
 
     const handleSearch = (e: React.ChangeEvent<HTMLInputElement>) => {
         setSearchTerm(e.target.value);
-        setCurrentPage(1);
     };
 
     const handleFilterOpen = useCallback(() => {
@@ -174,13 +163,11 @@ const SupplierList: React.FC = () => {
 
     const handleApplyFilters = useCallback(() => {
         setAppliedFilters(draftFilters);
-        setCurrentPage(1);
     }, [draftFilters]);
 
     const handleClearFilters = useCallback(() => {
         setDraftFilters(DEFAULT_FILTERS);
         setAppliedFilters(DEFAULT_FILTERS);
-        setCurrentPage(1);
     }, []);
 
     const handleOpenView = useCallback((sup: any) => {
@@ -240,10 +227,10 @@ const SupplierList: React.FC = () => {
     }, []);
 
     return (
-        <div className="max-w-[1400px] xl:mr-auto">
-            <div className="bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
+        <div className="w-full">
+            <div className="w-full bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
                 {/* Page Header */}
-                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 px-3.5 sm:px-6 py-3 sm:py-4 border-b border-line">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 px-3.5 sm:px-6 py-3 sm:py-4 border-b border-line shrink-0">
                     <div className="flex items-center justify-between gap-2.5 w-full lg:w-auto">
                         <h2 className="text-sm min-[992px]:text-base font-bold text-ink">Supplier Master</h2>
 
@@ -329,7 +316,7 @@ const SupplierList: React.FC = () => {
 
                 {/* Active filter chips */}
                 {hasActiveFilters && (
-                    <div className="flex items-center gap-2 px-3.5 sm:px-6 py-2 border-b border-line flex-wrap">
+                    <div className="flex items-center gap-2 px-3.5 sm:px-6 py-2 border-b border-line flex-wrap shrink-0">
                         <span className="text-xs text-ink-subtle">Active filters:</span>
 
                         {appliedFilters.status && (
@@ -337,19 +324,19 @@ const SupplierList: React.FC = () => {
                                 Status: {appliedFilters.status}
                                 <FaTimes
                                     className="cursor-pointer hover:text-indigo-200 ml-0.5"
-                                    onClick={() => { setAppliedFilters((p) => ({ ...p, status: "" })); setCurrentPage(1); }}
+                                    onClick={() => setAppliedFilters((p) => ({ ...p, status: "" }))}
                                 />
                             </span>
                         )}
                     </div>
                 )}
 
-                {/* Table — data-table-nav lets F3-exit restore focus here */}
+                {/* Table N/A data-table-nav lets F3-exit restore focus here */}
                 <div
                     ref={tableRef}
                     tabIndex={0}
                     data-table-nav
-                    className="p-0 outline-none"
+                    className="flex-1 min-h-0 flex flex-col"
                 >
                     <DataTable
                         data={paginatedSuppliers}
@@ -366,13 +353,12 @@ const SupplierList: React.FC = () => {
                             tableRef.current?.focus({ preventScroll: true });
                             handleOpenView(supplier);
                         }}
-                        pagination={
-                            totalPages > 1
-                                ? { currentPage, totalPages, onPageChange: (page) => setCurrentPage(page) }
-                                : undefined
-                        }
+                        onLoadMore={loadMore}
+                        loadingMore={loadingMore}
+                        hasMore={hasMore}
+                        className="border-0 rounded-none shadow-none"
                         columns={[
-                            { header: "#", width: "60px", render: (_item, index) => startIndex + index + 1, align: "center" },
+                            { header: "#", width: "60px", render: (_item, index) => index + 1, align: "center" },
                             {
                                 header: "NAME",
                                 accessor: "legalName",
@@ -403,7 +389,7 @@ const SupplierList: React.FC = () => {
                                     </button>
                                 ),
                             },
-                            { header: "CONTACT PERSON", render: (supplier) => supplier.contactPerson || "—" },
+                            { header: "CONTACT PERSON", render: (supplier) => supplier.contactPerson || "N/A" },
                             {
                                 header: "MOBILE",
                                 render: (supplier) =>
@@ -414,7 +400,7 @@ const SupplierList: React.FC = () => {
                                         : "N/A"
                             },
                             { header: "EMAIL", render: (supplier) => supplier.email || "N/A" },
-                            { header: "GSTIN", render: (supplier) => supplier.gstin || "—" },
+                            { header: "GSTIN", render: (supplier) => supplier.gstin || "N/A" },
                             {
                                 header: "BALANCE",
                                 align: "right",
@@ -437,7 +423,7 @@ const SupplierList: React.FC = () => {
                                     }
 
                                     if (amt === 0 || !bType) {
-                                        return <span className="font-mono text-ink-muted">₹0.00</span>;
+                                        return <span className="font-mono text-ink-muted">â‚¹0.00</span>;
                                     }
 
                                     const formattedAmt = amt.toLocaleString("en-IN", {
@@ -448,13 +434,13 @@ const SupplierList: React.FC = () => {
                                     if (bType.toUpperCase() === "DR") {
                                         return (
                                             <span className="font-mono font-bold text-blue-400">
-                                                ₹{formattedAmt} Dr
+                                                â‚¹{formattedAmt} Dr
                                             </span>
                                         );
                                     } else {
                                         return (
                                             <span className="font-mono font-bold text-emerald-400">
-                                                ₹{formattedAmt} Cr
+                                                â‚¹{formattedAmt} Cr
                                             </span>
                                         );
                                     }
@@ -502,3 +488,4 @@ const SupplierList: React.FC = () => {
 };
 
 export default SupplierList;
+

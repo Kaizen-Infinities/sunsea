@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { useInfiniteList } from "../../../hooks/useInfiniteList";
 import { usePageShortcuts } from "../../../hooks/usePageShortcuts";
 import { useTableKeyboardNav } from "../../../hooks/useTableKeyboardNav";
 import { useFormKeyboardNav } from "../../../hooks/useFormKeyboardNav";
@@ -23,12 +24,11 @@ import DataTable, { type DataTableColumn } from "../../../components/ui/table/Da
 import CommonModal from "../../../components/ui/Modal/CommonModal";
 import RecordAuditInfo, { type AuditData } from "../../../components/ui/RecordAuditInfo/RecordAuditInfo";
 
-const ITEMS_PER_PAGE = 15;
 type SortOrder = "default" | "asc" | "desc";
 const SORT_STORAGE_KEY = "sunsea_department_sort_name";
 
 const DepartmentList: React.FC = () => {
-    const { departments, total, loading, error, loadDepartments, addDepartment, editDepartment, removeDepartment } = useDepartments();
+    const { addDepartment, editDepartment, removeDepartment } = useDepartments();
     const { can } = usePermission();
     const canCreateDepartment = can("departments.create");
     const canEditDepartment = can("departments.edit");
@@ -39,7 +39,6 @@ const DepartmentList: React.FC = () => {
     const [searchParams, setSearchParams] = useSearchParams();
     const [searchTerm, setSearchTerm] = useState("");
     const [debouncedSearchTerm, setDebouncedSearchTerm] = useState("");
-    const [currentPage, setCurrentPage] = useState(1);
     const [showFormModal, setShowFormModal] = useState(false);
     const [showViewModal, setShowViewModal] = useState(false);
     const [editMode, setEditMode] = useState(false);
@@ -91,7 +90,7 @@ const DepartmentList: React.FC = () => {
     const saveConfirmOpenRef = useRef(saveConfirmOpen);
     useEffect(() => { saveConfirmOpenRef.current = saveConfirmOpen; }, [saveConfirmOpen]);
 
-    // ── Alphabetical Sorting with localStorage persistence ───────────────────
+    // â”€â”€ Alphabetical Sorting with localStorage persistence â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     const [sortOrder, setSortOrder] = useState<SortOrder>(() => {
         try {
             const saved = localStorage.getItem(SORT_STORAGE_KEY);
@@ -111,7 +110,6 @@ const DepartmentList: React.FC = () => {
             } catch (_) {}
             return next;
         });
-        setCurrentPage(1);
     }, []);
 
     // Shortcut key (F6 or Alt+S) to toggle alphabetical sort
@@ -137,30 +135,31 @@ const DepartmentList: React.FC = () => {
         return () => clearTimeout(handler);
     }, [searchTerm]);
 
-    // Fetch data when page, search term, or sortOrder changes
-    useEffect(() => {
-        if (canViewDepartment) {
-            const sb = sortOrder !== "default" ? "name" : undefined;
-            const so = sortOrder !== "default" ? sortOrder : undefined;
-            loadDepartments(currentPage, ITEMS_PER_PAGE, debouncedSearchTerm, sb, so);
-        }
-    }, [loadDepartments, currentPage, debouncedSearchTerm, sortOrder, canViewDepartment]);
-
-    useEffect(() => {
-        if (error) {
-            toast.error(error);
-        }
-    }, [error]);
+    const { items: departments, total, loading, loadMore, loadingMore, hasMore, refresh } = useInfiniteList<any>({
+        fetcher: useCallback((page: number, pageSize: number) =>
+            departmentService.fetchAll({
+                page,
+                limit: pageSize,
+                search: debouncedSearchTerm || undefined,
+                sortBy: sortOrder !== "default" ? "name" : undefined,
+                sortOrder: sortOrder !== "default" ? sortOrder : undefined,
+            }).then((res: any) => {
+                const list = Array.isArray(res) ? res : (res?.data || []);
+                const totalCount = Array.isArray(res) ? res.length : (res?.total ?? list.length);
+                return { data: list, total: totalCount };
+            }),
+            [debouncedSearchTerm, sortOrder]
+        ),
+        resetKey: `${debouncedSearchTerm}:${sortOrder}`,
+        socketModule: "department",
+        enabled: canViewDepartment,
+    });
 
     const handleSearch = (e: React.ChangeEvent<HTMLInputElement>) => {
         setSearchTerm(e.target.value);
-        setCurrentPage(1);
     };
 
-    const totalPages = Math.ceil((total || 0) / ITEMS_PER_PAGE);
-    const startIndex = (currentPage - 1) * ITEMS_PER_PAGE;
-
-    // Departments are sorted across all total records in the database on the backend before pagination
+    // Departments are sorted on the backend before pagination
     const sortedDepartments = departments;
 
     const handleOpenAdd = () => {
@@ -303,7 +302,7 @@ const DepartmentList: React.FC = () => {
         setShowDeleteModal(true);
     }, []);
 
-    // ── Table keyboard navigation ─────────────────────────────────────────────
+    // â”€â”€ Table keyboard navigation â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     const { focusedIndex, setFocusedIndex } = useTableKeyboardNav({
         count: sortedDepartments.length,
         onEnter: (i) => {
@@ -318,7 +317,7 @@ const DepartmentList: React.FC = () => {
     });
 
     usePageShortcuts({
-        onRefresh: () => loadDepartments(currentPage, ITEMS_PER_PAGE, debouncedSearchTerm),
+        onRefresh: () => refresh(),
         onSort: () => toggleSortOrder(),
         onDelete: () => {
             const currentDept = sortedDepartments[focusedIndex];
@@ -369,6 +368,7 @@ const DepartmentList: React.FC = () => {
             setIsDeleting(true);
             try {
                 await removeDepartment(deptToDelete);
+                refresh();
                 toast.success("Department deleted successfully!");
             } catch (err: any) {
                 const errorMessage = typeof err === 'string' ? err : err?.message || "Failed to delete department";
@@ -439,6 +439,7 @@ const DepartmentList: React.FC = () => {
                 await addDepartment({ name: formData.name.trim(), description: formData.description.trim() || null });
                 toast.success("Department created successfully!");
             }
+            refresh();
             handleForceCloseFormModal();
         } catch (err: any) {
             const errorMessage = typeof err === 'string' ? err : err?.message || "Operation failed";
@@ -492,7 +493,7 @@ const DepartmentList: React.FC = () => {
     const columns: DataTableColumn<any>[] = [
         {
             header: "#",
-            render: (_, index) => <span className="text-ink-subtle font-mono text-xs">{String(startIndex + index + 1).padStart(2, '0')}</span>,
+            render: (_, index) => <span className="text-ink-subtle font-mono text-xs">{String(index + 1).padStart(2, '0')}</span>,
             width: "50px",
             align: "center"
         },
@@ -550,7 +551,7 @@ const DepartmentList: React.FC = () => {
             accessor: "description",
             width: "minmax(180px, 2fr)",
             render: (dept) => (
-                <span className="block truncate text-ink-muted" title={dept.description || "N/A"}>{dept.description || "—"}</span>
+                <span className="block truncate text-ink-muted" title={dept.description || "N/A"}>{dept.description || "N/A"}</span>
             ),
         },
         {
@@ -568,11 +569,10 @@ const DepartmentList: React.FC = () => {
     ];
 
     return (
-        <div>
-            <div className="">
-                <div className="max-w-[1024px] xl:mr-auto bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
-                    {/* Page Header */}
-                    <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 px-3.5 sm:px-5 py-3 border-b border-line">
+        <div className="w-full">
+            <div className="w-full bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
+                {/* Page Header */}
+                <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 px-3.5 sm:px-5 py-3 border-b border-line shrink-0">
                         <div className="w-full sm:w-auto flex items-center justify-between">
                             <h2 className="text-sm min-[992px]:text-base font-bold text-ink flex items-center gap-2">
                                 Department Management
@@ -620,7 +620,7 @@ const DepartmentList: React.FC = () => {
                         ref={tableRef}
                         tabIndex={0}
                         data-table-nav
-                        className="p-0 outline-none"
+                        className="flex-1 min-h-0 flex flex-col"
                     >
                         <DataTable
                             columns={columns}
@@ -638,14 +638,13 @@ const DepartmentList: React.FC = () => {
                                 tableRef.current?.focus({ preventScroll: true });
                                 handleOpenView(dept);
                             }}
-                            pagination={totalPages > 1 ? {
-                                currentPage,
-                                totalPages,
-                                onPageChange: setCurrentPage
-                            } : undefined}
+                            onLoadMore={loadMore}
+                            loadingMore={loadingMore}
+                            hasMore={hasMore}
+                            className="border-0 rounded-none shadow-none"
                         />
                     </div>
-                </div>
+            </div>
 
                 {/* Add/Edit Modal */}
                 <CommonModal
@@ -770,9 +769,9 @@ const DepartmentList: React.FC = () => {
                     isDangerous={false}
                     defaultFocusCancel={false}
                 />
-            </div>
         </div>
     );
 };
 
 export default DepartmentList;
+

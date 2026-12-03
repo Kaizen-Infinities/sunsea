@@ -22,9 +22,7 @@ import { categoryService } from "../../../services/categoryService";
 
 import type { Category, CategoryType } from "../../../features/categories/types";
 import { usePermission } from "../../../hooks/usePermission";
-import { useListCache } from "../../../hooks/useListCache";
-
-const ITEMS_PER_PAGE = 15;
+import { useInfiniteList } from "../../../hooks/useInfiniteList";
 
 type SortOrder = "default" | "asc" | "desc";
 const CATEGORY_SORT_KEY = "sunsea_category_sort_name";
@@ -56,7 +54,6 @@ const CategoryList: React.FC = () => {
   const [activeFilter, setActiveFilter] = useState<string>("ALL");
   const [draftTypeFilter, setDraftTypeFilter] = useState<string>("ALL");
   const [draftActiveFilter, setDraftActiveFilter] = useState<string>("ALL");
-  const [currentPage, setCurrentPage] = useState(1);
 
   const [showViewModal, setShowViewModal] = useState(false);
   const [selectedItem, setSelectedItem] = useState<Category | null>(null);
@@ -79,7 +76,6 @@ const CategoryList: React.FC = () => {
       try { localStorage.setItem(CATEGORY_SORT_KEY, next); } catch (_) {}
       return next;
     });
-    setCurrentPage(1);
   }, []);
 
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -98,7 +94,6 @@ const CategoryList: React.FC = () => {
   const handleApplyFilters = useCallback(() => {
     setTypeFilter(draftTypeFilter);
     setActiveFilter(draftActiveFilter);
-    setCurrentPage(1);
   }, [draftTypeFilter, draftActiveFilter]);
 
   const handleClearFilters = useCallback(() => {
@@ -106,39 +101,31 @@ const CategoryList: React.FC = () => {
     setDraftActiveFilter("ALL");
     setTypeFilter("ALL");
     setActiveFilter("ALL");
-    setCurrentPage(1);
   }, []);
 
-
-  const cacheKey = `categories:list:${currentPage}:${ITEMS_PER_PAGE}:${debouncedSearch}:${typeFilter}:${activeFilter}:${sortOrder}`;
-
-  const fetcher = useCallback(async (_signal: AbortSignal) => {
-    const res = await categoryService.fetchAll({
-      page: currentPage,
-      limit: ITEMS_PER_PAGE,
-      search: debouncedSearch || undefined,
-      type: typeFilter !== "ALL" ? (typeFilter as CategoryType) : undefined,
-      isActive: activeFilter !== "ALL" ? activeFilter === "true" : undefined,
-      sortBy: sortOrder !== "default" ? "name" : undefined,
-      sortOrder: sortOrder !== "default" ? sortOrder : undefined,
-    });
-    const list = Array.isArray(res) ? res : (res?.categories || res?.data || []);
-    const total = Array.isArray(res) ? res.length : (res?.total ?? list.length);
-    return { data: list, total };
-  }, [currentPage, debouncedSearch, typeFilter, activeFilter, sortOrder]);
-
-  const { data: categories, total, loading, refresh } = useListCache<Category>({
-    cacheKey,
+  const { items: categories, total, loading, loadingMore, hasMore, loadMore, refresh } = useInfiniteList<Category>({
+    fetcher: useCallback((page: number, pageSize: number) =>
+      categoryService.fetchAll({
+        page,
+        limit: pageSize,
+        search: debouncedSearch || undefined,
+        type: typeFilter !== "ALL" ? (typeFilter as CategoryType) : undefined,
+        isActive: activeFilter !== "ALL" ? activeFilter === "true" : undefined,
+        sortBy: sortOrder !== "default" ? "name" : undefined,
+        sortOrder: sortOrder !== "default" ? sortOrder : undefined,
+      }).then((res) => {
+        const list = Array.isArray(res) ? res : (res?.categories || res?.data || []);
+        const total = Array.isArray(res) ? res.length : (res?.total ?? list.length);
+        return { data: list, total };
+      }), [debouncedSearch, typeFilter, activeFilter, sortOrder]),
+    resetKey: `${debouncedSearch}:${typeFilter}:${activeFilter}:${sortOrder}`,
     socketModule: "category",
-    fetcher,
   });
 
-  const totalPages = Math.ceil((total || 0) / ITEMS_PER_PAGE);
   const paginatedCategories = categories;
 
   const handleSearch = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     setSearchTerm(e.target.value);
-    setCurrentPage(1);
   }, []);
 
 
@@ -176,8 +163,6 @@ const CategoryList: React.FC = () => {
       }
     }
   };
-
-  const startIndex = (currentPage - 1) * ITEMS_PER_PAGE;
 
   const tableRef = useRef<HTMLDivElement>(null);
   const { focusedIndex, setFocusedIndex } = useTableKeyboardNav({
@@ -222,7 +207,7 @@ const CategoryList: React.FC = () => {
       { header: "Category Code", accessor: (item: any) => item.code },
       { header: "Category Name", accessor: (item: any) => item.name },
       { header: "Type", accessor: (item: any) => TYPE_LABELS[item.type as CategoryType] || item.type },
-      { header: "Description", accessor: (item: any) => item.description || "—" },
+      { header: "Description", accessor: (item: any) => item.description || "N/A" },
       { header: "Status", accessor: (item: any) => (item.isActive ? "ACTIVE" : "INACTIVE") },
     ];
     return {
@@ -232,10 +217,10 @@ const CategoryList: React.FC = () => {
   }, []);
 
   return (
-    <div>
-      <div className="max-w-[1024px] xl:mr-auto bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
+    <div className="w-full">
+      <div className="w-full bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
         {/* Header */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 px-5 py-3 border-b border-line">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 px-5 py-3 border-b border-line shrink-0">
           <div className="flex items-center justify-between gap-2.5 w-full lg:w-auto">
             <h2 className="text-base font-bold text-ink flex items-center gap-2">
               Categories management 
@@ -346,7 +331,7 @@ const CategoryList: React.FC = () => {
 
         {/* Active filter chips */}
         {hasActiveFilters && (
-          <div className="flex items-center gap-2 px-5 py-2 border-b border-line flex-wrap">
+          <div className="flex items-center gap-2 px-5 py-2 border-b border-line flex-wrap shrink-0">
             <span className="text-xs text-ink-subtle">Active filters:</span>
 
             {typeFilter !== "ALL" && (
@@ -354,7 +339,7 @@ const CategoryList: React.FC = () => {
                 Type: {TYPE_LABELS[typeFilter as CategoryType] || typeFilter}
                 <FaTimes
                   className="cursor-pointer hover:text-indigo-200 ml-0.5"
-                  onClick={() => { setTypeFilter("ALL"); setDraftTypeFilter("ALL"); setCurrentPage(1); }}
+                  onClick={() => { setTypeFilter("ALL"); setDraftTypeFilter("ALL"); }}
                 />
               </span>
             )}
@@ -364,7 +349,7 @@ const CategoryList: React.FC = () => {
                 Status: {activeFilter === "true" ? "Active" : "Inactive"}
                 <FaTimes
                   className="cursor-pointer hover:text-indigo-200 ml-0.5"
-                  onClick={() => { setActiveFilter("ALL"); setDraftActiveFilter("ALL"); setCurrentPage(1); }}
+                  onClick={() => { setActiveFilter("ALL"); setDraftActiveFilter("ALL"); }}
                 />
               </span>
             )}
@@ -372,19 +357,18 @@ const CategoryList: React.FC = () => {
         )}
 
         {/* Table */}
-          <div ref={tableRef} tabIndex={0} data-table-nav className="p-0 overflow-hidden rounded-b-2xl outline-none">
+          <div ref={tableRef} tabIndex={0} data-table-nav className="p-0 overflow-hidden rounded-b-2xl outline-none flex-1 min-h-0 flex flex-col">
             <DataTable
+              className="border-0 rounded-none shadow-none"
               data={paginatedCategories}
               rowKey={(item) => item.id}
               loading={loading}
               emptyMessage="No categories found."
               rowClassName={(_, i) => i === focusedIndex ? "bg-primary/8" : ""}
               onRowClick={(item, i) => { setFocusedIndex(i); handleOpenView(item); }}
-              pagination={{
-                currentPage,
-                totalPages,
-                onPageChange: (page) => setCurrentPage(page),
-              }}
+              onLoadMore={loadMore}
+              loadingMore={loadingMore}
+              hasMore={hasMore}
               columns={[
                 {
                   header: "#",
@@ -392,7 +376,7 @@ const CategoryList: React.FC = () => {
                   align: "center",
                   render: (_item, index) => (
                     <span className="text-ink-subtle font-mono text-xs">
-                      {String(startIndex + index + 1).padStart(2, "0")}
+                      {String(index + 1).padStart(2, "0")}
                     </span>
                   ),
                 },
@@ -404,7 +388,7 @@ const CategoryList: React.FC = () => {
                     <button
                       type="button"
                       onClick={(e) => { e.stopPropagation(); toggleSortOrder(); }}
-                      title={`Sort Alphabetically (F6) — ${sortOrder === "default" ? "Default" : sortOrder === "asc" ? "A to Z" : "Z to A"}`}
+                      title={`Sort Alphabetically (F6) N/A ${sortOrder === "default" ? "Default" : sortOrder === "asc" ? "A to Z" : "Z to A"}`}
                       className="flex items-center gap-1.5 cursor-pointer select-none group/sort bg-transparent border-none p-0 text-inherit font-inherit uppercase tracking-[1.5px] outline-none hover:opacity-90 transition-opacity"
                     >
                       <span className={sortOrder !== "default" ? "text-primary font-black" : "group-hover/sort:text-ink transition-colors"}>NAME</span>
@@ -428,7 +412,7 @@ const CategoryList: React.FC = () => {
                 {
                   header: "DESCRIPTION",
                   render: (item) => {
-                    const val = item.description || "—";
+                    const val = item.description || "N/A";
                     return (
                       <span className="block truncate text-ink-subtle text-sm" title={val}>
                         {val}
@@ -440,7 +424,7 @@ const CategoryList: React.FC = () => {
                   header: "USED IN",
                   width: "110px",
                   render: (item) => {
-                    if (!item._count) return <span className="text-ink-subtle text-xs">—</span>;
+                    if (!item._count) return <span className="text-ink-subtle text-xs">N/A</span>;
                     const count =
                       item.type === "PRODUCT"
                         ? `${item._count.products} product(s)`
@@ -491,20 +475,20 @@ const CategoryList: React.FC = () => {
                   { label: "Category Code", value: selectedItem.code },
                   { label: "Category Name", value: selectedItem.name },
                   { label: "Type", value: TYPE_LABELS[selectedItem.type] || selectedItem.type },
-                  { label: "Description", value: selectedItem.description || "—" },
+                  { label: "Description", value: selectedItem.description || "N/A" },
                 ],
               },
               {
                 title: "Usage & Status",
                 fields: [
                   { label: "Status", value: selectedItem.isActive ? "Active" : "Inactive" },
-                  { label: "Products Linked", value: selectedItem._count?.products ?? "—" },
-                  { label: "Raw Materials Linked", value: selectedItem._count?.rawMaterials ?? "—" },
+                  { label: "Products Linked", value: selectedItem._count?.products ?? "N/A" },
+                  { label: "Raw Materials Linked", value: selectedItem._count?.rawMaterials ?? "N/A" },
                   {
                     label: "Created At",
                     value: selectedItem.createdAt
                       ? formatDate(selectedItem.createdAt)
-                      : "—",
+                      : "N/A",
                   },
                 ],
               },
@@ -529,3 +513,4 @@ const CategoryList: React.FC = () => {
 };
 
 export default CategoryList;
+

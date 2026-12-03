@@ -22,9 +22,7 @@ import FilterPopover from "../../../components/ui/FilterPopover/FilterPopover";
 import ExportCSVButton from "../../../components/ui/ExportCSVButton/ExportCSVButton";
 import { storeService } from "../../../services/storeService";
 import { usePermission } from "../../../hooks/usePermission";
-import { useListCache } from "../../../hooks/useListCache";
-
-const ITEMS_PER_PAGE = 15;
+import { useInfiniteList } from "../../../hooks/useInfiniteList";
 
 type SortOrder = "default" | "asc" | "desc";
 const STORE_SORT_KEY = "sunsea_store_sort_name";
@@ -49,7 +47,6 @@ const StorageStoreList: React.FC = () => {
     const [draftStoreCategoryFilter, setDraftStoreCategoryFilter] = useState("");
     const [draftActiveFilter, setDraftActiveFilter] = useState("");
     const [searchTerm, setSearchTerm] = useState("");
-    const [currentPage, setCurrentPage] = useState(1);
 
     const [showViewModal, setShowViewModal] = useState(false);
     const [selectedItem, setSelectedItem] = useState<Store | null>(null);
@@ -72,7 +69,6 @@ const StorageStoreList: React.FC = () => {
             try { localStorage.setItem(STORE_SORT_KEY, next); } catch (_) {}
             return next;
         });
-        setCurrentPage(1);
     }, []);
 
     const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -91,7 +87,6 @@ const StorageStoreList: React.FC = () => {
     const handleApplyFilters = useCallback(() => {
         setStoreCategoryFilter(draftStoreCategoryFilter);
         setActiveFilter(draftActiveFilter);
-        setCurrentPage(1);
     }, [draftStoreCategoryFilter, draftActiveFilter]);
 
     const handleClearFilters = useCallback(() => {
@@ -99,7 +94,6 @@ const StorageStoreList: React.FC = () => {
         setDraftActiveFilter("");
         setStoreCategoryFilter("");
         setActiveFilter("");
-        setCurrentPage(1);
     }, []);
 
     usePageShortcuts({
@@ -109,35 +103,29 @@ const StorageStoreList: React.FC = () => {
         onSort: () => toggleSortOrder(),
     });
 
-    const cacheKey = `stores:list:${currentPage}:${ITEMS_PER_PAGE}:${debouncedSearch}:${storeCategoryFilter}:${activeFilter}:${sortOrder}`;
-
-    const fetcher = useCallback(async (_signal: AbortSignal) => {
-        const res = await storeService.fetchAll({
-            page: currentPage,
-            limit: ITEMS_PER_PAGE,
-            search: debouncedSearch || undefined,
-            storeCategory: storeCategoryFilter || undefined,
-            isActive: activeFilter !== "" ? activeFilter === "true" : undefined,
-            sortBy: sortOrder !== "default" ? "storeName" : undefined,
-            sortOrder: sortOrder !== "default" ? sortOrder : undefined,
-        });
-        const list = Array.isArray(res) ? res : (res?.stores || res?.data || []);
-        const total = Array.isArray(res) ? res.length : (res?.total ?? list.length);
-        return { data: list, total };
-    }, [currentPage, debouncedSearch, storeCategoryFilter, activeFilter, sortOrder]);
-
-    const { data: stores, total, loading, refresh } = useListCache<any>({
-        cacheKey,
+    const { items: stores, total, loading, loadingMore, hasMore, loadMore, refresh } = useInfiniteList<any>({
+        fetcher: useCallback((page: number, pageSize: number) =>
+            storeService.fetchAll({
+                page,
+                limit: pageSize,
+                search: debouncedSearch || undefined,
+                storeCategory: storeCategoryFilter || undefined,
+                isActive: activeFilter !== "" ? activeFilter === "true" : undefined,
+                sortBy: sortOrder !== "default" ? "storeName" : undefined,
+                sortOrder: sortOrder !== "default" ? sortOrder : undefined,
+            }).then((res) => {
+                const list = Array.isArray(res) ? res : (res?.stores || res?.data || []);
+                const total = Array.isArray(res) ? res.length : (res?.total ?? list.length);
+                return { data: list, total };
+            }), [debouncedSearch, storeCategoryFilter, activeFilter, sortOrder]),
+        resetKey: `${debouncedSearch}:${storeCategoryFilter}:${activeFilter}:${sortOrder}`,
         socketModule: "store",
-        fetcher,
     });
 
-    const totalPages = Math.ceil((total || 0) / ITEMS_PER_PAGE);
     const paginatedStores = stores;
 
     const handleSearch = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
         setSearchTerm(e.target.value);
-        setCurrentPage(1);
     }, []);
 
 
@@ -215,10 +203,10 @@ const StorageStoreList: React.FC = () => {
     }, []);
 
     return (
-        <div>
-            <div className="max-w-[1200px] xl:mr-auto bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
+        <div className="w-full">
+            <div className="w-full bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
                 {/* Page Header */}
-                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 px-3.5 sm:px-6 py-3 sm:py-4 border-b border-line">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 px-3.5 sm:px-6 py-3 sm:py-4 border-b border-line shrink-0">
                     <div className="flex items-center justify-between gap-2.5 w-full lg:w-auto">
                         <h2 className="text-sm min-[992px]:text-base font-bold text-ink flex items-center gap-2">
                             Store Management
@@ -317,7 +305,7 @@ const StorageStoreList: React.FC = () => {
 
                 {/* Active filter chips */}
                 {hasActiveFilters && (
-                    <div className="flex items-center gap-2 px-6 py-2.5 border-b border-line flex-wrap">
+                    <div className="flex items-center gap-2 px-6 py-2.5 border-b border-line flex-wrap shrink-0">
                         <span className="text-xs text-ink-subtle">Active filters:</span>
 
                         {storeCategoryFilter && (
@@ -325,7 +313,7 @@ const StorageStoreList: React.FC = () => {
                                 Category: {(STORE_CATEGORY_LABELS as any)[storeCategoryFilter] || storeCategoryFilter}
                                 <FaTimes
                                     className="cursor-pointer hover:text-indigo-200 ml-0.5"
-                                    onClick={() => { setStoreCategoryFilter(""); setDraftStoreCategoryFilter(""); setCurrentPage(1); }}
+                                    onClick={() => { setStoreCategoryFilter(""); setDraftStoreCategoryFilter(""); }}
                                 />
                             </span>
                         )}
@@ -335,7 +323,7 @@ const StorageStoreList: React.FC = () => {
                                 Status: {activeFilter === "true" ? "Active" : "Inactive"}
                                 <FaTimes
                                     className="cursor-pointer hover:text-indigo-200 ml-0.5"
-                                    onClick={() => { setActiveFilter(""); setDraftActiveFilter(""); setCurrentPage(1); }}
+                                    onClick={() => { setActiveFilter(""); setDraftActiveFilter(""); }}
                                 />
                             </span>
                         )}
@@ -343,7 +331,7 @@ const StorageStoreList: React.FC = () => {
                 )}
 
                 {/* Table */}
-                <div ref={tableRef} tabIndex={0} data-table-nav className="p-0 outline-none">
+                <div ref={tableRef} tabIndex={0} data-table-nav className="outline-none flex-1 min-h-0 flex flex-col">
                     <DataTable
                         data={paginatedStores}
                         rowKey={(item) => item.storeId}
@@ -351,21 +339,15 @@ const StorageStoreList: React.FC = () => {
                         loading={loading}
                         rowClassName={(_, i) => i === focusedIndex ? "bg-primary/8" : ""}
                         onRowClick={(item, i) => { setFocusedIndex(i); handleOpenView(item); }}
-                        pagination={
-                            totalPages > 1
-                                ? {
-                                    currentPage,
-                                    totalPages,
-                                    onPageChange: setCurrentPage,
-                                }
-                                : undefined
-                        }
+                        onLoadMore={loadMore}
+                        loadingMore={loadingMore}
+                        hasMore={hasMore}
+                        className="border-0 rounded-none shadow-none"
                         columns={[
                             {
                                 header: "#",
                                 width: "60px",
-                                render: (_item, index) =>
-                                    (currentPage - 1) * ITEMS_PER_PAGE + index + 1,
+                                render: (_item, index) => index + 1,
                                 align: "center",
                             },
                             { header: "STORE ID", accessor: "storeId" },
@@ -375,7 +357,7 @@ const StorageStoreList: React.FC = () => {
                                     <button
                                         type="button"
                                         onClick={(e) => { e.stopPropagation(); toggleSortOrder(); }}
-                                        title={`Sort Alphabetically (F6) — ${sortOrder === "default" ? "Default" : sortOrder === "asc" ? "A to Z" : "Z to A"}`}
+                                        title={`Sort Alphabetically (F6) N/A ${sortOrder === "default" ? "Default" : sortOrder === "asc" ? "A to Z" : "Z to A"}`}
                                         className="flex items-center gap-1.5 cursor-pointer select-none group/sort bg-transparent border-none p-0 text-inherit font-inherit uppercase tracking-[1.5px] outline-none hover:opacity-90 transition-opacity"
                                     >
                                         <span className={sortOrder !== "default" ? "text-primary font-black" : "group-hover/sort:text-ink transition-colors"}>STORE NAME</span>
@@ -507,3 +489,4 @@ const StorageStoreList: React.FC = () => {
 };
 
 export default StorageStoreList;
+

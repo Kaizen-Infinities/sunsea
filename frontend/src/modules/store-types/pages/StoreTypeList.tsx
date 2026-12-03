@@ -33,15 +33,16 @@ const colorMap: Record<string, string> = {
 
 const StoreTypeList: React.FC = () => {
     return (
-        <div className="max-w-[1024px] xl:mr-auto bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
-            <div className="p-6 border-b border-line">
+        <div className="w-full flex-1 flex flex-col min-h-0 ">
+            <div className="w-full bg-card rounded-2xl shadow-sm border border-line overflow-hidden flex-1 flex flex-col min-h-[calc(100vh-140px)]">
+            <div className="p-6 border-b border-line shrink-0">
                 <h2 className="text-2xl font-bold text-ink">Store Categories</h2>
                 <p className="text-sm text-ink-subtle mt-1">
                     Store categories are fixed system-defined types. All stores must belong to one of the following categories.
                 </p>
             </div>
 
-            <div className="p-6">
+            <div className="p-6 flex-1 overflow-y-auto">
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                     {STORE_CATEGORIES.map((cat) => (
                         <div
@@ -72,6 +73,7 @@ const StoreTypeList: React.FC = () => {
                         When creating a store, select the appropriate category. Each category controls which forms and modules that store appears in.
                     </p>
                 </div>
+            </div>
             </div>
         </div>
     );

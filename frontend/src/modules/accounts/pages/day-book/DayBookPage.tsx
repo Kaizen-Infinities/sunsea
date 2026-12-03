@@ -5,6 +5,7 @@ import { toast } from "react-toastify";
 import { accountService, type DayBookResult, type DayBookRow } from "../../../../services/accountService";
 import { useListCache } from "../../../../hooks/useListCache";
 import { usePageShortcuts } from "../../../../hooks/usePageShortcuts";
+import { useFormKeyboardNav } from "../../../../hooks/useFormKeyboardNav";
 import { prefetchDetail } from "../../../../hooks/useDetailCache";
 import DatePickerCalendar from "../../../../components/ui/DatePickerCalendar/DatePickerCalendar";
 import { formatDateDMY } from "../../../../utils/dateUtils";
@@ -70,8 +71,16 @@ const DayBookPage: React.FC = () => {
   // Modal nav stack — Esc walks: table → panel → navigate away.
   const panelOpenRef = useRef(panelOpen);
   const pendingRef = useRef(pending);
+  const filterPanelRef = useRef<HTMLDivElement>(null);
+  const handleFilterPanelKeyDown = useFormKeyboardNav(filterPanelRef);
   useEffect(() => { panelOpenRef.current = panelOpen; }, [panelOpen]);
   useEffect(() => { pendingRef.current = pending; }, [pending]);
+  useEffect(() => {
+    if (!panelOpen) return;
+    requestAnimationFrame(() => {
+      document.querySelector<HTMLInputElement>('input[name="startDate"]')?.focus();
+    });
+  }, [panelOpen]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "F2" && panelOpenRef.current) {
@@ -248,7 +257,11 @@ const DayBookPage: React.FC = () => {
             <div className="bg-indigo-600/90 text-white text-[13px] font-bold uppercase tracking-wide text-center py-1 border-b border-line">
               Day Book
             </div>
-            <div className="p-4 space-y-2.5 text-[13px]">
+            <div
+              ref={filterPanelRef}
+              onKeyDown={handleFilterPanelKeyDown}
+              className="p-4 space-y-2.5 text-[13px]"
+            >
               <FilterRow label="Starting Date">
                 <DatePickerCalendar
                   name="startDate"
@@ -267,6 +280,7 @@ const DayBookPage: React.FC = () => {
 
               <FilterRow label="Account shown by">
                 <select
+                  data-nav
                   value={pending.accountShownBy}
                   onChange={(e) =>
                     setPending({ ...pending, accountShownBy: e.target.value as "Name" | "Code" })
@@ -292,6 +306,7 @@ const DayBookPage: React.FC = () => {
               <div className="pt-2 flex justify-center">
                 <button
                   type="button"
+                  data-nav
                   onClick={() => {
                     setApplied(pending);
                     setPanelOpen(false);
@@ -314,9 +329,9 @@ const DayBookPage: React.FC = () => {
 
   // ────── Day Book (list) ──────
   return (
-    <div data-escape-guarded className="p-3 space-y-2 w-full max-w-[1400px]">
+    <div data-escape-guarded className="w-full flex-1 flex flex-col min-h-0 p-3 sm:p-5">
       {/* Header bar */}
-      <div className="bg-card rounded-md border border-line px-3 py-1.5 flex flex-wrap items-center gap-2 shadow-sm">
+      <div className="bg-card rounded-md border border-line px-3 py-1.5 flex flex-wrap items-center gap-2 shadow-sm shrink-0">
         <h1 className="text-sm font-bold text-ink flex items-center gap-2 mr-2">
           <FaBook className="text-indigo-500 text-sm" /> Day Book
           {refreshing && <FaSync className="animate-spin text-indigo-500 text-[13px]" />}
@@ -355,8 +370,7 @@ const DayBookPage: React.FC = () => {
           stay put. Both Dr and Cr sides scroll together (they represent the
           same day / period, users compare across them visually). */}
       <div
-        className="bg-card border border-line rounded-md overflow-hidden shadow-sm flex flex-col"
-        style={{ height: "calc(100vh - 240px)" }}
+        className="w-full flex-1 flex flex-col bg-card rounded-md border border-line shadow-sm overflow-hidden min-h-0"
       >
         {loading && !dayBook ? (
           <div className="p-8 text-center text-xs text-ink-subtle">
@@ -407,7 +421,7 @@ const DayBookPage: React.FC = () => {
 
       {/* Cash reconciliation banner — validates the Real-Account rule invariant. */}
       {dayBook && applied.showCashBalances && (
-        <div className="bg-card-2/40 border border-line rounded-md px-3 py-1.5 text-[13px] font-mono text-ink-subtle flex flex-wrap items-center gap-x-4 gap-y-0.5">
+        <div className="bg-card-2/40 border border-line rounded-md px-3 py-1.5 text-[13px] font-mono text-ink-subtle flex flex-wrap items-center gap-x-4 gap-y-0.5 shrink-0">
           <span>
             Opening Cash: <b className="text-ink">{fmt(dayBook.openingCashBalance)}</b>
           </span>

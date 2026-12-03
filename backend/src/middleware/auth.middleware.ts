@@ -40,10 +40,23 @@ export const authMiddleware = async (
       );
     }
 
-    const decoded = jwt.verify(
-      token,
-      env.JWT_ACCESS_SECRET
-    ) as JwtPayload;
+    let decoded: JwtPayload;
+    try {
+      decoded = jwt.verify(
+        token,
+        env.JWT_ACCESS_SECRET
+      ) as JwtPayload;
+    } catch (jwtErr: any) {
+      console.warn(
+        `[Auth] JWT verification failed (${jwtErr?.name || "Error"}): ${jwtErr?.message || "unknown"}`
+      );
+      return next(
+        new ApiError(
+          401,
+          "Invalid or Expired Token"
+        )
+      );
+    }
 
     if (
       !decoded?.userId ||
@@ -111,12 +124,8 @@ export const authMiddleware = async (
     req.user = decoded;
 
     return next();
-  } catch {
-    return next(
-      new ApiError(
-        401,
-        "Invalid or Expired Token"
-      )
-    );
+  } catch (err) {
+    // Do not turn transient DB/network errors into 401 (which logs the user out)
+    return next(err);
   }
 };

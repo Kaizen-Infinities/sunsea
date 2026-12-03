@@ -1,10 +1,12 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { getAllAuditLogs } from '../../../services/auditService';
 import type { DataTableColumn } from '../../../components/ui/table/DataTable';
 import DataTable from '../../../components/ui/table/DataTable';
 import SearchInput from '../../../components/ui/SearchInput/SearchInput';
 import DatePickerCalendar from '../../../components/ui/DatePickerCalendar/DatePickerCalendar';
 import { X } from 'lucide-react';
+import { useInfiniteList } from '../../../hooks/useInfiniteList';
+
 interface AuditLog {
   id: string;
   entityName: string;
@@ -14,16 +16,10 @@ interface AuditLog {
   changedByName: string;
   changedAt: string;
 }
+
 const AuditLogPage: React.FC = () => {
-  const [logs, setLogs] = useState<AuditLog[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [fromDate, setFromDate] = useState<string>('');
   const [toDate, setToDate] = useState<string>('');
-  const [currentPage, setCurrentPage] = useState(1);
-  const [totalLogs, setTotalLogs] = useState(0);
-  const ITEMS_PER_PAGE = 15;
-
   const [searchTerm, setSearchTerm] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
 
@@ -32,29 +28,29 @@ const AuditLogPage: React.FC = () => {
     return () => clearTimeout(timer);
   }, [searchTerm]);
 
-  useEffect(() => {
-    fetchLogs();
-  }, [currentPage, debouncedSearch, fromDate, toDate]);
-
-  const fetchLogs = async () => {
-    setLoading(true);
-    setError(null);
-    try {
+  const fetcher = useCallback(
+    async (page: number, pageSize: number) => {
       const response = await getAllAuditLogs({
-        page: currentPage,
-        limit: ITEMS_PER_PAGE,
+        page,
+        limit: pageSize,
         search: debouncedSearch || undefined,
         startDate: fromDate || undefined,
         endDate: toDate || undefined,
       });
-      setLogs(response.data?.data || []);
-      setTotalLogs(response.data?.total || 0);
-    } catch (err: any) {
-      setError(err.response?.data?.message || 'Failed to fetch audit logs');
-    } finally {
-      setLoading(false);
-    }
-  };
+      return {
+        data: response.data?.data || [],
+        total: response.data?.total || 0,
+      };
+    },
+    [debouncedSearch, fromDate, toDate]
+  );
+
+  const resetKey = `${debouncedSearch}:${fromDate}:${toDate}`;
+
+  const { items: logs, total, loading, loadingMore, hasMore, loadMore } = useInfiniteList<AuditLog>({
+    fetcher,
+    resetKey,
+  });
 
   const getActionBadge = (action: string) => {
     const actionStyles: Record<string, string> = {
@@ -76,17 +72,13 @@ const AuditLogPage: React.FC = () => {
 
   const handleSearch = (e: React.ChangeEvent<HTMLInputElement>) => {
     setSearchTerm(e.target.value);
-    setCurrentPage(1);
   };
-
-  const totalPages = Math.ceil(totalLogs / ITEMS_PER_PAGE);
-  const startIndex = (currentPage - 1) * ITEMS_PER_PAGE;
 
   const columns: DataTableColumn<AuditLog>[] = useMemo(() => [
     {
       header: "#",
       width: "60px",
-      render: (_row, index) => <span className="text-xs text-ink-subtle font-medium">{startIndex + index + 1}</span>,
+      render: (_row, index) => <span className="text-xs text-ink-subtle font-medium">{index + 1}</span>,
       align: "center",
     },
     {
@@ -103,7 +95,7 @@ const AuditLogPage: React.FC = () => {
         hours = hours % 12;
         hours = hours ? hours : 12;
         const strHours = hours.toString().padStart(2, '0');
-        
+
         return (
           <span className="text-xs font-medium text-ink-subtle whitespace-nowrap">
             {`${day}-${month}-${year}, ${strHours}:${minutes} ${ampm}`}
@@ -175,18 +167,18 @@ const AuditLogPage: React.FC = () => {
       accessor: "action",
       render: (row) => getActionBadge(row.action),
     },
-  ], [startIndex]);
+  ], []);
 
   return (
-    <div>
-      <div className="max-w-[1400px] xl:mr-auto bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
-        {/* ── HEADER ── */}
-        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 p-6 border-b border-line">
+    <div className="w-full p-4 sm:p-5">
+      <div className="w-full bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
+        {/* â”€â”€ HEADER â”€â”€ */}
+        <div className="shrink-0 flex flex-col md:flex-row justify-between items-start md:items-center gap-4 p-6 border-b border-line">
           <div>
             <h2 className="text-2xl font-bold text-ink flex items-center gap-2">
               System Audit Logs
               <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-100 text-slate-700 border border-slate-200 dark:bg-card-2 dark:text-slate-200 dark:border-line-soft shadow-2xs">
-                {totalLogs ?? 0}
+                {total ?? 0}
               </span>
             </h2>
           </div>
@@ -198,7 +190,6 @@ const AuditLogPage: React.FC = () => {
                 maxDate={toDate || undefined}
                 onChange={(e) => {
                   setFromDate(e.target.value);
-                  setCurrentPage(1);
                 }}
                 placeholder="From Date"
               />
@@ -211,7 +202,6 @@ const AuditLogPage: React.FC = () => {
                 minDate={fromDate || undefined}
                 onChange={(e) => {
                   setToDate(e.target.value);
-                  setCurrentPage(1);
                 }}
                 placeholder="To Date"
               />
@@ -223,7 +213,6 @@ const AuditLogPage: React.FC = () => {
                 onClick={() => {
                   setFromDate('');
                   setToDate('');
-                  setCurrentPage(1);
                 }}
                 className="h-10 px-3 rounded-md text-xs font-semibold bg-card-2 hover:bg-line border border-line-soft text-ink-subtle hover:text-ink transition-colors flex items-center gap-1.5 cursor-pointer"
                 title="Clear date filter"
@@ -241,26 +230,19 @@ const AuditLogPage: React.FC = () => {
           </div>
         </div>
 
-        {/* ── CONTENT ── */}
+        {/* â”€â”€ CONTENT â”€â”€ */}
         <div className="p-0 outline-none">
-          {error && (
-            <div className="p-4 bg-red-500/10 text-red-500 text-sm border-b border-red-500/20">
-              {error}
-            </div>
-          )}
-          
           <DataTable
+            className="border-0 rounded-none shadow-none"
             columns={columns}
             data={logs}
             rowKey={(row) => row.id}
             loading={loading}
             emptyMessage="No audit logs found for the selected entity."
             density="compact"
-            pagination={{
-              currentPage,
-              totalPages,
-              onPageChange: setCurrentPage
-            }}
+            onLoadMore={loadMore}
+            loadingMore={loadingMore}
+            hasMore={hasMore}
           />
         </div>
       </div>
@@ -269,3 +251,4 @@ const AuditLogPage: React.FC = () => {
 };
 
 export default AuditLogPage;
+

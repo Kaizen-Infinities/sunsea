@@ -1,5 +1,6 @@
 import React, { useState, useCallback, useRef, useEffect } from "react";
 import { useNavigate, useParams, useLocation } from "react-router-dom";
+import { useFormShortcuts } from "../../../../hooks/useFormShortcuts";
 import { FaExchangeAlt, FaPlus } from "react-icons/fa";
 import { toast } from "react-toastify";
 import { voucherService, displayVoucherNo, type Voucher } from "../../../../services/voucherService";
@@ -41,6 +42,8 @@ const ContraVoucherEditPage: React.FC = () => {
   const location = useLocation();
   const { id: routeId } = useParams<{ id: string }>();
   const id = routeId ? parseInt(routeId, 10) : NaN;
+
+  useFormShortcuts({ autoFocusField: "date" });
 
   const preloaded = (location.state as { voucher?: Voucher } | null)?.voucher || null;
   const cacheKey = `voucher-${id}`;
@@ -259,7 +262,22 @@ const ContraVoucherEditPage: React.FC = () => {
           <div className="px-3 py-2 border-b border-line grid grid-cols-12 gap-x-2 gap-y-1.5 text-[13px] items-center">
             <label className="col-span-1 text-ink-subtle font-semibold text-right">Date</label>
             <div className="col-span-4">
-              <DatePickerCalendar name="date" value={date} onChange={(e) => setDate(e.target.value)} required />
+              <DatePickerCalendar
+                name="date"
+                value={date}
+                onChange={(e) => setDate(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === "ArrowDown") {
+                    e.preventDefault();
+                    const narrationInput = document.querySelector<HTMLInputElement>('input[data-nav-id="mainNarration"]');
+                    if (narrationInput) {
+                      narrationInput.focus();
+                      narrationInput.select();
+                    }
+                  }
+                }}
+                required
+              />
             </div>
 
             <label className="col-span-1 text-ink-subtle font-semibold text-right">Vch No.</label>
@@ -271,6 +289,7 @@ const ContraVoucherEditPage: React.FC = () => {
             <div className="col-span-11">
               <input
                 type="text"
+                data-nav-id="mainNarration"
                 value={mainNarration}
                 onChange={(e) => setMainNarration(e.target.value)}
                 onKeyDown={(e) => {
@@ -318,7 +337,14 @@ const ContraVoucherEditPage: React.FC = () => {
                           data-cell={`${idx}-dc`}
                           value={row.dc}
                           onChange={(e) => updateRow(row.id, "dc", e.target.value)}
-                          onKeyDown={(e) => handleGridArrow(e, { rowIdx: idx, field: "dc", fields: CELL_FIELDS, rowsLength: rows.length, focusCell })}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              focusCell(idx, "account");
+                              return;
+                            }
+                            handleGridArrow(e, { rowIdx: idx, field: "dc", fields: CELL_FIELDS, rowsLength: rows.length, focusCell });
+                          }}
                           disabled={!unlocked}
                           className={`w-full px-1 py-1 bg-transparent border-0 text-[13px] font-bold font-mono text-center focus:outline-none ${
                             row.dc === "D" ? "text-red-400" : "text-emerald-500"

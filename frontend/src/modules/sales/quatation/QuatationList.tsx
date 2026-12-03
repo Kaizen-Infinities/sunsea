@@ -17,7 +17,7 @@ import DataTable from "../../../components/ui/table/DataTable";
 import SearchInput from "../../../components/ui/SearchInput/SearchInput";
 import CustomButton from "../../../components/ui/Button/Button";
 import ExportCSVButton from "../../../components/ui/ExportCSVButton/ExportCSVButton";
-import { useListCache, markStaleByPrefix } from "../../../hooks/useListCache";
+import { useInfiniteList } from "../../../hooks/useInfiniteList";
 import EmailButton from "../../../components/ui/EmailButton/EmailButton";
 import WhatsappButton from "../../../components/ui/WhatsappButton/WhatsappButton";
 import { Mail, MessageCircle } from "lucide-react";
@@ -34,11 +34,10 @@ import { DISPATCH_TYPE_OPTIONS, ORDER_SOURCE_OPTIONS } from "../../../constants/
 import { useCustomerGrades } from "../../../hooks/useCustomerGrades";
 import { useCustomerTypes } from "../../../hooks/useCustomerTypes";
 
-const ITEMS_PER_PAGE = 15;
 type SortOrder = "default" | "asc" | "desc";
 const SORT_STORAGE_KEY = "sunsea_quotation_sort_name";
 
-// ─── Group raw order items by Sales Product, aggregating amounts ──────────────
+// â”€â”€â”€ Group raw order items by Sales Product, aggregating amounts â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 function groupQuotationItems(orderItems: any[], salesProducts: any[]) {
     if (!salesProducts || salesProducts.length === 0) {
         return orderItems.map((oi) => ({
@@ -117,8 +116,6 @@ function groupQuotationItems(orderItems: any[], salesProducts: any[]) {
     return result;
 }
 
-const QUOTATION_CACHE_PREFIX = "quotations:";
-
 const QuotationList: React.FC = () => {
     const navigate  = useNavigate();
     const tableRef  = useRef<HTMLDivElement>(null);
@@ -135,9 +132,8 @@ const QuotationList: React.FC = () => {
 
     const [searchTerm, setSearchTerm]   = useState(initialSearch);
     const [debouncedSearch, setDebouncedSearch] = useState(initialSearch);
-    const [currentPage, setCurrentPage] = useState(1);
 
-    // ── Alphabetical Sorting with localStorage persistence ───────────────────
+    // â”€â”€ Alphabetical Sorting with localStorage persistence â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     const [sortOrder, setSortOrder] = useState<SortOrder>(() => {
         try {
             const saved = localStorage.getItem(SORT_STORAGE_KEY);
@@ -175,18 +171,18 @@ const QuotationList: React.FC = () => {
         return () => window.removeEventListener("keydown", handleSortShortcut);
     }, [toggleSortOrder]);
 
-    // ─── Delete ──────────────────────────────────────────────────────────────
+    // â”€â”€â”€ Delete â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     const [showDeleteModal, setShowDeleteModal] = useState(false);
     const [itemToDelete, setItemToDelete]       = useState<number | null>(null);
     const [isDeleting, setIsDeleting]           = useState(false);
 
-    // ─── Estimate preview modal ───────────────────────────────────────────────
+    // â”€â”€â”€ Estimate preview modal â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     const [showEstimateModal,  setShowEstimateModal]  = useState(false);
     const [estimateOrder,      setEstimateOrder]      = useState<any | null>(null);
     const [loadingEstimate,    setLoadingEstimate]    = useState(false);
     const [generatingPdf,      setGeneratingPdf]      = useState(false);
 
-    // ─── Email modal ─────────────────────────────────────────────────────────
+    // â”€â”€â”€ Email modal â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     const [showEmailModal,  setShowEmailModal]  = useState(false);
     const [emailOrder,      setEmailOrder]      = useState<SalesOrder | null>(null);
     const [recipientEmail,  setRecipientEmail]  = useState("");
@@ -194,14 +190,14 @@ const QuotationList: React.FC = () => {
     const [emailMessage,    setEmailMessage]    = useState("");
     const [sendingEmail,    setSendingEmail]    = useState(false);
 
-    // ─── WhatsApp modal ──────────────────────────────────────────────────────
+    // â”€â”€â”€ WhatsApp modal â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     const [showWhatsappModal, setShowWhatsappModal] = useState(false);
     const [whatsappOrder,     setWhatsappOrder]     = useState<SalesOrder | null>(null);
     const [recipientPhone,    setRecipientPhone]    = useState("");
     const [whatsappMessage,   setWhatsappMessage]   = useState("");
     const [sendingWhatsapp,   setSendingWhatsapp]   = useState(false);
 
-    // ─── Filters ─────────────────────────────────────────────────────────────
+    // â”€â”€â”€ Filters â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     const { customerGrades } = useCustomerGrades();
     const { customerTypes } = useCustomerTypes();
     const [fromDate, setFromDate] = useState("");
@@ -211,7 +207,7 @@ const QuotationList: React.FC = () => {
     const [dispatchType, setDispatchType] = useState("");
     const [orderSource, setOrderSource] = useState("");
 
-    // ── Draft values inside the popover (only applied on "Apply") ──
+    // â”€â”€ Draft values inside the popover (only applied on "Apply") â”€â”€
     const [draftFromDate, setDraftFromDate] = useState("");
     const [draftToDate, setDraftToDate] = useState("");
     const [draftCustomerGradeId, setDraftCustomerGradeId] = useState("");
@@ -238,7 +234,6 @@ const QuotationList: React.FC = () => {
         setCustomerTypeId(draftCustomerTypeId);
         setDispatchType(draftDispatchType);
         setOrderSource(draftOrderSource);
-        setCurrentPage(1);
     };
 
     const handleClearFilters = () => {
@@ -254,10 +249,9 @@ const QuotationList: React.FC = () => {
         setCustomerTypeId("");
         setDispatchType("");
         setOrderSource("");
-        setCurrentPage(1);
     };
 
-    // ─── Fetch orders ─────────────────────────────────────────────────────────
+    // â”€â”€â”€ Fetch orders â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     // Debounce search
     useEffect(() => {
@@ -265,12 +259,10 @@ const QuotationList: React.FC = () => {
         return () => clearTimeout(timer);
     }, [searchTerm]);
 
-    const cacheKey = `${QUOTATION_CACHE_PREFIX}${currentPage}:${ITEMS_PER_PAGE}:${debouncedSearch}:${fromDate}:${toDate}:${customerGradeId}:${customerTypeId}:${dispatchType}:${orderSource}`;
-
-    const fetcher = useCallback(async (_signal: AbortSignal) => {
-        const response = await salesOrderService.fetchAll({
-            page: currentPage,
-            pageSize: ITEMS_PER_PAGE,
+    const { items: rawData, total, loading, loadingMore, hasMore, loadMore, refresh } = useInfiniteList({
+        fetcher: useCallback((page: number, pageSize: number) => salesOrderService.fetchAll({
+            page,
+            pageSize,
             search: debouncedSearch || undefined,
             fromDate: fromDate || undefined,
             toDate: toDate || undefined,
@@ -279,23 +271,19 @@ const QuotationList: React.FC = () => {
             dispatchType: dispatchType || undefined,
             orderSource: orderSource || undefined,
             quotationOnly: true,
-        });
-        return { data: response.data || [], total: response.total ?? 0 };
-    }, [currentPage, debouncedSearch, fromDate, toDate, customerGradeId, customerTypeId, dispatchType, orderSource]);
-
-    const { data, total, loading, refresh } = useListCache({
-        cacheKey,
+        }).then(r => ({ data: r.data || [], total: r.total ?? 0 })),
+        [debouncedSearch, fromDate, toDate, customerGradeId, customerTypeId, dispatchType, orderSource]),
+        resetKey: `${debouncedSearch}:${fromDate}:${toDate}:${customerGradeId}:${customerTypeId}:${dispatchType}:${orderSource}`,
         socketModule: "salesOrder",
-        fetcher,
         enabled: can("quotations.view"),
     });
 
     // Client-side sorted quotations based on persistent sortOrder
     const quotations = useMemo(() => {
-        if (!data || !Array.isArray(data)) return [];
-        if (sortOrder === "default") return data;
+        if (!rawData || !Array.isArray(rawData)) return [];
+        if (sortOrder === "default") return rawData;
 
-        return [...data].sort((a: any, b: any) => {
+        return [...rawData].sort((a: any, b: any) => {
             const nameA = (a.customer?.displayName || a.customer?.firmName || a.customerName || "").trim().toLowerCase();
             const nameB = (b.customer?.displayName || b.customer?.firmName || b.customerName || "").trim().toLowerCase();
             if (sortOrder === "asc") {
@@ -304,15 +292,12 @@ const QuotationList: React.FC = () => {
                 return nameB.localeCompare(nameA, undefined, { numeric: true, sensitivity: "base" });
             }
         });
-    }, [data, sortOrder]);
+    }, [rawData, sortOrder]);
 
-    const totalPages = Math.ceil((total || 0) / ITEMS_PER_PAGE);
-
-    // ─── Handlers ─────────────────────────────────────────────────────────────
+    // â”€â”€â”€ Handlers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     const handleSearch = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
         setSearchTerm(e.target.value);
-        setCurrentPage(1);
     }, []);
 
     const handleOpenView = useCallback((item: SalesOrder) => {
@@ -347,7 +332,7 @@ const QuotationList: React.FC = () => {
         setTimeout(() => tableRef.current?.focus({ preventScroll: true }), 100);
     }, []);
 
-    // ── Table keyboard navigation ─────────────────────────────────────────────
+    // â”€â”€ Table keyboard navigation â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     const { focusedIndex, setFocusedIndex } = useTableKeyboardNav({
         count: quotations?.length ?? 0,
         onEnter: (i) => {
@@ -402,7 +387,7 @@ const QuotationList: React.FC = () => {
         };
     }, []);
 
-    // ─── Estimate preview ─────────────────────────────────────────────────────
+    // â”€â”€â”€ Estimate preview â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     const handleOpenEstimate = useCallback(async (salesOrderId: number) => {
         setLoadingEstimate(true);
@@ -422,7 +407,7 @@ const QuotationList: React.FC = () => {
                 Array.isArray(salesProducts) ? salesProducts : []
             );
 
-            // ── Recalculate GST on the POST-DISCOUNT taxable base ──────────────
+            // â”€â”€ Recalculate GST on the POST-DISCOUNT taxable base â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
             // Raw item cgstAmount/sgstAmount are pre-discount, so we recompute
             // from each item's GST rate applied proportionally to the discounted
             // subtotal. This matches what the create-page shows.
@@ -534,7 +519,7 @@ const QuotationList: React.FC = () => {
         }
     };
 
-    // ─── Email ────────────────────────────────────────────────────────────────
+    // â”€â”€â”€ Email â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     const handleOpenEmailModal = useCallback(async (item: SalesOrder) => {
         setSendingEmail(true);
@@ -568,7 +553,7 @@ const QuotationList: React.FC = () => {
         }
     };
 
-    // ─── WhatsApp ─────────────────────────────────────────────────────────────
+    // â”€â”€â”€ WhatsApp â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     const handleOpenWhatsappModal = useCallback(async (item: SalesOrder) => {
         setSendingWhatsapp(true);
@@ -605,7 +590,7 @@ const QuotationList: React.FC = () => {
         }
     };
 
-    // ─── Delete ───────────────────────────────────────────────────────────────
+    // â”€â”€â”€ Delete â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     const handleDeleteConfirm = async () => {
         if (itemToDelete === null || isDeleting) return;
@@ -615,7 +600,6 @@ const QuotationList: React.FC = () => {
             toast.success("Quotation deleted successfully!");
             setShowDeleteModal(false);
             setItemToDelete(null);
-            markStaleByPrefix(QUOTATION_CACHE_PREFIX);
             refresh();
         } catch (error: any) {
             toast.error(error?.response?.data?.message || "Failed to delete quotation");
@@ -625,15 +609,15 @@ const QuotationList: React.FC = () => {
     };
 
     const formatCurrency = (amount: number) =>
-        `₹${(amount ?? 0).toLocaleString("en-IN", { minimumFractionDigits: 2 })}`;
+        `â‚¹${(amount ?? 0).toLocaleString("en-IN", { minimumFractionDigits: 2 })}`;
 
-    // ─── Render ───────────────────────────────────────────────────────────────
+    // â”€â”€â”€ Render â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     return (
-        <div>
-            <div className="max-w-[1200px] xl:mr-auto bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
+        <div className="w-full">
+            <div className="w-full bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
                 {/* Header */}
-                <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 p-6 border-b border-line">
+                <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 p-3 border-b border-line shrink-0">
                     <div>
                         <h2 className="text-2xl font-bold text-ink">Quotation List</h2>
                     </div>
@@ -644,7 +628,7 @@ const QuotationList: React.FC = () => {
                             placeholder="Search orders..."
                         />
 
-                        {/* ── Filter trigger button ── */}
+                        {/* â”€â”€ Filter trigger button â”€â”€ */}
                         <FilterPopover
                             activeFilterCount={activeFilterCount}
                             hasActiveFilters={hasActiveFilters}
@@ -734,7 +718,7 @@ const QuotationList: React.FC = () => {
 
                 {/* Active filter chips */}
                 {hasActiveFilters && (
-                    <div className="flex items-center gap-2 px-6 py-2 border-b border-line flex-wrap">
+                    <div className="flex items-center gap-2 px-6 py-2 border-b border-line flex-wrap shrink-0">
                         <span className="text-xs text-ink-subtle">Active filters:</span>
 
                         {fromDate && (
@@ -742,7 +726,7 @@ const QuotationList: React.FC = () => {
                                 From: {fromDate}
                                 <FaTimes
                                     className="cursor-pointer hover:text-indigo-200 ml-0.5"
-                                    onClick={() => { setFromDate(""); setDraftFromDate(""); setCurrentPage(1); }}
+                                    onClick={() => { setFromDate(""); setDraftFromDate(""); }}
                                 />
                             </span>
                         )}
@@ -752,7 +736,7 @@ const QuotationList: React.FC = () => {
                                 To: {toDate}
                                 <FaTimes
                                     className="cursor-pointer hover:text-indigo-200 ml-0.5"
-                                    onClick={() => { setToDate(""); setDraftToDate(""); setCurrentPage(1); }}
+                                    onClick={() => { setToDate(""); setDraftToDate(""); }}
                                 />
                             </span>
                         )}
@@ -762,7 +746,7 @@ const QuotationList: React.FC = () => {
                                 Type: {customerTypes.find((t) => String(t.id) === customerTypeId)?.name || customerTypeId}
                                 <FaTimes
                                     className="cursor-pointer hover:text-indigo-200 ml-0.5"
-                                    onClick={() => { setCustomerTypeId(""); setDraftCustomerTypeId(""); setCurrentPage(1); }}
+                                    onClick={() => { setCustomerTypeId(""); setDraftCustomerTypeId(""); }}
                                 />
                             </span>
                         )}
@@ -772,7 +756,7 @@ const QuotationList: React.FC = () => {
                                 Grade: {customerGrades.find((g) => String(g.id) === customerGradeId)?.name || customerGradeId}
                                 <FaTimes
                                     className="cursor-pointer hover:text-indigo-200 ml-0.5"
-                                    onClick={() => { setCustomerGradeId(""); setDraftCustomerGradeId(""); setCurrentPage(1); }}
+                                    onClick={() => { setCustomerGradeId(""); setDraftCustomerGradeId(""); }}
                                 />
                             </span>
                         )}
@@ -782,7 +766,7 @@ const QuotationList: React.FC = () => {
                                 Dispatch: {DISPATCH_TYPE_OPTIONS.find((d) => d.value === dispatchType)?.label || dispatchType}
                                 <FaTimes
                                     className="cursor-pointer hover:text-indigo-200 ml-0.5"
-                                    onClick={() => { setDispatchType(""); setDraftDispatchType(""); setCurrentPage(1); }}
+                                    onClick={() => { setDispatchType(""); setDraftDispatchType(""); }}
                                 />
                             </span>
                         )}
@@ -792,14 +776,14 @@ const QuotationList: React.FC = () => {
                                 Source: {ORDER_SOURCE_OPTIONS.find((s) => s.value === orderSource)?.label || orderSource}
                                 <FaTimes
                                     className="cursor-pointer hover:text-indigo-200 ml-0.5"
-                                    onClick={() => { setOrderSource(""); setDraftOrderSource(""); setCurrentPage(1); }}
+                                    onClick={() => { setOrderSource(""); setDraftOrderSource(""); }}
                                 />
                             </span>
                         )}
                     </div>
                 )}
 
-                {/* Table — data-table-nav lets F3-exit restore focus here */}
+                {/* Table N/A data-table-nav lets F3-exit restore focus here */}
                 <div
                     ref={tableRef}
                     tabIndex={0}
@@ -807,6 +791,7 @@ const QuotationList: React.FC = () => {
                     className="p-0 outline-none"
                 >
                     <DataTable
+                        className="border-0 rounded-none shadow-none"
                         data={quotations}
                         rowKey={(item) => item.id}
                         loading={loading}
@@ -819,16 +804,14 @@ const QuotationList: React.FC = () => {
                             tableRef.current?.focus({ preventScroll: true });
                             handleOpenView(item);
                         }}
-                        pagination={{
-                            currentPage,
-                            totalPages,
-                            onPageChange: (page) => setCurrentPage(page),
-                        }}
+                        onLoadMore={loadMore}
+                        loadingMore={loadingMore}
+                        hasMore={hasMore}
                         columns={[
                             {
                                 header: "#",
                                 width: "60px",
-                                render: (_item, index) => (currentPage - 1) * ITEMS_PER_PAGE + index + 1,
+                                render: (_item, index) => index + 1,
                             },
                             { header: "ORDER NO",   accessor: "orderNo" },
                             { header: "ORDER DATE", render: (item) => formatDate(item.orderDate) },
@@ -943,7 +926,7 @@ const QuotationList: React.FC = () => {
                 </div>
             </div>
 
-            {/* ── Estimate Preview Modal ── */}
+            {/* â”€â”€ Estimate Preview Modal â”€â”€ */}
             {showEstimateModal && (
                 <div className="fixed inset-0 z-50 overflow-y-auto no-print">
                     <div
@@ -1096,3 +1079,4 @@ const QuotationList: React.FC = () => {
 };
 
 export default QuotationList;
+
