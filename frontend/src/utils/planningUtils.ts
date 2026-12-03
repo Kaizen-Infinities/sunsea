@@ -20,12 +20,12 @@ export function getPlanStatusInfo(capacity: number, totalProduced: number): Plan
       statusText: "High",
       customColor: { bg: "rgba(16,185,129,0.15)", text: "#34d399" },
     };
-  } else if (cap > 0 && produced >= cap * 0.85) {
+  } else if (cap > 0 && produced >= cap * 0.80) {
     return {
       statusText: "Medium",
       customColor: { bg: "rgba(245,158,11,0.15)", text: "#fbbf24" },
     };
-  } else if (cap > 0 && produced >= cap * 0.70) {
+  } else if (cap > 0 && produced >= cap * 0.60) {
     return {
       statusText: "Low",
       customColor: { bg: "rgba(249,115,22,0.15)", text: "#fb923c" },

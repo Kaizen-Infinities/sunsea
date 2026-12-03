@@ -160,6 +160,20 @@ function groupItemsBySalesProduct(orderItems: any[], salesProducts: any[]) {
 
 const CACHE_PREFIX = "salesOrders:";
 const SORT_STORAGE_KEY = "sunsea_salesorder_sort_customer";
+const DEFAULT_STATUS_FILTER = "DRAFT,CONFIRMED";
+
+const SALES_ORDER_STATUS_FILTER_OPTIONS = [
+    { value: DEFAULT_STATUS_FILTER, label: "Draft & Confirmed (Default)" },
+    { value: "ALL", label: "All Statuses" },
+    { value: "DRAFT", label: "Draft" },
+    { value: "CONFIRMED", label: "Confirmed" },
+    { value: "INVOICED", label: "Invoiced" },
+    { value: "QUOTED", label: "Quoted" },
+    { value: "QUOTATION_IN_PROGRESS", label: "Quotation In Progress" },
+    { value: "QUOTATION_COMPLETED", label: "Quotation Completed" },
+    { value: "COMPLETED", label: "Completed" },
+    { value: "CANCELLED", label: "Cancelled" },
+];
 
 type SortOrder = "default" | "asc" | "desc";
 
@@ -677,6 +691,7 @@ const AllSalesOrderList: React.FC = () => {
     // ─── Filters ────────────────────────────────────────────────
     const { customerGrades } = useCustomerGrades();
     const { customerTypes } = useCustomerTypes();
+    const [statusFilter, setStatusFilter] = useState<string>(DEFAULT_STATUS_FILTER);
     const [fromDate, setFromDate] = useState("");
     const [toDate, setToDate] = useState("");
     const [customerGradeId, setCustomerGradeId] = useState("");
@@ -684,14 +699,16 @@ const AllSalesOrderList: React.FC = () => {
     const [orderSource, setOrderSource] = useState("");
 
     // ── Draft values inside the popover (only applied on "Apply") ──
+    const [draftStatusFilter, setDraftStatusFilter] = useState<string>(DEFAULT_STATUS_FILTER);
     const [draftFromDate, setDraftFromDate] = useState("");
     const [draftToDate, setDraftToDate] = useState("");
     const [draftCustomerGradeId, setDraftCustomerGradeId] = useState("");
     const [draftCustomerTypeId, setDraftCustomerTypeId] = useState("");
     const [draftOrderSource, setDraftOrderSource] = useState("");
 
-    const hasActiveFilters = !!(fromDate || toDate || customerGradeId || customerTypeId || orderSource);
-    const activeFilterCount = [fromDate, toDate, customerGradeId, customerTypeId, orderSource].filter(Boolean).length;
+    const hasStatusFilterOverride = statusFilter !== DEFAULT_STATUS_FILTER;
+    const hasActiveFilters = !!(fromDate || toDate || customerGradeId || customerTypeId || orderSource || hasStatusFilterOverride);
+    const activeFilterCount = [fromDate, toDate, customerGradeId, customerTypeId, orderSource, hasStatusFilterOverride ? statusFilter : ""].filter(Boolean).length;
 
     // Debounce search
     useEffect(() => {
@@ -699,13 +716,14 @@ const AllSalesOrderList: React.FC = () => {
         return () => clearTimeout(timer);
     }, [searchTerm]);
 
-    const cacheKey = `${CACHE_PREFIX}${currentPage}:${ITEMS_PER_PAGE}:${debouncedSearch}:${fromDate}:${toDate}:${customerGradeId}:${customerTypeId}:${orderSource}:${sortOrder}`;
+    const cacheKey = `${CACHE_PREFIX}${currentPage}:${ITEMS_PER_PAGE}:${debouncedSearch}:${statusFilter}:${fromDate}:${toDate}:${customerGradeId}:${customerTypeId}:${orderSource}:${sortOrder}`;
 
     const fetcher = useCallback(async (_signal: AbortSignal) => {
         const response = await salesOrderService.fetchAll({
             page: currentPage,
             pageSize: ITEMS_PER_PAGE,
             search: debouncedSearch || undefined,
+            status: (statusFilter || DEFAULT_STATUS_FILTER) as any,
             fromDate: fromDate || undefined,
             toDate: toDate || undefined,
             customerGradeId: customerGradeId || undefined,
@@ -715,7 +733,7 @@ const AllSalesOrderList: React.FC = () => {
             sortOrder: (sortOrder === "asc" || sortOrder === "desc") ? sortOrder : undefined,
         });
         return { data: response.data || [], total: response.total ?? 0 };
-    }, [currentPage, debouncedSearch, fromDate, toDate, customerGradeId, customerTypeId, orderSource, sortOrder]);
+    }, [currentPage, debouncedSearch, statusFilter, fromDate, toDate, customerGradeId, customerTypeId, orderSource, sortOrder]);
 
     const { data, total, loading, refresh } = useListCache({
         cacheKey,
@@ -734,6 +752,7 @@ const AllSalesOrderList: React.FC = () => {
     }, []);
 
     const handleOpenFilter = () => {
+        setDraftStatusFilter(statusFilter);
         setDraftFromDate(fromDate);
         setDraftToDate(toDate);
         setDraftCustomerGradeId(customerGradeId);
@@ -742,6 +761,7 @@ const AllSalesOrderList: React.FC = () => {
     };
 
     const handleApplyFilters = () => {
+        setStatusFilter(draftStatusFilter || DEFAULT_STATUS_FILTER);
         setFromDate(draftFromDate);
         setToDate(draftToDate);
         setCustomerGradeId(draftCustomerGradeId);
@@ -751,11 +771,13 @@ const AllSalesOrderList: React.FC = () => {
     };
 
     const handleClearFilters = () => {
+        setDraftStatusFilter(DEFAULT_STATUS_FILTER);
         setDraftFromDate("");
         setDraftToDate("");
         setDraftCustomerGradeId("");
         setDraftCustomerTypeId("");
         setDraftOrderSource("");
+        setStatusFilter(DEFAULT_STATUS_FILTER);
         setFromDate("");
         setToDate("");
         setCustomerGradeId("");
@@ -783,6 +805,7 @@ const AllSalesOrderList: React.FC = () => {
             page: 1,
             pageSize: 100000,
             search: debouncedSearch || undefined,
+            status: (statusFilter || DEFAULT_STATUS_FILTER) as any,
             fromDate: fromDate || undefined,
             toDate: toDate || undefined,
             customerGradeId: customerGradeId || undefined,
@@ -792,7 +815,7 @@ const AllSalesOrderList: React.FC = () => {
             sortOrder: (sortOrder === "asc" || sortOrder === "desc") ? sortOrder : undefined,
         });
         return Array.isArray(res?.data) ? res.data : (Array.isArray(res) ? res : []);
-    }, [debouncedSearch, fromDate, toDate, customerGradeId, customerTypeId, orderSource, sortOrder]);
+    }, [debouncedSearch, statusFilter, fromDate, toDate, customerGradeId, customerTypeId, orderSource, sortOrder]);
 
     const { csvColumns, csvFilename } = useMemo(() => {
         const columns = [
@@ -860,6 +883,15 @@ const AllSalesOrderList: React.FC = () => {
                             onOpen={handleOpenFilter}
                         >
                             <div className="space-y-3">
+                                <SelectInput
+                                    label="Status"
+                                    name="statusFilter"
+                                    value={draftStatusFilter}
+                                    options={SALES_ORDER_STATUS_FILTER_OPTIONS}
+                                    searchable={false}
+                                    onChange={(e) => setDraftStatusFilter(e.target.value || DEFAULT_STATUS_FILTER)}
+                                />
+
                                 <TextInput
                                     label="From Date"
                                     name="fromDate"

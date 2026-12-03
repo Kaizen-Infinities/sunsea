@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { FaChevronDown, FaTimes } from "react-icons/fa";
+import { focusNextFormField } from "../../../utils/focusNavigation";
 
 interface Option {
   label: string | React.ReactNode;
@@ -52,6 +53,11 @@ const SelectInput: React.FC<SelectInputProps> = ({
   const triggerRef = useRef<any>(null);
   const portalRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const dismissedRef = useRef(false);
+
+  useEffect(() => {
+    dismissedRef.current = false;
+  }, [value]);
 
   // Scroll highlighted item into view
   useEffect(() => {
@@ -132,6 +138,7 @@ const SelectInput: React.FC<SelectInputProps> = ({
 
   const handleSelect = (optionValue: string | number, optionDisabled?: boolean) => {
     if (optionDisabled) return;
+    dismissedRef.current = false;
 
     // Create a synthetic event matching React.ChangeEvent<HTMLSelectElement>
     const event = {
@@ -141,6 +148,7 @@ const SelectInput: React.FC<SelectInputProps> = ({
     onChange(event);
     setIsOpen(false);
     setSearchTerm("");
+    triggerRef.current?.focus();
   };
 
   const toPlainText = (v: any): string => {
@@ -177,9 +185,12 @@ const SelectInput: React.FC<SelectInputProps> = ({
   }, [isOpen, searchTerm]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
+    const hasSelection = value !== "" && value !== null && value !== undefined;
+
     if (!isOpen) {
       if (e.key === "Backspace" || e.key === "Delete") {
         e.preventDefault();
+        dismissedRef.current = false;
         if (value) {
           const syntheticEvent = {
             target: { name, value: "" },
@@ -188,8 +199,22 @@ const SelectInput: React.FC<SelectInputProps> = ({
         }
         return;
       }
-      if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === " " || e.key === "Enter") {
+      if (e.key === "Enter") {
         e.preventDefault();
+        e.stopPropagation();
+        if (!hasSelection && !dismissedRef.current) {
+          dismissedRef.current = false;
+          updateDropdownPosition();
+          setIsOpen(true);
+          setSearchTerm("");
+        } else {
+          focusNextFormField(triggerRef.current);
+        }
+        return;
+      }
+      if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === " ") {
+        e.preventDefault();
+        dismissedRef.current = false;
         updateDropdownPosition();
         setIsOpen(true);
         setSearchTerm("");
@@ -197,6 +222,7 @@ const SelectInput: React.FC<SelectInputProps> = ({
       }
       if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
+        dismissedRef.current = false;
         updateDropdownPosition();
         setIsOpen(true);
         setSearchTerm(e.key);
@@ -224,9 +250,13 @@ const SelectInput: React.FC<SelectInputProps> = ({
         break;
       case "Enter":
         e.preventDefault();
+        e.stopPropagation();
         if (highlightedIndex >= 0 && highlightedIndex < filteredOptions.length) {
           const opt = filteredOptions[highlightedIndex];
           if (!opt.disabled) handleSelect(opt.value, opt.disabled);
+        } else {
+          setIsOpen(false);
+          setSearchTerm("");
         }
         break;
       case "Backspace":
@@ -240,11 +270,14 @@ const SelectInput: React.FC<SelectInputProps> = ({
         break;
       case "Tab":
         // Close immediately on Tab; let focus move naturally (no preventDefault)
+        dismissedRef.current = false;
         setIsOpen(false);
         setSearchTerm("");
         break;
       case "Escape":
         e.preventDefault();
+        e.stopPropagation();
+        dismissedRef.current = true;
         setIsOpen(false);
         setSearchTerm("");
         break;
@@ -297,9 +330,11 @@ const SelectInput: React.FC<SelectInputProps> = ({
               ref={triggerRef}
               disabled={disabled}
               data-nav
+              data-dropdown-trigger="true"
               value={isOpen ? searchTerm : selectedText}
               placeholder={isOpen ? (selectedText || placeholderText) : placeholderText}
               onChange={(e) => {
+                dismissedRef.current = false;
                 setSearchTerm(e.target.value);
                 if (!isOpen) {
                   updateDropdownPosition();
@@ -308,6 +343,7 @@ const SelectInput: React.FC<SelectInputProps> = ({
               }}
               onClick={() => {
                 if (!disabled && !isOpen) {
+                  dismissedRef.current = false;
                   updateDropdownPosition();
                   setIsOpen(true);
                   setSearchTerm("");
@@ -318,12 +354,13 @@ const SelectInput: React.FC<SelectInputProps> = ({
                 setTimeout(() => {
                   setIsOpen(false);
                   setSearchTerm("");
+                  dismissedRef.current = false;
                 }, 150);
               }}
               onKeyDown={handleKeyDown}
               className={`
                 w-full h-10 pl-3 sm:pl-4 ${selectedOption?.badge && !isOpen ? "pr-24 sm:pr-28" : selectedOption && !disabled ? "pr-14 sm:pr-16" : "pr-8 sm:pr-10"}
-                border rounded-md outline-none
+                border rounded-[5px] outline-none
                 text-xs sm:text-[15px] font-semibold flex items-center justify-between
                 transition-all duration-250 text-left
                 [&:-webkit-autofill]:shadow-[inset_0_0_0px_1000px_var(--color-card-2)] [&:-webkit-autofill]:[-webkit-text-fill-color:var(--color-ink)]
@@ -343,8 +380,10 @@ const SelectInput: React.FC<SelectInputProps> = ({
               ref={triggerRef}
               disabled={disabled}
               data-nav
+              data-dropdown-trigger="true"
               onClick={() => {
                 if (!disabled) {
+                  dismissedRef.current = false;
                   if (!isOpen) updateDropdownPosition();
                   setIsOpen(!isOpen);
                 }
@@ -352,7 +391,7 @@ const SelectInput: React.FC<SelectInputProps> = ({
               onKeyDown={handleKeyDown}
               className={`
                 w-full h-10 pl-3 sm:pl-4 ${selectedOption?.badge && !isOpen ? "pr-24 sm:pr-28" : selectedOption && !disabled ? "pr-14 sm:pr-16" : "pr-8 sm:pr-10"}
-                border rounded-md outline-none
+                border rounded-[5px] outline-none
                 text-xs sm:text-[15px] font-semibold flex items-center justify-between
                 transition-all duration-250 text-left
                 ${selectedOption ? "text-ink" : "text-ink-subtle font-normal"}
@@ -412,7 +451,7 @@ const SelectInput: React.FC<SelectInputProps> = ({
 
           {/* Custom Dropdown Menu (portal to avoid overflow clipping) */}
           {isOpen && createPortal(
-            <div data-select-portal="true" ref={portalRef} className="bg-card border border-line-soft rounded-lg shadow-xl max-h-60 flex flex-col py-1 animate-in fade-in zoom-in-95 duration-100 overflow-hidden text-ink" style={dropdownStyle}>
+            <div data-select-portal="true" ref={portalRef} className="bg-card border border-line-soft rounded-md shadow-xl max-h-60 flex flex-col py-1 animate-in fade-in zoom-in-95 duration-100 overflow-hidden text-ink" style={dropdownStyle}>
               <div ref={listRef} className="overflow-y-auto min-h-0 flex-1">
                 {defaultOptionLabel && !searchTerm && (
                   <div

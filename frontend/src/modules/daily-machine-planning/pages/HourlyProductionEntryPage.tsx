@@ -124,6 +124,7 @@ export const HourlyProductionEntryPage: React.FC = () => {
   }, [passedIsEdit]);
 
   const [dailyPlan, setDailyPlan] = useState<any>(null);
+  const [shiftPlans, setShiftPlans] = useState<any[]>([]);
   const [employees, setEmployees] = useState<any[]>([]);
   const [rawMaterials, setRawMaterials] = useState<any[]>([]);
   const [wastageStores, setWastageStores] = useState<any[]>([]);
@@ -169,6 +170,40 @@ export const HourlyProductionEntryPage: React.FC = () => {
 
       const plan = planRes?.data || planRes;
       setDailyPlan(plan);
+
+      // Load all sibling DailyProductionPlans in the same (machine, date, shift)
+      const siblingPlanDateStr = plan?.productionDate?.split("T")[0];
+      let resolvedShiftPlans: any[] = plan ? [plan] : [];
+      if (plan?.machineId && siblingPlanDateStr && plan?.shiftId) {
+        try {
+          const siblingRes = await dailyPlanService.getAll({
+            machineId: plan.machineId,
+            productionDate: siblingPlanDateStr,
+            shiftId: plan.shiftId,
+          });
+          const siblingList = Array.isArray(siblingRes)
+            ? siblingRes
+            : Array.isArray(siblingRes?.dailyPlans)
+              ? siblingRes.dailyPlans
+              : Array.isArray(siblingRes?.data?.dailyPlans)
+                ? siblingRes.data.dailyPlans
+                : Array.isArray(siblingRes?.data)
+                  ? siblingRes.data
+                  : [];
+          const activeSiblings = siblingList.filter(
+            (sp: any) => !["CANCELLED", "STOPPED", "SHORT_CLOSED"].includes(String(sp.status || "").toUpperCase())
+          );
+          if (activeSiblings.length > 0) {
+            resolvedShiftPlans = activeSiblings;
+            if (!resolvedShiftPlans.some((sp: any) => String(sp.dailyPlanId) === String(plan.dailyPlanId))) {
+              resolvedShiftPlans = [plan, ...resolvedShiftPlans];
+            }
+          }
+        } catch (e) {
+          console.error("Failed to fetch sibling shift plans:", e);
+        }
+      }
+      setShiftPlans(resolvedShiftPlans);
       setEmployees(Array.isArray(empList) ? empList : empList?.employees || []);
       setRawMaterials(Array.isArray(rmRes) ? rmRes : []);
       setWastageStores(Array.isArray(storeRes) ? storeRes : []);
@@ -291,21 +326,29 @@ export const HourlyProductionEntryPage: React.FC = () => {
           console.error("Failed to load week products:", e);
         }
       }
-      // Always guarantee the day's own planned product is selectable, even if the
-      // week-products list is momentarily empty/stale.
-      if (plan.productionOrderId && !weekProducts.some(p => p.productionOrderId === plan.productionOrderId)) {
-        weekProducts = [
-          {
-            productionOrderId: plan.productionOrderId,
+      // Guarantee every product planned for THIS shift appears at the top of the per-hour
+      // Product dropdown, followed by any other week-assigned products for this machine.
+      const shiftPlanProducts: WeekProductOption[] = [];
+      const seenPoIds = new Set<string>();
+      resolvedShiftPlans.forEach((sp: any) => {
+        if (!sp?.productionOrderId || seenPoIds.has(sp.productionOrderId)) return;
+        seenPoIds.add(sp.productionOrderId);
+        const existingOpt = weekProducts.find((p) => p.productionOrderId === sp.productionOrderId);
+        shiftPlanProducts.push(
+          existingOpt || {
+            productionOrderId: sp.productionOrderId,
             product: {
-              id: plan.productionOrder?.productItem?.id,
-              productName: plan.productionOrder?.productItem?.productName || plan.productionOrderId,
-              productCode: plan.productionOrder?.productItem?.productCode,
+              id: sp.productionOrder?.productItem?.id,
+              productName: sp.productionOrder?.productItem?.productName || sp.productionOrderId,
+              productCode: sp.productionOrder?.productItem?.productCode,
             },
-          },
-          ...weekProducts,
-        ];
-      }
+          }
+        );
+      });
+      weekProducts = [
+        ...shiftPlanProducts,
+        ...weekProducts.filter((p) => !seenPoIds.has(p.productionOrderId)),
+      ];
       setWeekProductOptions(weekProducts);
 
       // Fetch existing hourly logs for this shift — across ALL products, not just the
@@ -1183,11 +1226,15 @@ export const HourlyProductionEntryPage: React.FC = () => {
       }
     });
 
-    const rawPlanned = Number(dailyPlan?.plannedQty || 0);
+    const rawPlanned = shiftPlans.length > 1
+      ? shiftPlans.reduce((sum, sp) => sum + Number(sp?.plannedQty || 0), 0)
+      : Number(dailyPlan?.plannedQty || 0);
     const poTarget = Number(poStats?.targetQty || dailyPlan?.productionOrder?.targetQty || 0);
-    const plannedQty = poTarget > 0
-      ? Math.min(rawPlanned, Math.max(0, poTarget - previousShiftsGood))
-      : rawPlanned;
+    const plannedQty = shiftPlans.length > 1
+      ? rawPlanned
+      : (poTarget > 0
+          ? Math.min(rawPlanned, Math.max(0, poTarget - previousShiftsGood))
+          : rawPlanned);
     const completionPct = plannedQty > 0 ? Math.min(100, Math.round((totalGood / plannedQty) * 100)) : 0;
     const balanceQty = Math.max(0, plannedQty - totalGood);
 
@@ -1224,7 +1271,7 @@ export const HourlyProductionEntryPage: React.FC = () => {
       pendingEntries,
       byProduct,
     };
-  }, [rows, dailyPlan?.plannedQty, dailyPlan?.productionOrderId, weekProductOptions, poStats?.targetQty, dailyPlan?.productionOrder?.targetQty, previousShiftsGood]);
+  }, [rows, dailyPlan?.plannedQty, dailyPlan?.productionOrderId, shiftPlans, weekProductOptions, poStats?.targetQty, dailyPlan?.productionOrder?.targetQty, previousShiftsGood]);
 
   // Once a shift has entries against more than one product, fetch each additional
   // product's own highest-capacity-on-record too (the initial load only fetches it for
@@ -1536,11 +1583,18 @@ export const HourlyProductionEntryPage: React.FC = () => {
 
       let primaryResData: any = null;
       let newHighResData: any = null;
+      const savedPlanIds = new Set<string>();
       for (const [poId, groupRows] of groupEntries) {
         const entries = groupRows.map(buildEntry).filter(Boolean) as any[];
         const isPrimary = poId === dailyPlan.productionOrderId;
         if (entries.length === 0 && !(isPrimary && (isSubmittingShift || validWastages.length > 0))) {
           continue;
+        }
+
+        const matchedPlan = shiftPlans.find((sp: any) => sp.productionOrderId === poId);
+        const groupPlanId = matchedPlan?.dailyPlanId || (isPrimary ? id : undefined);
+        if (groupPlanId && (entries.length > 0 || (isPrimary && validWastages.length > 0))) {
+          savedPlanIds.add(String(groupPlanId));
         }
 
         const payload: any = {
@@ -1551,8 +1605,10 @@ export const HourlyProductionEntryPage: React.FC = () => {
           hourlyEntries: entries,
           isCompleted: isSubmittingShift || isPlanCompleted,
         };
+        if (groupPlanId) {
+          payload.dailyPlanId = groupPlanId;
+        }
         if (isPrimary) {
-          payload.dailyPlanId = id;
           payload.totalScrapQty = shiftWastageKg;
           payload.logWastage = validWastages.length > 0;
           payload.wastages = validWastages;
@@ -1567,7 +1623,12 @@ export const HourlyProductionEntryPage: React.FC = () => {
       const resData = newHighResData || primaryResData;
 
       if (isSubmittingShift) {
-        await dailyPlanService.update(id, { status: "COMPLETED" }).catch(() => {});
+        const planIdsToComplete = savedPlanIds.size > 0 ? Array.from(savedPlanIds) : [id];
+        await Promise.all(
+          planIdsToComplete.map((planIdToComplete) =>
+            dailyPlanService.update(planIdToComplete, { status: "COMPLETED" }).catch(() => {})
+          )
+        );
       }
 
       if (isSubmittingShift && resData?.newHighReached && resData?.newHighDetails) {
@@ -1773,10 +1834,26 @@ export const HourlyProductionEntryPage: React.FC = () => {
             </span>
           </div>
           <div>
-            <span className="text-[10px] text-ink-subtle uppercase font-bold block mb-0.5">Product</span>
-            <span className="font-bold text-ink block truncate" title={dailyPlan?.productionOrder?.productItem?.productName}>
-              {dailyPlan?.productionOrder?.productItem?.productName || "—"}
+            <span className="text-[10px] text-ink-subtle uppercase font-bold block mb-0.5">
+              {shiftPlans.length > 1 ? `Products (${shiftPlans.length})` : "Product"}
             </span>
+            {shiftPlans.length > 1 ? (
+              <div className="flex flex-wrap gap-1 mt-0.5">
+                {shiftPlans.map((sp: any) => (
+                  <span
+                    key={sp.dailyPlanId}
+                    className="text-[10px] font-bold text-ink bg-card border border-line-soft px-1.5 py-0.5 rounded truncate max-w-[160px]"
+                    title={`${sp.productionOrder?.productItem?.productName || sp.productionOrderId} (${Number(sp.plannedQty || 0)} pcs)`}
+                  >
+                    {sp.productionOrder?.productItem?.productName || sp.productionOrderId}
+                  </span>
+                ))}
+              </div>
+            ) : (
+              <span className="font-bold text-ink block truncate" title={dailyPlan?.productionOrder?.productItem?.productName}>
+                {dailyPlan?.productionOrder?.productItem?.productName || "—"}
+              </span>
+            )}
           </div>
           <div>
             <span className="text-[10px] text-ink-subtle uppercase font-bold block mb-0.5">Target / Planned</span>
@@ -1824,6 +1901,62 @@ export const HourlyProductionEntryPage: React.FC = () => {
             )}
           </div>
         </div>
+
+        {/* ── Shift Assigned Products Strip (shown when 2+ products share this shift) ── */}
+        {shiftPlans.length > 1 && (
+          <div className="flex flex-col gap-2 bg-card-2/40 border border-line-soft/60 rounded-xl p-3.5">
+            <div className="flex items-baseline justify-between gap-2 flex-wrap">
+              <span className="text-[10px] text-ink-subtle uppercase font-bold">
+                Products Planned in This Shift ({shiftPlans.length})
+              </span>
+              <span className="text-[10px] text-ink-subtle">
+                Select product per hour row below, or click <strong className="text-ink">Fill Empty Hours</strong>
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+              {shiftPlans.map((sp: any) => {
+                const poId = sp.productionOrderId;
+                const pName = sp.productionOrder?.productItem?.productName || poId;
+                const spPlanned = Number(sp.plannedQty || 0);
+                const loggedGood = rows
+                  .filter((r) => (r.productionOrderId || dailyPlan?.productionOrderId) === poId)
+                  .reduce((s, r) => s + Math.max(0, Number(r.qtyProduced || 0) - Number(r.rejectQty || 0)), 0);
+                const remQty = Math.max(0, spPlanned - loggedGood);
+                return (
+                  <div key={sp.dailyPlanId} className="bg-card border border-line-soft rounded-lg px-3 py-2 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-ink truncate" title={pName}>{pName}</div>
+                      <div className="text-[10px] text-ink-subtle mt-0.5 flex items-center gap-2">
+                        <span>Plan: <strong className="text-sky-400">{spPlanned.toLocaleString()}</strong></span>
+                        <span>Good: <strong className="text-emerald-400">{loggedGood.toLocaleString()}</strong></span>
+                        <span>Rem: <strong className="text-primary">{remQty.toLocaleString()}</strong></span>
+                      </div>
+                    </div>
+                    {!isReadOnly && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRows((prev) =>
+                            prev.map((r) =>
+                              r.qtyProduced === "" && !r.downtimeReason && Number(r.downtime || 0) === 0
+                                ? { ...r, productionOrderId: poId }
+                                : r
+                            )
+                          );
+                          toast.info(`Empty hour slots set to ${pName}`, { autoClose: 1800 });
+                        }}
+                        className="shrink-0 px-2 py-1 text-[10px] font-semibold rounded border border-primary/40 bg-primary/10 text-primary hover:bg-primary/20 transition-colors cursor-pointer"
+                        title="Assign all unentered hour slots to this product"
+                      >
+                        Fill Empty Hours
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {/* ── Per-Product Split (only when this shift's hours span more than one product) ── */}
         {summary.byProduct.length > 1 && (

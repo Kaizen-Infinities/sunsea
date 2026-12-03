@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, useMemo, useCallback } from "react";
 import { createPortal } from "react-dom";
+import { focusNextFormField } from "../../../utils/focusNavigation";
 
 export interface AutocompleteOption {
   value: string;
@@ -68,6 +69,7 @@ const AutocompleteInput: React.FC<AutocompleteInputProps> = ({
   const wrapperRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const dismissedRef = useRef(false);
 
   const canClear = allowClear ?? options.some((o) => o.value === "");
   const selectedOption = value ? options.find((o) => o.value === value) : undefined;
@@ -84,6 +86,7 @@ const AutocompleteInput: React.FC<AutocompleteInputProps> = ({
   // Sync search with displayText when value or options change
   useEffect(() => {
     setSearch(displayText);
+    dismissedRef.current = false;
   }, [value, displayText]);
 
   const filtered = useMemo(() => {
@@ -156,6 +159,7 @@ const AutocompleteInput: React.FC<AutocompleteInputProps> = ({
   }, [inline]);
 
   const openDropdown = useCallback(() => {
+    dismissedRef.current = false;
     window.dispatchEvent(
       new CustomEvent("sunsea:close-autocompletes", {
         detail: { source: inputRef.current },
@@ -229,6 +233,7 @@ const AutocompleteInput: React.FC<AutocompleteInputProps> = ({
   }, [open, updatePosition]);
 
   const select = (val: string) => {
+    dismissedRef.current = false;
     onChange(val);
     setOpen(false);
     setIsFocused(false);
@@ -239,6 +244,8 @@ const AutocompleteInput: React.FC<AutocompleteInputProps> = ({
     setSearch(label);
     if (inline) {
       moveToNextCell();
+    } else {
+      inputRef.current?.focus();
     }
   };
 
@@ -315,7 +322,12 @@ const AutocompleteInput: React.FC<AutocompleteInputProps> = ({
         if (e.key === "Enter") {
           e.preventDefault();
           e.stopPropagation();
-          moveToNextCell();
+          if (!value && !dismissedRef.current) {
+            setIsFocused(true);
+            openDropdown();
+          } else {
+            moveToNextCell();
+          }
           return;
         }
         if (e.key === "ArrowRight") {
@@ -336,12 +348,22 @@ const AutocompleteInput: React.FC<AutocompleteInputProps> = ({
             return;
           }
         }
-        if (e.key === " " || e.key === "F2" || (e.altKey && e.key === "ArrowDown") || e.key === "ArrowDown" || e.key === "ArrowUp") {
+        if (e.key === " " || e.key === "F2" || (e.altKey && e.key === "ArrowDown") || e.key === "ArrowDown") {
           e.preventDefault();
           e.stopPropagation();
           setIsFocused(true);
           openDropdown();
           return;
+        }
+        return;
+      }
+      if (e.key === "Enter") {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!value && !dismissedRef.current) {
+          openDropdown();
+        } else {
+          focusNextFormField(inputRef.current);
         }
         return;
       }
@@ -351,7 +373,7 @@ const AutocompleteInput: React.FC<AutocompleteInputProps> = ({
         openDropdown();
         return;
       }
-      // Dropdown closed: let arrows and enter bubble to useFormKeyboardNav
+      // Dropdown closed: let remaining keys bubble to useFormKeyboardNav
       return;
     }
 
@@ -439,6 +461,7 @@ const AutocompleteInput: React.FC<AutocompleteInputProps> = ({
     } else if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
+      dismissedRef.current = true;
       setOpen(false);
       setSearch(displayText);
     }
@@ -508,7 +531,13 @@ const AutocompleteInput: React.FC<AutocompleteInputProps> = ({
                   }, 0);
                   return;
                 }
-                if (e.key === "Enter" || e.key === " " || e.key === "ArrowDown" || e.key === "F2" || (e.altKey && e.key === "ArrowDown")) {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  moveToNextCell();
+                  return;
+                }
+                if (e.key === " " || e.key === "ArrowDown" || e.key === "F2" || (e.altKey && e.key === "ArrowDown")) {
                   e.preventDefault();
                   e.stopPropagation();
                   setIsFocused(true);
@@ -561,6 +590,7 @@ const AutocompleteInput: React.FC<AutocompleteInputProps> = ({
               ) {
                 return;
               }
+              dismissedRef.current = false;
               setOpen(false);
               setIsFocused(false);
               setSearch(displayText);
@@ -569,12 +599,12 @@ const AutocompleteInput: React.FC<AutocompleteInputProps> = ({
               if (disabled) return;
               setIsFocused(true);
               if (!preventOpenOnFocus && !showOnlyOnSearch && minSearchLength === undefined) {
-                updatePosition();
-                setOpen(true);
+                openDropdown();
               }
             }}
             onChange={(e) => {
               if (disabled) return;
+              dismissedRef.current = false;
               const val = e.target.value;
               setSearch(val);
               if (val === "") {
@@ -627,7 +657,7 @@ const AutocompleteInput: React.FC<AutocompleteInputProps> = ({
         createPortal(
           <div
             ref={listRef}
-            className="bg-card border border-line-soft rounded-lg shadow-2xl flex flex-col py-1 overflow-y-auto text-ink ring-1 ring-black/10 backdrop-blur-md"
+            className="bg-card border border-line-soft rounded-md shadow-2xl flex flex-col py-1 overflow-y-auto text-ink ring-1 ring-black/10 backdrop-blur-md"
             style={dropdownStyle}
             onMouseMove={() => {
               isKeyboardNavRef.current = false;

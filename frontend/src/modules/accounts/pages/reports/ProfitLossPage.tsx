@@ -194,10 +194,6 @@ const ProfitLossPage: React.FC = () => {
     for (const l of ledgers) if (l.code) m.set(l.code, l);
     return m;
   }, [ledgers]);
-  const drillGroup = useCallback((groupName: string) => {
-    if (!groupName) return;
-    navigate(`/accounts/ledger-statement?fmt=std&mode=group&grp=${encodeURIComponent(groupName)}&from=${startDate}&to=${endDate}`);
-  }, [navigate, startDate, endDate]);
   const drillItem = useCallback((code: string) => {
     const l = ledgerByCode.get(code);
     if (!l) return;
@@ -311,6 +307,19 @@ const ProfitLossPage: React.FC = () => {
   const navRef = useRef(nav);
   useEffect(() => { navRef.current = nav; }, [nav]);
 
+  // Per-side accordion: set of section names that are currently expanded.
+  const [expandedGroups, setExpandedGroups] = useState<{ L: Set<string>; R: Set<string> }>({
+    L: new Set(),
+    R: new Set(),
+  });
+  const toggleGroup = useCallback((side: Side, name: string) => {
+    setExpandedGroups(prev => {
+      const s = new Set(prev[side]);
+      if (s.has(name)) s.delete(name); else s.add(name);
+      return { ...prev, [side]: s };
+    });
+  }, []);
+
   type FlatRow = { kind: "section" | "item" | "total" | "sub"; name: string; balance: number; sign?: "dr" | "cr"; code?: string };
   const { leftRows, rightRows } = useMemo(() => {
     if (!view) return { leftRows: [] as FlatRow[], rightRows: [] as FlatRow[] };
@@ -318,10 +327,10 @@ const ProfitLossPage: React.FC = () => {
     const L: FlatRow[] = [];
     const R: FlatRow[] = [];
 
-    const emitBucket = (arr: FlatRow[], groups: Bucket[]) => {
+    const emitBucket = (arr: FlatRow[], groups: Bucket[], side: Side) => {
       for (const g of groups) {
         arr.push({ kind: "section", name: g.section, balance: g.total });
-        if (options.showSecondLevelGroups) {
+        if (options.showSecondLevelGroups && expandedGroups[side].has(g.section)) {
           for (const it of g.items) {
             arr.push({ kind: "item", name: it.name, balance: it.netAmount, code: it.code });
           }
@@ -330,11 +339,11 @@ const ProfitLossPage: React.FC = () => {
     };
 
     // Trading tier — Dr side
-    emitBucket(L, view.tradingDrGroups);
+    emitBucket(L, view.tradingDrGroups, "L");
     if (view.grossProfit > 0) L.push({ kind: "sub", name: "Gross Profit", balance: view.grossProfit });
 
     // Trading tier — Cr side
-    emitBucket(R, view.tradingCrGroups);
+    emitBucket(R, view.tradingCrGroups, "R");
     if (view.grossProfit < 0) R.push({ kind: "sub", name: "Gross Loss", balance: -view.grossProfit });
 
     // Trading totals row on both sides
@@ -342,13 +351,10 @@ const ProfitLossPage: React.FC = () => {
     R.push({ kind: "total", name: "Total", balance: view.tradingCrClosingTotal });
 
     // ── P&L tier ─────────────────────────────────────────────
-    // Cr side inputs
     if (view.grossProfitBd > 0) R.push({ kind: "sub", name: "Gross Profit b/d", balance: view.grossProfitBd });
     if (view.grossLossBd > 0) L.push({ kind: "sub", name: "Gross Loss b/d", balance: view.grossLossBd });
-    // Indirect groups
-    emitBucket(L, view.indirectExpGroups);
-    emitBucket(R, view.indirectIncGroups);
-    // Balancing net profit / net loss
+    emitBucket(L, view.indirectExpGroups, "L");
+    emitBucket(R, view.indirectIncGroups, "R");
     if (view.netProfit > 0) L.push({ kind: "sub", name: "Nett Profit", balance: view.netProfit });
     if (view.netProfit < 0) R.push({ kind: "sub", name: "Nett Loss", balance: -view.netProfit });
 
@@ -357,7 +363,7 @@ const ProfitLossPage: React.FC = () => {
     R.push({ kind: "total", name: "Total", balance: view.pnlCrClosingTotal });
 
     return { leftRows: L, rightRows: R };
-  }, [view, options.showSecondLevelGroups]);
+  }, [view, options.showSecondLevelGroups, expandedGroups]);
 
   useEffect(() => {
     if (showOptionsDialog) return;
@@ -394,20 +400,16 @@ const ProfitLossPage: React.FC = () => {
       else if (e.key === "PageDown") { e.preventDefault(); setNav({ ...cur, idx: Math.min(cur.idx + 10, maxIdx) }); }
       else if (e.key === "PageUp") { e.preventDefault(); setNav({ ...cur, idx: Math.max(cur.idx - 10, 0) }); }
       else if (e.key === "Enter" && cur.idx >= 0) {
-        // Drill into highlighted row. Sections open the group ledger,
-        // items open the one-ledger view. Total / balancing rows
-        // (Gross Profit, Nett Profit, Total) don't have a ledger to
-        // drill into so we quietly ignore them.
         e.preventDefault();
         const row = (cur.side === "L" ? leftRows : rightRows)[cur.idx];
         if (!row) return;
-        if (row.kind === "section") drillGroup(row.name);
+        if (row.kind === "section") toggleGroup(cur.side, row.name);
         else if (row.kind === "item" && row.code) drillItem(row.code);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [showOptionsDialog, leftRows, rightRows, drillGroup, drillItem]);
+  }, [showOptionsDialog, leftRows, rightRows, toggleGroup, drillItem]);
 
   // ─── Print / Export ─────────────────────────────────────────────
   const handlePrint = () => window.print();
@@ -548,23 +550,24 @@ const ProfitLossPage: React.FC = () => {
                         const rowClassR = rowClassL;
                         const amtClassR = amtClassL;
 
-                        // Click handlers — single click selects (highlight),
-                        // double click drills into the ledger statement.
-                        // Section rows → group ledger; item rows → one ledger.
-                        // Total / sub rows (Gross Profit, Nett Profit, Total)
-                        // are informational — no drill target.
-                        const canDrill = (r?: FlatRow) => r && (r.kind === "section" || (r.kind === "item" && !!r.code));
-                        const drillRow = (r?: FlatRow) => {
-                          if (!r) return;
-                          if (r.kind === "section") drillGroup(r.name);
-                          else if (r.kind === "item" && r.code) drillItem(r.code);
+                        // Click: section → expand/collapse; item → drill into ledger.
+                        const canInteract = (r?: FlatRow) => r && (r.kind === "section" || (r.kind === "item" && !!r.code));
+                        const onLClick = () => {
+                          setNav({ side: "L", idx: i });
+                          if (!L) return;
+                          if (L.kind === "section") toggleGroup("L", L.name);
+                          else if (L.kind === "item" && L.code) drillItem(L.code);
                         };
-                        const onLClick = () => setNav({ side: "L", idx: i });
-                        const onLDbl = () => drillRow(L);
-                        const onRClick = () => setNav({ side: "R", idx: i });
-                        const onRDbl = () => drillRow(R);
-                        const lCursor = canDrill(L) ? "cursor-pointer" : "";
-                        const rCursor = canDrill(R) ? "cursor-pointer" : "";
+                        const onLDbl = onLClick;
+                        const onRClick = () => {
+                          setNav({ side: "R", idx: i });
+                          if (!R) return;
+                          if (R.kind === "section") toggleGroup("R", R.name);
+                          else if (R.kind === "item" && R.code) drillItem(R.code);
+                        };
+                        const onRDbl = onRClick;
+                        const lCursor = canInteract(L) ? "cursor-pointer" : "";
+                        const rCursor = canInteract(R) ? "cursor-pointer" : "";
 
                         rows.push(
                           <tr key={`plrow-${i}`} className="border-b border-line-soft/60 hover:bg-card-2/40">
@@ -575,10 +578,15 @@ const ProfitLossPage: React.FC = () => {
                                   data-pl-row={`L-${i}`}
                                   onClick={onLClick}
                                   onDoubleClick={onLDbl}
-                                  title={canDrill(L) ? "Double-click (or Enter) to drill into ledger" : undefined}
+                                  title={L.kind === "section" ? (expandedGroups.L.has(L.name) ? "Click to collapse" : "Click to expand") : canInteract(L) ? "Click to drill into ledger" : undefined}
                                   className={`px-3 py-0.5 text-[13px] border-r border-line-soft/50 ${lCursor} ${rowClassL(L)} ${lHl ? "bg-black text-white" : ""}`}
                                 >
-                                  {L.name}
+                                  {L.kind === "section" && options.showSecondLevelGroups ? (
+                                    <span className="flex items-center gap-1.5">
+                                      <span className="text-[9px] opacity-60">{expandedGroups.L.has(L.name) ? "▼" : "▶"}</span>
+                                      {L.name}
+                                    </span>
+                                  ) : L.name}
                                 </td>
                                 <td
                                   onClick={onLClick}
@@ -601,10 +609,15 @@ const ProfitLossPage: React.FC = () => {
                                   data-pl-row={`R-${i}`}
                                   onClick={onRClick}
                                   onDoubleClick={onRDbl}
-                                  title={canDrill(R) ? "Double-click (or Enter) to drill into ledger" : undefined}
+                                  title={R.kind === "section" ? (expandedGroups.R.has(R.name) ? "Click to collapse" : "Click to expand") : canInteract(R) ? "Click to drill into ledger" : undefined}
                                   className={`px-3 py-0.5 text-[13px] border-r border-line-soft/50 ${rCursor} ${rowClassR(R)} ${rHl ? "bg-black text-white" : ""}`}
                                 >
-                                  {R.name}
+                                  {R.kind === "section" && options.showSecondLevelGroups ? (
+                                    <span className="flex items-center gap-1.5">
+                                      <span className="text-[9px] opacity-60">{expandedGroups.R.has(R.name) ? "▼" : "▶"}</span>
+                                      {R.name}
+                                    </span>
+                                  ) : R.name}
                                 </td>
                                 <td
                                   onClick={onRClick}
@@ -644,7 +657,7 @@ const ProfitLossPage: React.FC = () => {
               {/* Footer strip */}
               <div className="px-3 py-1 text-[13px] text-ink-subtle italic border-t border-line bg-card-2/40 flex items-center gap-3 shrink-0">
                 <span><kbd className="px-1 border border-line rounded bg-card">↑ ↓ ← →</kbd> nav</span>
-                <span><kbd className="px-1 border border-line rounded bg-card">Enter</kbd> drill into ledger</span>
+                <span><kbd className="px-1 border border-line rounded bg-card">Enter</kbd> expand / drill into ledger</span>
                 <span><kbd className="px-1 border border-line rounded bg-card">Home / End</kbd> jump</span>
                 <span><kbd className="px-1 border border-line rounded bg-card">Esc</kbd> filters</span>
                 <span className="ml-auto">

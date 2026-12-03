@@ -134,7 +134,7 @@ export const CityMultiSelect: React.FC<CityMultiSelectProps> = ({
       {/* Input Box / Trigger */}
       <div
         onClick={() => setDropdownOpen((prev) => !prev)}
-        className="w-full min-h-[38px] px-3 py-1.5 bg-card border border-line rounded-lg text-sm text-ink cursor-pointer flex items-center justify-between gap-2 hover:border-primary/50 transition-colors focus:outline-none focus:border-primary"
+        className="w-full min-h-[38px] px-3 py-1.5 bg-card border border-line rounded-[5px] text-sm text-ink cursor-pointer flex items-center justify-between gap-2 hover:border-primary/50 transition-colors focus:outline-none focus:border-primary"
       >
         <div className="flex flex-wrap gap-1 items-center flex-1 overflow-hidden">
           {value.length === 0 ? (
@@ -167,13 +167,13 @@ export const CityMultiSelect: React.FC<CityMultiSelectProps> = ({
 
       {/* Dropdown Box */}
       {dropdownOpen && (
-        <div className="absolute z-50 left-0 right-0 top-[calc(100%+4px)] bg-card border border-line rounded-xl shadow-xl overflow-hidden p-2.5 space-y-2">
+        <div className="absolute z-50 left-0 right-0 top-[calc(100%+4px)] bg-card border border-line rounded-md shadow-xl overflow-hidden p-2.5 space-y-2">
           {/* State selector & Search */}
           <div className="flex gap-2">
             <select
               value={selectedState}
               onChange={(e) => setSelectedState(e.target.value)}
-              className="w-1/3 px-2 py-1.5 bg-card-2 border border-line rounded-lg text-xs text-ink focus:outline-none focus:border-primary"
+              className="w-1/3 px-2 py-1.5 bg-card-2 border border-line rounded-[5px] text-xs text-ink focus:outline-none focus:border-primary"
             >
               {states.map((s) => (
                 <option key={s.id} value={s.name}>

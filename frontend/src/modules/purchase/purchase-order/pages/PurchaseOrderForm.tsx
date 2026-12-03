@@ -176,14 +176,78 @@ const PurchaseOrderForm: React.FC = () => {
   // ── Keyboard nav / Escape modal ─────────────────────────────────────────
   const [isDirty, setIsDirty] = useState(false);
   const [saveConfirmOpen, setSaveConfirmOpen] = useState(false);
+  const [showPrintModal, setShowPrintModal] = useState(false);
+  const [generatingPdf, setGeneratingPdf] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
   const handleSaveRef = useRef<() => void>(() => {});
   const isDirtyRef = useRef(isDirty);
   const saveConfirmOpenRef = useRef(saveConfirmOpen);
+  const showPrintModalRef = useRef(false);
+  const printModalDialogRef = useRef<HTMLDivElement>(null);
+  const f2SavedRef = useRef(false);
+  const lastF2AtRef = useRef(0);
+  const savedPoIdRef = useRef<string | null>(null);
   const lastFocusedRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => { isDirtyRef.current = isDirty; }, [isDirty]);
   useEffect(() => { saveConfirmOpenRef.current = saveConfirmOpen; }, [saveConfirmOpen]);
+  useEffect(() => { showPrintModalRef.current = showPrintModal; }, [showPrintModal]);
+
+  // Auto-focus Print button & handle Enter / Arrow / Tab / Escape inside PO Print Preview Modal
+  useEffect(() => {
+    if (!showPrintModal) return;
+    const focusTimer = setTimeout(() => {
+      const printBtn = printModalDialogRef.current?.querySelector<HTMLButtonElement>("[data-po-print-btn]");
+      printBtn?.focus();
+    }, 50);
+
+    const handlePrintModalKeys = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        setShowPrintModal(false);
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) {
+        return;
+      }
+      if (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "Tab") {
+        const btns = Array.from(
+          printModalDialogRef.current?.querySelectorAll<HTMLButtonElement>("button:not([disabled])") ?? []
+        );
+        if (btns.length === 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        const idx = btns.indexOf(document.activeElement as HTMLButtonElement);
+        const prev = e.key === "ArrowLeft" || (e.key === "Tab" && e.shiftKey);
+        const nextIdx = prev
+          ? (idx <= 0 ? btns.length - 1 : idx - 1)
+          : (idx === -1 || idx >= btns.length - 1 ? 0 : idx + 1);
+        btns[nextIdx].focus();
+      } else if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        const active = document.activeElement as HTMLElement | null;
+        if (active && printModalDialogRef.current?.contains(active) && active.tagName === "BUTTON") {
+          (active as HTMLButtonElement).click();
+        } else {
+          const printBtn = printModalDialogRef.current?.querySelector<HTMLButtonElement>("[data-po-print-btn]");
+          if (printBtn) printBtn.click();
+          else window.print();
+        }
+      }
+    };
+
+    window.addEventListener("keydown", handlePrintModalKeys, true);
+    return () => {
+      clearTimeout(focusTimer);
+      window.removeEventListener("keydown", handlePrintModalKeys, true);
+    };
+  }, [showPrintModal]);
 
   // Ref to remember blocker's proceed()/reset() from the current block-attempt
   // so the existing discard modal can drive them from its buttons.
@@ -203,6 +267,8 @@ const PurchaseOrderForm: React.FC = () => {
   // F8 — clear form (create mode only; isLocked is always false in create mode)
   const handleF8 = useCallback(() => {
     if (!isEdit) {
+      f2SavedRef.current = false;
+      savedPoIdRef.current = null;
       setFormData({ ...initialFormData, poNumber: formData.poNumber, createdByOn: formData.createdByOn });
       setErrors({});
       setIsDirty(false);
@@ -247,7 +313,7 @@ const PurchaseOrderForm: React.FC = () => {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        if (saveConfirmOpenRef.current) return;
+        if (saveConfirmOpenRef.current || showPrintModalRef.current) return;
         e.preventDefault();
         e.stopPropagation();
         if (isDirtyRef.current) {
@@ -871,6 +937,8 @@ const PurchaseOrderForm: React.FC = () => {
   };
 
   const handleClear = () => {
+    f2SavedRef.current = false;
+    savedPoIdRef.current = null;
     if (isEdit) {
       // In edit mode, reload the saved PO data
       const fetchData = async () => {
@@ -901,7 +969,8 @@ const PurchaseOrderForm: React.FC = () => {
 
   const handleSubmit = async (
     e: React.FormEvent,
-    submitStatus: "DRAFT" | "APPROVED"
+    submitStatus: "DRAFT" | "APPROVED",
+    options?: { preserveForm?: boolean }
   ) => {
     e.preventDefault();
 
@@ -980,11 +1049,18 @@ const PurchaseOrderForm: React.FC = () => {
     };
 
     try {
-      if (isEdit) {
-        await editPurchaseOrder(id!, payload);
+      const targetId = savedPoIdRef.current || id;
+      if (isEdit || targetId) {
+        await editPurchaseOrder(targetId!, payload);
         toast.success("Purchase Order updated successfully!");
       } else {
-        await addPurchaseOrder(payload);
+        const created: any = await addPurchaseOrder(payload);
+        if (options?.preserveForm) {
+          if (created?.id != null) savedPoIdRef.current = String(created.id);
+          if (created?.poNumber) {
+            setFormData((prev) => ({ ...prev, poNumber: created.poNumber }));
+          }
+        }
         toast.success(
           submitStatus === "DRAFT"
             ? "Purchase Order saved as draft!"
@@ -992,7 +1068,11 @@ const PurchaseOrderForm: React.FC = () => {
         );
       }
       setIsDirty(false);
-      navigate("/purchase-orders");
+      if (options?.preserveForm) {
+        f2SavedRef.current = true;
+      } else {
+        navigate("/purchase-orders");
+      }
     } catch (error: any) {
       toast.error(error?.message || `Failed to ${isEdit ? "update" : "create"} purchase order`);
     } finally {
@@ -1001,16 +1081,36 @@ const PurchaseOrderForm: React.FC = () => {
     }
   };
 
-  // Wire save ref — calls "Save as Draft" (the primary save action)
+  // Wire F2 ref — 1st F2 saves preserving form, 2nd F2 opens print preview, 3rd F2 clicks Print
   handleSaveRef.current = () => {
-    if (!isSubmitting && !isSubmittingForApproval && !isLocked) {
-      const fakeEvent = { preventDefault: () => {} } as React.FormEvent;
-      handleSubmit(fakeEvent, "DRAFT");
-    }
-  };
+    const now = performance.now();
+    if (now - lastF2AtRef.current < 150) return;
+    lastF2AtRef.current = now;
 
-  const [showPrintModal, setShowPrintModal] = useState(false);
-  const [generatingPdf, setGeneratingPdf] = useState(false);
+    if (showPrintModalRef.current) {
+      const printBtn = printModalDialogRef.current?.querySelector<HTMLButtonElement>("[data-po-print-btn]");
+      if (printBtn) {
+        printBtn.click();
+      } else {
+        window.print();
+      }
+      return;
+    }
+
+    if (isSubmitting || isSubmittingForApproval || isLocked || saveConfirmOpenRef.current) return;
+
+    if (f2SavedRef.current) {
+      window.dispatchEvent(new CustomEvent("sunsea:close-autocompletes"));
+      requestAnimationFrame(() => window.dispatchEvent(new CustomEvent("sunsea:close-autocompletes")));
+      handleOpenPrintPreview();
+      return;
+    }
+
+    window.dispatchEvent(new CustomEvent("sunsea:close-autocompletes"));
+    requestAnimationFrame(() => window.dispatchEvent(new CustomEvent("sunsea:close-autocompletes")));
+    const fakeEvent = { preventDefault: () => {} } as React.FormEvent;
+    handleSubmit(fakeEvent, "DRAFT", { preserveForm: true });
+  };
 
   const handleOpenPrintPreview = useCallback(() => {
     const validItems = (formData.items || []).filter(
@@ -1592,7 +1692,10 @@ const PurchaseOrderForm: React.FC = () => {
               onClick={() => setShowPrintModal(false)}
             />
             <div className="flex min-h-full items-end justify-center p-4 text-center sm:items-center sm:p-0">
-              <div className="relative transform overflow-hidden rounded-2xl bg-card text-left shadow-xl transition-all sm:my-8 sm:w-full sm:max-w-4xl">
+              <div
+                ref={printModalDialogRef}
+                className="relative transform overflow-hidden rounded-2xl bg-card text-left shadow-xl transition-all sm:my-8 sm:w-full sm:max-w-4xl"
+              >
                 {/* Header */}
                 <div className="px-6 py-4 border-b border-line-soft flex items-center justify-between">
                   <h3 className="text-lg font-bold text-ink">
@@ -1615,6 +1718,7 @@ const PurchaseOrderForm: React.FC = () => {
                 {/* Footer */}
                 <div className="px-6 py-4 border-t border-line-soft bg-card-2 flex items-center justify-end gap-2">
                   <CustomButton
+                    data-po-print-btn="true"
                     text="Print"
                     icon={FaPrint}
                     onClick={() => window.print()}

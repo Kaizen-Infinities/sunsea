@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback, useLayoutEffect, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { FaChevronDown, FaChevronUp, FaTimes } from "react-icons/fa";
+import { focusNextFormField } from "../../../utils/focusNavigation";
 
 interface Option {
     value: string;
@@ -42,6 +43,7 @@ const MultiSelect: React.FC<MultiSelectProps> = ({
     const triggerRef = useRef<HTMLDivElement>(null);
     const inputRef = useRef<HTMLInputElement>(null);
     const listRef = useRef<HTMLDivElement>(null);
+    const dismissedRef = useRef(false);
 
     const filteredOptions = useMemo(() => {
         if (!search.trim()) return options;
@@ -198,9 +200,22 @@ const MultiSelect: React.FC<MultiSelectProps> = ({
         }
 
         if (!open) {
-            if (["ArrowDown", "ArrowUp", " ", "Enter"].includes(e.key)) {
+            if (e.key === "Enter") {
                 e.preventDefault();
                 e.stopPropagation();
+                if (value.length === 0 && !dismissedRef.current) {
+                    dismissedRef.current = false;
+                    window.dispatchEvent(new CustomEvent("close-all-multiselects", { detail: name }));
+                    setOpen(true);
+                } else {
+                    focusNextFormField(inputRef.current);
+                }
+                return;
+            }
+            if (["ArrowDown", "ArrowUp", " "].includes(e.key)) {
+                e.preventDefault();
+                e.stopPropagation();
+                dismissedRef.current = false;
                 window.dispatchEvent(new CustomEvent("close-all-multiselects", { detail: name }));
                 setOpen(true);
             }
@@ -229,9 +244,11 @@ const MultiSelect: React.FC<MultiSelectProps> = ({
             case "Escape":
                 e.preventDefault();
                 e.stopPropagation();
+                dismissedRef.current = true;
                 setOpen(false);
                 break;
             case "Tab":
+                dismissedRef.current = false;
                 setOpen(false);
                 break;
             case "ArrowRight":
@@ -256,7 +273,7 @@ const MultiSelect: React.FC<MultiSelectProps> = ({
                 style={dropdownStyle}
                 data-select-portal
                 data-dropdown-open="true"
-                className="bg-card border border-line-soft rounded-lg shadow-2xl overflow-hidden flex flex-col text-ink"
+                className="bg-card border border-line-soft rounded-md shadow-2xl overflow-hidden flex flex-col text-ink"
             >
                 {/* Header Action Bar */}
                 <div className="flex items-center justify-between px-3 py-1.5 border-b border-line-soft bg-card-2 text-[11px]">
@@ -366,6 +383,7 @@ const MultiSelect: React.FC<MultiSelectProps> = ({
                 type="text"
                 value={search}
                 onChange={(e) => {
+                    dismissedRef.current = false;
                     setSearch(e.target.value);
                     if (!open) {
                         window.dispatchEvent(new CustomEvent("close-all-multiselects", { detail: name }));
@@ -373,6 +391,7 @@ const MultiSelect: React.FC<MultiSelectProps> = ({
                     }
                 }}
                 onFocus={() => {
+                    dismissedRef.current = false;
                     if (!open) {
                         window.dispatchEvent(new CustomEvent("close-all-multiselects", { detail: name }));
                         setOpen(true);
@@ -386,6 +405,7 @@ const MultiSelect: React.FC<MultiSelectProps> = ({
     );
 
     const toggleOpen = () => {
+        dismissedRef.current = false;
         setOpen((prev) => {
             const next = !prev;
             if (next) {
@@ -435,7 +455,7 @@ const MultiSelect: React.FC<MultiSelectProps> = ({
                             data-dropdown-open={open ? "true" : "false"}
                             role="combobox"
                             aria-expanded={open}
-                            className={`flex items-center justify-between w-full h-8.5 min-[992px]:h-10 px-2.5 min-[992px]:px-3 bg-card-2 border rounded-md outline-none ${error ? 'border-red-500 focus:ring-4 focus:ring-red-500/15' : 'border-line-soft focus:border-primary focus:ring-4 focus:ring-primary/15'} cursor-pointer ${open ? 'ring-4 ring-primary/15 border-primary' : 'hover:border-line-soft/80'}`}
+                            className={`flex items-center justify-between w-full h-8.5 min-[992px]:h-10 px-2.5 min-[992px]:px-3 bg-card-2 border rounded-[5px] outline-none ${error ? 'border-red-500 focus:ring-4 focus:ring-red-500/15' : 'border-line-soft focus:border-primary focus:ring-4 focus:ring-primary/15'} cursor-pointer ${open ? 'ring-4 ring-primary/15 border-primary' : 'hover:border-line-soft/80'}`}
                             onClick={toggleOpen}
                         >
                             {renderTagsAndInput()}
@@ -465,7 +485,7 @@ const MultiSelect: React.FC<MultiSelectProps> = ({
                 data-dropdown-open={open ? "true" : "false"}
                 role="combobox"
                 aria-expanded={open}
-                className={`flex items-center justify-between w-full h-8.5 min-[992px]:h-10 px-2.5 min-[992px]:px-3 bg-card-2 border rounded-md outline-none ${error ? 'border-red-500 focus:ring-4 focus:ring-red-500/15' : 'border-line-soft focus:border-primary focus:ring-4 focus:ring-primary/15'} cursor-pointer ${open ? 'ring-4 ring-primary/15 border-primary' : 'hover:border-line-soft/80'}`}
+                className={`flex items-center justify-between w-full h-8.5 min-[992px]:h-10 px-2.5 min-[992px]:px-3 bg-card-2 border rounded-[5px] outline-none ${error ? 'border-red-500 focus:ring-4 focus:ring-red-500/15' : 'border-line-soft focus:border-primary focus:ring-4 focus:ring-primary/15'} cursor-pointer ${open ? 'ring-4 ring-primary/15 border-primary' : 'hover:border-line-soft/80'}`}
                 onClick={toggleOpen}
             >
                 {renderTagsAndInput()}

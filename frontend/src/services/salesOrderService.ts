@@ -151,7 +151,7 @@ export interface SalesOrderQueryParams {
     pageSize?: number;
     search?: string;
     customerId?: string;
-    status?: SalesOrderStatus | SalesOrderStatus[];
+    status?: SalesOrderStatus | SalesOrderStatus[] | 'ALL';
     mdApprovalStatus?: ApprovalStatus;
     customerApprovalStatus?: ApprovalStatus;
     fromDate?: string;
