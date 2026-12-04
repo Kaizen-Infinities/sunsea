@@ -1,7 +1,7 @@
 import { formatDate } from "../../../../utils/dateUtils";
-import React, { useState, useCallback, useEffect } from "react";
+import React, { useState, useCallback, useEffect, useRef } from "react";
 import { Container, Row, Col } from "react-bootstrap";
-import { FaSearch, FaChevronLeft, FaChevronRight } from "react-icons/fa";
+import { FaSearch } from "react-icons/fa";
 import { useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
 import { useSelector } from "react-redux";
@@ -16,18 +16,13 @@ import ViewButton from "../../../../components/ui/viewbutton/ViewButton";
 import EditButton from "../../../../components/ui/EditButton/EditButton";
 
 import { useUsers } from "../../../../hooks/useUsers";
-
-const ITEMS_PER_PAGE = 15;
+import { useInfiniteList } from "../../../../hooks/useInfiniteList";
 
 const InvoiceList: React.FC = () => {
     const navigate = useNavigate();
     const user = useSelector((state: any) => state?.auth?.user);
     const { users, loadUsers } = useUsers();
-    const [data, setData] = useState<PurchaseOrder[]>([]);
-    const [loading, setLoading] = useState(false);
     const [searchTerm, setSearchTerm] = useState("");
-    const [currentPage, setCurrentPage] = useState(1);
-    const [total, setTotal] = useState(0);
 
     const [showViewModal, setShowViewModal] = useState(false);
     const [selectedItem, setSelectedItem] = useState<PurchaseOrder | null>(null);
@@ -35,38 +30,44 @@ const InvoiceList: React.FC = () => {
     const [showDeleteModal, setShowDeleteModal] = useState(false);
     const [itemToDelete, setItemToDelete] = useState<string | null>(null);
 
-    usePageShortcuts({ onRefresh: () => fetchOrders(), onDelete: () => setShowDeleteModal(true) });
-
-    // ─── Fetch only PENDING purchase orders (awaiting MD approval) ────────
-    const fetchOrders = useCallback(async () => {
-        setLoading(true);
-        try {
-            const response = await purchaseOrderService.fetchAll({
-                page: currentPage,
-                pageSize: ITEMS_PER_PAGE,
+    const { items: data, loading, loadingMore, hasMore, loadMore, refresh } = useInfiniteList<PurchaseOrder>({
+        fetcher: useCallback((page: number, pageSize: number) =>
+            purchaseOrderService.fetchAll({
+                page,
+                pageSize,
                 search: searchTerm || undefined,
-                status: "APPROVED" as PurchaseOrderStatus, // Always filter to pending approval
-            });
-
-            setData(response.data || []);
-            setTotal(response.total || 0);
-        } catch (error: any) {
-            console.error("❌ Fetch error:", error);
-            toast.error(error?.response?.data?.message || "Failed to fetch purchase orders");
-            setData([]);
-        } finally {
-            setLoading(false);
-        }
-    }, [currentPage, searchTerm]);
+                status: "APPROVED" as PurchaseOrderStatus,
+            }).then((response: any) => ({
+                data: response.data || [],
+                total: response.total || 0,
+            })),
+            [searchTerm]
+        ),
+        resetKey: searchTerm,
+        socketModule: "purchaseOrder",
+    });
 
     useEffect(() => {
-        fetchOrders();
         loadUsers();
-    }, [fetchOrders, loadUsers]);
+    }, [loadUsers]);
+
+    usePageShortcuts({ onRefresh: () => refresh(), onDelete: () => setShowDeleteModal(true) });
+
+    // ─── Infinite scroll sentinel ─────────────────────────────────────────
+    const sentinelRef = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+        const el = sentinelRef.current;
+        if (!el) return;
+        const observer = new IntersectionObserver(
+            (entries) => { if (entries[0].isIntersecting && hasMore && !loadingMore && !loading) loadMore(); },
+            { threshold: 0.1 }
+        );
+        observer.observe(el);
+        return () => observer.disconnect();
+    }, [hasMore, loadingMore, loading, loadMore]);
 
     const handleSearch = (e: React.ChangeEvent<HTMLInputElement>) => {
         setSearchTerm(e.target.value);
-        setCurrentPage(1);
     };
 
     const handleDeleteConfirm = async () => {
@@ -77,7 +78,7 @@ const InvoiceList: React.FC = () => {
             toast.success("Purchase order deleted successfully!");
             setShowDeleteModal(false);
             setItemToDelete(null);
-            fetchOrders();
+            refresh();
         } catch (error: any) {
             console.error("❌ Delete error:", error);
             toast.error(error?.response?.data?.message || "Failed to delete order");
@@ -90,7 +91,7 @@ const InvoiceList: React.FC = () => {
             await purchaseOrderService.updateStatus(id, "APPROVED");
             setShowViewModal(false);
             toast.success("Purchase order approved!");
-            fetchOrders();
+            refresh();
         } catch (error: any) {
             console.error("❌ Approve error:", error);
             toast.error(error?.response?.data?.message || "Failed to approve order");
@@ -102,19 +103,17 @@ const InvoiceList: React.FC = () => {
             await purchaseOrderService.updateStatus(id, "REJECTED");
             setShowViewModal(false);
             toast.success("Purchase order rejected!");
-            fetchOrders();
+            refresh();
         } catch (error: any) {
             console.error("❌ Reject error:", error);
             toast.error(error?.response?.data?.message || "Failed to reject order");
         }
     };
 
-    
+
 
     const formatCurrency = (amount: number) =>
         `₹${(amount ?? 0).toLocaleString("en-IN", { minimumFractionDigits: 2 })}`;
-
-    const totalPages = Math.ceil(total / ITEMS_PER_PAGE);
 
     const handleOpenView = useCallback((item: PurchaseOrder) => {
         setSelectedItem(item);
@@ -139,7 +138,7 @@ const InvoiceList: React.FC = () => {
                         <Col lg={6} md={12}>
                             <div className="page-header-info">
                                 <h2 className="page-title">Upcomidsfdsffdsng Arrived List</h2>
-                                
+
                             </div>
                         </Col>
                         <Col lg={6} md={12}>
@@ -187,7 +186,7 @@ const InvoiceList: React.FC = () => {
                                     data.map((item, index) => (
                                         <tr key={item.id} className="master-data-row">
                                             <td className="master-data-cell">
-                                                {(currentPage - 1) * ITEMS_PER_PAGE + index + 1}
+                                                {index + 1}
                                             </td>
                                             <td className="master-data-cell">{item.poNumber}</td>
                                             <td className="master-data-cell">{formatDate(item.poDate)}</td>
@@ -212,30 +211,19 @@ const InvoiceList: React.FC = () => {
                                         </td>
                                     </tr>
                                 )}
+                                {loadingMore && (
+                                    <tr>
+                                        <td colSpan={7} className="text-center p-3">
+                                            <div className="animate-spin rounded-full border-b-2 border-indigo-600 h-4 w-4 inline-block mr-2"></div>
+                                            Loading more...
+                                        </td>
+                                    </tr>
+                                )}
                             </tbody>
                         </table>
 
-                        {totalPages > 1 && (
-                            <div className="pagination-wrap">
-                                <button
-                                    className="pagination-btn"
-                                    disabled={currentPage === 1}
-                                    onClick={() => setCurrentPage((prev) => prev - 1)}
-                                >
-                                    <FaChevronLeft />
-                                </button>
-                                <div className="pagination-info">
-                                    Page {currentPage} of {totalPages}
-                                </div>
-                                <button
-                                    className="pagination-btn"
-                                    disabled={currentPage === totalPages}
-                                    onClick={() => setCurrentPage((prev) => prev + 1)}
-                                >
-                                    <FaChevronRight />
-                                </button>
-                            </div>
-                        )}
+                        {/* Infinite scroll sentinel */}
+                        <div ref={sentinelRef} style={{ height: 1 }} />
                     </div>
                 </div>
 

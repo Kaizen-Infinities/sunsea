@@ -59,9 +59,16 @@ export function useTableKeyboardNav({
   const onEditRef = useRef(onEdit);
   useEffect(() => { onEditRef.current = onEdit; }, [onEdit]);
 
-  // Reset to first row when dataset changes (search, filter, page turn)
+  // Reset to first row only when the list resets/filters (count decreases or was 0).
+  // Do NOT reset on infinite scroll appends (count increases from non-zero) — that
+  // would trigger scrollIntoView(row 0) and jump the scroll position to the top.
+  const prevCountRef = useRef(0);
   useEffect(() => {
-    setFocusedIndex(0);
+    const prev = prevCountRef.current;
+    prevCountRef.current = count;
+    if (prev === 0 || count < prev) {
+      setFocusedIndex(0);
+    }
   }, [count]);
 
   // Auto-focus the container when data loads so arrow keys work immediately
@@ -73,9 +80,10 @@ export function useTableKeyboardNav({
     return () => clearTimeout(timer);
   }, [count, containerRef]);
 
-  // Scroll the highlighted row into view
+  // Scroll the highlighted row into view — runs only on keyboard navigation
+  // (focusedIndex change), NOT on data appends (count not in deps intentionally).
   useEffect(() => {
-    if (!containerRef.current || count === 0) return;
+    if (!containerRef.current || countRef.current === 0) return;
     const targetRow = containerRef.current.querySelector<HTMLElement>(`[data-nav-index="${focusedIndex}"]`);
     if (targetRow) {
       targetRow.scrollIntoView({ block: "nearest", behavior: "smooth" });
@@ -84,7 +92,8 @@ export function useTableKeyboardNav({
     // DataTable: first [role="row"] is the header, data rows start at index 1
     const rows = containerRef.current.querySelectorAll<HTMLElement>('[role="row"]');
     rows[focusedIndex + 1]?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  }, [focusedIndex, count, containerRef]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusedIndex, containerRef]);
 
   // Window-level keydown listener.
   // Activates when focus is ON or INSIDE the container — so clicking any

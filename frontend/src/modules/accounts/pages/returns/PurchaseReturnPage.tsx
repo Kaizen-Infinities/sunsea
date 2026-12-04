@@ -92,7 +92,7 @@ export const PurchaseReturnPage: React.FC = () => {
   const [narration, setNarration] = useState<string>("");
   const [returnRows, setReturnRows] = useState<FormReturnRow[]>([]);
 
-  // ── Alphabetical / Column Sorting with localStorage persistence ──────────
+  // â”€â”€ Alphabetical / Column Sorting with localStorage persistence â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const [sortOrder, setSortOrder] = useState<SortOrder>(() => {
     try {
       const saved = localStorage.getItem(SORT_STORAGE_KEY);
@@ -454,7 +454,7 @@ export const PurchaseReturnPage: React.FC = () => {
           item.grnInvoice?.invoiceNo || (item.grnInvoiceId ? `GRN #${item.grnInvoiceId}` : ""),
       },
       {
-        header: "Grand Total (₹)",
+        header: "Grand Total (â‚¹)",
         accessor: (item: any) => Number(item.grandTotal ?? 0).toFixed(2),
       },
       { header: "Reason", accessor: (item: any) => item.reason || "" },
@@ -488,7 +488,7 @@ export const PurchaseReturnPage: React.FC = () => {
       header: "DATE",
       render: (item) => (
         <span className="font-mono text-xs">
-          {item.returnDate ? formatDate(item.returnDate) : "—"}
+          {item.returnDate ? formatDate(item.returnDate) : "N/A"}
         </span>
       ),
     },
@@ -502,7 +502,7 @@ export const PurchaseReturnPage: React.FC = () => {
             toggleSortOrder();
           }}
           className="flex items-center gap-1.5 cursor-pointer select-none group/sort bg-transparent border-none p-0 text-inherit font-inherit uppercase tracking-wider text-[13px] font-bold outline-none hover:opacity-90 transition-opacity"
-          title={`Sort by Supplier: ${sortOrder === "default" ? "Default" : sortOrder === "asc" ? "A → Z" : "Z → A"} (F6)`}
+          title={`Sort by Supplier: ${sortOrder === "default" ? "Default" : sortOrder === "asc" ? "A â†’ Z" : "Z â†’ A"} (F6)`}
         >
           <span className={sortOrder !== "default" ? "text-primary font-black" : "group-hover/sort:text-ink transition-colors"}>
             SUPPLIER
@@ -531,7 +531,7 @@ export const PurchaseReturnPage: React.FC = () => {
       ),
       render: (item) => (
         <span className="font-semibold text-ink">
-          {item.supplier?.legalName || (item.supplier as any)?.displayName || "—"}
+          {item.supplier?.legalName || (item.supplier as any)?.displayName || "N/A"}
         </span>
       ),
     },
@@ -541,10 +541,10 @@ export const PurchaseReturnPage: React.FC = () => {
       align: "center",
     },
     {
-      header: "GRAND TOTAL (₹)",
+      header: "GRAND TOTAL (â‚¹)",
       render: (item) => (
         <span className="font-mono font-semibold text-indigo-500 whitespace-nowrap">
-          ₹{formatAmount(Number(item.grandTotal))}
+          â‚¹{formatAmount(Number(item.grandTotal))}
         </span>
       ),
       align: "right",
@@ -552,7 +552,7 @@ export const PurchaseReturnPage: React.FC = () => {
     {
       header: "REASON",
       render: (item) => (
-        <span className="text-ink-subtle truncate max-w-xs block">{item.reason || "—"}</span>
+        <span className="text-ink-subtle truncate max-w-xs block">{item.reason || "N/A"}</span>
       ),
     },
     {
@@ -567,17 +567,18 @@ export const PurchaseReturnPage: React.FC = () => {
   ];
 
   return (
-    <div data-escape-guarded>
-      <div className="max-w-[1400px] xl:mr-auto bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
+    <div data-escape-guarded className="w-full p-4 sm:p-5">
+      <div className="w-full bg-card rounded-2xl shadow-sm border border-line overflow-hidden flex-1 flex flex-col min-h-[calc(100vh-140px)]">
 
         {/* Header */}
-        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 p-6 border-b border-line">
+        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 p-6 border-b border-line shrink-0">
           <h2 className="text-2xl font-bold text-ink flex items-center gap-2">
             Purchase Returns
           </h2>
 
           <div className="flex flex-wrap items-center gap-3 relative w-full md:w-auto">
             <SearchInput
+              autoFocus
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="Return no, supplier, reason..."
@@ -649,7 +650,7 @@ export const PurchaseReturnPage: React.FC = () => {
 
         {/* Active filter chips */}
         {hasActiveFilters && (
-          <div className="flex items-center gap-2 px-6 py-2 border-b border-line flex-wrap">
+          <div className="flex items-center gap-2 px-6 py-2 border-b border-line flex-wrap shrink-0">
             <span className="text-xs text-ink-subtle">Active filters:</span>
 
             {appliedFilters.supplierId && (
@@ -674,17 +675,20 @@ export const PurchaseReturnPage: React.FC = () => {
           </div>
         )}
 
-        {/* Table */}
-        <DataTable
-          columns={columns}
-          data={filteredReturns}
-          rowKey={(item) => item.id}
-          loading={loading}
-          emptyMessage="No purchase return records found."
-        />
+        {/* Table Wrapper */}
+        <div className="flex-1 min-h-0 flex flex-col">
+          <DataTable
+            columns={columns}
+            data={filteredReturns}
+            rowKey={(item) => item.id}
+            loading={loading}
+            emptyMessage="No purchase return records found."
+            className="border-0 rounded-none shadow-none"
+          />
+        </div>
       </div>
 
-      {/* ── Purchase Return Modal ── */}
+      {/* â”€â”€ Purchase Return Modal â”€â”€ */}
       {showModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm" onClick={() => setShowModal(false)}>
           <div className="bg-card border border-line-soft rounded-xl shadow-2xl w-[720px] max-w-[95vw] max-h-[90vh] flex flex-col overflow-hidden po-return-compact" onClick={(e) => e.stopPropagation()}>
@@ -702,7 +706,7 @@ export const PurchaseReturnPage: React.FC = () => {
             <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0" noValidate>
               <div className="p-4 space-y-3 overflow-y-auto flex-1">
 
-                {/* ── Return Details ── */}
+                {/* â”€â”€ Return Details â”€â”€ */}
                 <div className="grid grid-cols-3 gap-x-3 gap-y-2">
                   <div>
                     <label className="block mb-0.5 text-[13px] uppercase tracking-wide text-ink-subtle font-semibold">Supplier <span className="text-red-500">*</span></label>
@@ -732,7 +736,7 @@ export const PurchaseReturnPage: React.FC = () => {
                   </div>
                 </div>
 
-                {/* ── Return Items ── */}
+                {/* â”€â”€ Return Items â”€â”€ */}
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
                     <label className="text-[13px] font-semibold text-ink uppercase tracking-wide">Return Raw Materials</label>
@@ -750,8 +754,8 @@ export const PurchaseReturnPage: React.FC = () => {
                             <th className="px-2 py-1.5">Raw Material</th>
                             <th className="px-2 py-1.5 w-16 text-center">UOM</th>
                             <th className="px-2 py-1.5 w-20 text-center">Qty</th>
-                            <th className="px-2 py-1.5 w-24 text-right">Price (₹)</th>
-                            <th className="px-2 py-1.5 w-24 text-right">Total (₹)</th>
+                            <th className="px-2 py-1.5 w-24 text-right">Price (â‚¹)</th>
+                            <th className="px-2 py-1.5 w-24 text-right">Total (â‚¹)</th>
                             <th className="px-2 py-1.5 w-8"></th>
                           </tr>
                         </thead>
@@ -778,7 +782,7 @@ export const PurchaseReturnPage: React.FC = () => {
                                       {uomList.map((u: string) => (<option key={u} value={u}>{u}</option>))}
                                     </select>
                                   ) : (
-                                    <span className="block text-center text-[13px] font-mono text-ink-muted">{row.uom || "—"}</span>
+                                    <span className="block text-center text-[13px] font-mono text-ink-muted">{row.uom || "N/A"}</span>
                                   )}
                                 </td>
                                 <td className="px-2 py-1">
@@ -787,7 +791,7 @@ export const PurchaseReturnPage: React.FC = () => {
                                 <td className="px-2 py-1">
                                   <input type="number" min="0" step="0.01" value={row.unitPrice || ""} disabled={row.isGrnLinked} onChange={(e) => handleRowPriceChange(idx, parseFloat(e.target.value) || 0)} onBlur={formatAmountOnBlur((val) => handleRowPriceChange(idx, parseFloat(val)))} className="w-full px-1 border border-line rounded text-right font-mono bg-card text-ink focus:outline-none focus:border-primary disabled:opacity-60" />
                                 </td>
-                                <td className="px-2 py-1 text-right font-mono font-semibold text-ink text-[13px]">₹{lineTot.toFixed(2)}</td>
+                                <td className="px-2 py-1 text-right font-mono font-semibold text-ink text-[13px]">â‚¹{lineTot.toFixed(2)}</td>
                                 <td className="px-2 py-1 text-center">
                                   <button type="button" onClick={() => handleRemoveRow(idx)} className="p-0.5 text-rose-500 hover:text-rose-600 rounded transition cursor-pointer"><FaTrash className="w-2.5 h-2.5" /></button>
                                 </td>
@@ -798,7 +802,7 @@ export const PurchaseReturnPage: React.FC = () => {
                         <tfoot className="border-t-2 border-line bg-card-2">
                           <tr>
                             <td colSpan={5} className="px-2 py-1.5 text-right text-[13px] font-bold text-ink uppercase tracking-wide">Grand Total:</td>
-                            <td className="px-2 py-1.5 text-right font-bold text-sm text-primary font-mono">₹{grandTotal.toFixed(2)}</td>
+                            <td className="px-2 py-1.5 text-right font-bold text-sm text-primary font-mono">â‚¹{grandTotal.toFixed(2)}</td>
                             <td></td>
                           </tr>
                         </tfoot>
@@ -807,7 +811,7 @@ export const PurchaseReturnPage: React.FC = () => {
                   )}
                 </div>
 
-                {/* ── Narration ── */}
+                {/* â”€â”€ Narration â”€â”€ */}
                 <div>
                   <label className="block mb-0.5 text-[13px] uppercase tracking-wide text-ink-subtle font-semibold">Narration / Internal Notes</label>
                   <textarea value={narration} rows={2} placeholder="Additional accounting notes..." onChange={(e) => setNarration(e.target.value)} className="w-full px-2 py-1.5 border border-line bg-card-2 rounded text-xs text-ink focus:outline-none focus:ring-1 focus:ring-primary/40 focus:border-primary" />
@@ -840,11 +844,11 @@ export const PurchaseReturnPage: React.FC = () => {
                 label: "Return Date",
                 value: selectedViewReturn
                   ? formatDate(selectedViewReturn.returnDate)
-                  : "—",
+                  : "N/A",
               },
               {
                 label: "Supplier",
-                value: selectedViewReturn?.supplier?.legalName || (selectedViewReturn?.supplier as any)?.displayName || "—",
+                value: selectedViewReturn?.supplier?.legalName || (selectedViewReturn?.supplier as any)?.displayName || "N/A",
               },
               {
                 label: "GRN Invoice",
@@ -855,8 +859,8 @@ export const PurchaseReturnPage: React.FC = () => {
               {
                 label: "Grand Total",
                 value: selectedViewReturn
-                  ? `₹${formatAmount(Number(selectedViewReturn.grandTotal))}`
-                  : "—",
+                  ? `â‚¹${formatAmount(Number(selectedViewReturn.grandTotal))}`
+                  : "N/A",
               },
             ],
           },
@@ -875,8 +879,8 @@ export const PurchaseReturnPage: React.FC = () => {
                         <th className="px-3 py-1.5">Material ID</th>
                         <th className="px-3 py-1.5">Material Name</th>
                         <th className="px-3 py-1.5 text-center">Returned Qty</th>
-                        <th className="px-3 py-1.5 text-right">Unit Price (₹)</th>
-                        <th className="px-3 py-1.5 text-right">Line Total (₹)</th>
+                        <th className="px-3 py-1.5 text-right">Unit Price (â‚¹)</th>
+                        <th className="px-3 py-1.5 text-right">Line Total (â‚¹)</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-line-soft">
@@ -893,10 +897,10 @@ export const PurchaseReturnPage: React.FC = () => {
                               {item.quantity}
                             </td>
                             <td className="px-3 py-1.5 text-right font-mono text-ink">
-                              ₹{Number(item.unitPrice).toFixed(2)}
+                              â‚¹{Number(item.unitPrice).toFixed(2)}
                             </td>
                             <td className="px-3 py-1.5 text-right font-mono font-semibold text-ink">
-                              ₹{(Number(item.lineTotal) || Number(item.quantity) * Number(item.unitPrice)).toFixed(2)}
+                              â‚¹{(Number(item.lineTotal) || Number(item.quantity) * Number(item.unitPrice)).toFixed(2)}
                             </td>
                           </tr>
                         ))
@@ -929,3 +933,4 @@ export const PurchaseReturnPage: React.FC = () => {
 };
 
 export default PurchaseReturnPage;
+

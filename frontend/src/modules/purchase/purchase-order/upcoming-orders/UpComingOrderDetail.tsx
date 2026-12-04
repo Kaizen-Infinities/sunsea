@@ -25,7 +25,7 @@ const Field: React.FC<{ label: string; value: React.ReactNode }> = ({ label, val
         >
             {label}
         </div>
-        <div className="fw-semibold" style={{ color: "var(--color-text-primary)" }}>{value ?? "â€”"}</div>
+        <div className="fw-semibold" style={{ color: "var(--color-text-primary)" }}>{value ?? "N/A"}</div>
     </div>
 );
 
@@ -230,7 +230,7 @@ const UpComingOrderDetailPage: React.FC = () => {
     return (
         <div className="inner-container">
             <Container fluid>
-                {/* Page Header â€” matches QuotationForm */}
+                {/* Page Header N/A matches QuotationForm */}
                 <div className="page-header">
                     <Row className="align-items-center g-3">
                         <Col lg={6} md={12}>
@@ -279,7 +279,7 @@ const UpComingOrderDetailPage: React.FC = () => {
                             <Col lg={6} md={12}>
                                 <Field
                                     label="Store"
-                                    value={(location.state?.store?.storeName) || formData.storeId || "â€”"}
+                                    value={(location.state?.store?.storeName) || formData.storeId || "N/A"}
                                 />
                             </Col>
                         </Row>
@@ -296,8 +296,8 @@ const UpComingOrderDetailPage: React.FC = () => {
                                 >
                                     Billing Address
                                 </div>
-                                <div>{formData.billingAddressLine1 || "â€”"}</div>
-                                <div>{formData.billingCity}, {formData.billingState} â€” {formData.billingPincode}</div>
+                                <div>{formData.billingAddressLine1 || "N/A"}</div>
+                                <div>{formData.billingCity}, {formData.billingState} N/A {formData.billingPincode}</div>
                             </Col>
                             <Col md={6}>
                                 <div
@@ -307,8 +307,8 @@ const UpComingOrderDetailPage: React.FC = () => {
                                     Shipping Address{" "}
 
                                 </div>
-                                <div>{formData.shippingAddressLine1 || "â€”"}</div>
-                                <div>{formData.shippingCity}, {formData.shippingState} â€” {formData.shippingPincode}</div>
+                                <div>{formData.shippingAddressLine1 || "N/A"}</div>
+                                <div>{formData.shippingCity}, {formData.shippingState} N/A {formData.shippingPincode}</div>
                             </Col>
                         </Row>
                     </Section>
@@ -332,12 +332,12 @@ const UpComingOrderDetailPage: React.FC = () => {
                                         <tr key={index} className="master-data-row">
                                             <td className="master-data-cell">{index + 1}</td>
                                             <td className="master-data-cell">
-                                                < div className="fw-semibold">{rawMaterials.find((rm) => rm.rawMaterialId === item.productId)?.materialName || "â€”"}</div>
+                                                < div className="fw-semibold">{rawMaterials.find((rm) => rm.rawMaterialId === item.productId)?.materialName || "N/A"}</div>
                                                 <div className="text-muted small">{item.productId}</div>
                                             </td>
                                             <td className="master-data-cell d-flex">
-                                                < div className="fw-semibold">{item.quantity || "â€”"}</div>
-                                                < div className="fw-semibold ms-2">{item?.uom || "â€”"}</div>
+                                                < div className="fw-semibold">{item.quantity || "N/A"}</div>
+                                                < div className="fw-semibold ms-2">{item?.uom || "N/A"}</div>
                                             </td>
                                         </tr>
                                     ))}

@@ -5,7 +5,7 @@ import { FaPlus, FaSort, FaArrowUp, FaArrowDown } from "react-icons/fa";
 import { useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
 
-import { useListCache, invalidateCacheByPrefix } from "../../../hooks/useListCache";
+import { useInfiniteList } from "../../../hooks/useInfiniteList";
 import { machineService } from "../../../services/machineService";
 
 import EditButton from "../../../components/ui/EditButton/EditButton";
@@ -21,7 +21,6 @@ import { useEmployees } from "../../../hooks/useEmployees";
 import { usePermission } from "../../../hooks/usePermission";
 import ExportCSVButton from "../../../components/ui/ExportCSVButton/ExportCSVButton";
 
-const ITEMS_PER_PAGE = 15;
 const SORT_STORAGE_KEY = "sunsea_machine_sort_name";
 
 type SortOrder = "default" | "asc" | "desc";
@@ -37,7 +36,6 @@ const MachineList: React.FC = () => {
     const canExportMachine = can("machines.export");
 
     const [searchTerm, setSearchTerm] = useState("");
-    const [currentPage, setCurrentPage] = useState(1);
 
     const [showDeleteModal, setShowDeleteModal] = useState(false);
     const [itemToDelete, setItemToDelete] = useState<string | null>(null);
@@ -46,7 +44,7 @@ const MachineList: React.FC = () => {
     const [showViewModal, setShowViewModal] = useState(false);
     const [selectedMachine, setSelectedMachine] = useState<any | null>(null);
 
-    // ── Alphabetical sort with localStorage persistence ───────────────────────
+    // â”€â”€ Alphabetical sort with localStorage persistence â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     const [sortOrder, setSortOrder] = useState<SortOrder>(() => {
         try {
             const saved = localStorage.getItem(SORT_STORAGE_KEY);
@@ -64,7 +62,6 @@ const MachineList: React.FC = () => {
             try { localStorage.setItem(SORT_STORAGE_KEY, next); } catch (_) {}
             return next;
         });
-        setCurrentPage(1);
     }, []);
 
     // F6 / Alt+S direct listener
@@ -87,25 +84,23 @@ const MachineList: React.FC = () => {
         return () => clearTimeout(handler);
     }, [searchTerm]);
 
-    const cacheKey = `machines:list:${currentPage}:${ITEMS_PER_PAGE}:${debouncedSearch}:${sortOrder}`;
-
-    const fetcher = useCallback(async (_signal: AbortSignal) => {
-        const res = await machineService.getAll({
-            page: currentPage,
-            limit: ITEMS_PER_PAGE,
-            search: debouncedSearch || undefined,
-            sortBy: sortOrder !== "default" ? "machineName" : undefined,
-            sortOrder: sortOrder !== "default" ? sortOrder : undefined,
-        });
-        const list = Array.isArray(res) ? res : (res?.data || res?.machines || []);
-        const total = Array.isArray(res) ? res.length : (res?.total ?? list.length);
-        return { data: Array.isArray(list) ? list : [], total };
-    }, [currentPage, debouncedSearch, sortOrder]);
-
-    const { data: machines, total, loading, refresh } = useListCache<any>({
-        cacheKey,
+    const { items: machines, total, loading, loadingMore, hasMore, loadMore, refresh } = useInfiniteList<any>({
+        fetcher: useCallback((page: number, pageSize: number) =>
+            machineService.getAll({
+                page,
+                limit: pageSize,
+                search: debouncedSearch || undefined,
+                sortBy: sortOrder !== "default" ? "machineName" : undefined,
+                sortOrder: sortOrder !== "default" ? sortOrder : undefined,
+            }).then((res: any) => {
+                const list = Array.isArray(res) ? res : (res?.data || res?.machines || []);
+                const totalCount = Array.isArray(res) ? res.length : (res?.total ?? list.length);
+                return { data: Array.isArray(list) ? list : [], total: totalCount };
+            }),
+            [debouncedSearch, sortOrder]
+        ),
+        resetKey: `${debouncedSearch}:${sortOrder}`,
         socketModule: "machine",
-        fetcher,
     });
 
     usePageShortcuts({
@@ -129,11 +124,9 @@ const MachineList: React.FC = () => {
         return Array.isArray(res) ? res : (res?.machines || res?.data || []);
     }, [debouncedSearch, sortOrder]);
 
-    const totalPages = Math.ceil((total || 0) / ITEMS_PER_PAGE);
-    const startIndex = (currentPage - 1) * ITEMS_PER_PAGE;
     const paginatedData = machines;
 
-    // ── Table keyboard navigation ─────────────────────────────────────────────
+    // â”€â”€ Table keyboard navigation â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     const { focusedIndex, setFocusedIndex } = useTableKeyboardNav({
         count: paginatedData.length,
         onEnter: (i) => { const m = paginatedData[i]; if (m) { setSelectedMachine(m); setShowViewModal(true); } },
@@ -149,7 +142,6 @@ const MachineList: React.FC = () => {
 
     const handleSearch = (e: React.ChangeEvent<HTMLInputElement>) => {
         setSearchTerm(e.target.value);
-        setCurrentPage(1);
     };
 
     const handleCloseViewModal = useCallback(() => {
@@ -172,7 +164,6 @@ const MachineList: React.FC = () => {
             setIsDeleting(true);
             try {
                 await machineService.delete(itemToDelete);
-                invalidateCacheByPrefix("machines:");
                 toast.success("Machine deleted successfully!");
                 refresh();
             } catch (err: any) {
@@ -190,12 +181,12 @@ const MachineList: React.FC = () => {
         const columns = [
             { header: "Machine ID", accessor: (item: any) => item.machineId },
             { header: "Machine Name", accessor: (item: any) => item.machineName },
-            { header: "Tech Type", accessor: (item: any) => item.technologyType || "—" },
-            { header: "Machine Type", accessor: (item: any) => item.machineType || "—" },
+            { header: "Tech Type", accessor: (item: any) => item.technologyType || "N/A" },
+            { header: "Machine Type", accessor: (item: any) => item.machineType || "N/A" },
             {
                 header: "Machine Incharge",
                 accessor: (item: any) => {
-                    if (!item.operatorId && !item.operator) return "—";
+                    if (!item.operatorId && !item.operator) return "N/A";
                     const emp = employees.find((e: any) => String(e.id) === String(item.operatorId) || String(e.empCode) === String(item.operatorId));
                     return item.operator?.fullName || (emp ? emp.fullName : item.operatorId);
                 },
@@ -209,9 +200,9 @@ const MachineList: React.FC = () => {
     }, [employees]);
 
     return (
-        <div>
-            <div className="max-w-[1024px] xl:mr-auto bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
-                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 px-3.5 sm:px-5 py-3 border-b border-line">
+        <div className="w-full">
+            <div className="w-full bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 px-3.5 sm:px-5 py-3 border-b border-line shrink-0">
                     <div className="flex items-center justify-between gap-2.5 w-full lg:w-auto">
                         <h2 className="text-sm min-[992px]:text-base font-bold text-ink flex items-center gap-2">
                             Machine Management
@@ -270,14 +261,15 @@ const MachineList: React.FC = () => {
                     </div>
                 </div>
 
-                {/* Table — data-table-nav lets F3-exit restore focus here */}
+                {/* Table N/A data-table-nav lets F3-exit restore focus here */}
                 <div
                     ref={tableRef}
                     tabIndex={0}
                     data-table-nav
-                    className="p-0 overflow-hidden rounded-b-2xl outline-none"
+                    className="p-0 overflow-hidden rounded-b-2xl outline-none flex-1 min-h-0 flex flex-col"
                 >
                     <DataTable
+                        className="border-0 rounded-none shadow-none"
                         data={paginatedData}
                         rowKey={(item) => item.machineId}
                         loading={loading}
@@ -291,18 +283,16 @@ const MachineList: React.FC = () => {
                             setSelectedMachine(item);
                             setShowViewModal(true);
                         }}
-                        pagination={
-                            totalPages > 1
-                                ? { currentPage, totalPages, onPageChange: setCurrentPage }
-                                : undefined
-                        }
+                        onLoadMore={loadMore}
+                        loadingMore={loadingMore}
+                        hasMore={hasMore}
                         columns={[
                             {
                                 header: "#",
                                 width: "60px",
                                 align: "center",
                                 render: (_item, index) => (
-                                    <span className="text-ink-subtle font-mono text-xs">{String(startIndex + index + 1).padStart(2, '0')}</span>
+                                    <span className="text-ink-subtle font-mono text-xs">{String(index + 1).padStart(2, '0')}</span>
                                 ),
                             },
                             { header: "MACHINE ID", accessor: "machineId", width: "110px" },
@@ -333,20 +323,20 @@ const MachineList: React.FC = () => {
                             },
                             {
                                 header: "TECH TYPE", width: "150px", render: (item) => {
-                                    const val = item.technologyType || "—";
+                                    const val = item.technologyType || "N/A";
                                     return <span className="block truncate" title={val}>{val}</span>;
                                 }
                             },
                             {
                                 header: "MACHINE TYPE", width: "120px", render: (item) => {
-                                    const val = item.machineType || "—";
+                                    const val = item.machineType || "N/A";
                                     return <span className="block truncate" title={val}>{val}</span>;
                                 }
                             },
                             {
                                 header: "MACHINE INCHARGE",
                                 render: (item) => {
-                                    if (!item.operatorId && !item.operator) return "—";
+                                    if (!item.operatorId && !item.operator) return "N/A";
                                     const emp = employees.find(e => String(e.id) === String(item.operatorId) || String(e.empCode) === String(item.operatorId));
                                     const val = item.operator?.fullName || (emp ? emp.fullName : item.operatorId);
                                     return <span className="block truncate" title={val}>{val}</span>;
@@ -397,3 +387,4 @@ const MachineList: React.FC = () => {
 };
 
 export default MachineList;
+

@@ -406,9 +406,9 @@ const BankStatementPage: React.FC = () => {
 
   // ────── Statement View ──────
   return (
-    <div data-escape-guarded className="p-3 space-y-2 min-h-screen">
+    <div data-escape-guarded className="w-full flex-1 flex flex-col min-h-0 p-3 sm:p-5">
       {/* Header — title + applied filter breadcrumb + actions */}
-      <div className="bg-card rounded-md border border-line shadow-sm px-3 py-1.5 flex flex-wrap items-center gap-2">
+      <div className="bg-card rounded-md border border-line shadow-sm px-3 py-1.5 flex flex-wrap items-center gap-2 shrink-0">
         <h2 className="text-sm font-bold text-ink flex items-center gap-2 mr-2">
           <FaUniversity className="text-blue-600 text-sm" />
           {data?.ledger?.name || "Bank Statement"}
@@ -470,8 +470,8 @@ const BankStatementPage: React.FC = () => {
       </div>
 
       {/* Statement Table - compact */}
-      <div className="bg-card rounded-md border border-line overflow-hidden shadow-sm">
-        <div className="px-3 py-1.5 border-b border-line bg-card-2 flex items-center justify-between gap-3 flex-wrap">
+      <div className="w-full flex-1 flex flex-col bg-card rounded-md border border-line overflow-hidden shadow-sm min-h-0">
+        <div className="px-3 py-1.5 border-b border-line bg-card-2 flex items-center justify-between gap-3 flex-wrap shrink-0">
           {/* LEFT: table title + transactions count */}
           <div className="flex items-center gap-2">
             <h2 className="text-xs font-semibold text-ink">Transaction Statement</h2>
@@ -515,7 +515,7 @@ const BankStatementPage: React.FC = () => {
         ) : !data || data.entries.length === 0 ? (
           <div className="p-8 text-center text-xs text-ink-subtle">No transactions found for this period.</div>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="flex-1 min-h-0 overflow-auto">
             <table className="w-full text-left text-xs text-ink-muted border-collapse">
               <thead className="bg-head text-ink text-[13px] uppercase font-bold tracking-wide border-b border-line">
                 <tr>

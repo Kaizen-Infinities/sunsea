@@ -1,7 +1,7 @@
 import { formatDate } from "../../utils/dateUtils";
 // src/pages/sales/SalesInvoiceView.tsx
 import React, { useEffect, useState, useMemo, useCallback } from "react";
-import { FaArrowLeft, FaPrint, FaDownload, FaCircleNotch } from "react-icons/fa";
+import { FaArrowLeft, FaPrint, FaDownload, FaCircleNotch, FaEdit } from "react-icons/fa";
 import { useNavigate, useParams, useLocation } from "react-router-dom";
 import { toast } from "react-toastify";
 import { useSelector, useDispatch } from "react-redux";
@@ -446,6 +446,14 @@ const SalesInvoiceView: React.FC = () => {
                                 Sales Invoice #{invoice.invoiceNo}
                             </h2>
                             <div className="flex items-center gap-3">
+                                {invoice.status !== "PAID" && (
+                                    <CustomButton
+                                        text="Edit Invoice"
+                                        icon={FaEdit}
+                                        variant="secondary"
+                                        onClick={() => navigate(`/sales-invoices/edit/${invoice.id}`)}
+                                    />
+                                )}
                                 <CustomButton text="Print" icon={FaPrint} variant="primary" onClick={() => window.print()} />
                                 <CustomButton text="Download PDF" icon={FaDownload} variant="secondary" onClick={handleDownloadPdf} />
                             </div>

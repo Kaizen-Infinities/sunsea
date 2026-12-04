@@ -13,7 +13,7 @@ import StatusBadge from "../../../components/ui/StatusBadge/Badge";
 import SearchInput from "../../../components/ui/SearchInput/SearchInput";
 import FilterPopover from "../../../components/ui/FilterPopover/FilterPopover";
 import SelectInput from "../../../components/form/SelectInput/SelectInput";
-import { useListCache, markStaleByPrefix } from "../../../hooks/useListCache";
+import { useInfiniteList } from "../../../hooks/useInfiniteList";
 import { useTableKeyboardNav } from "../../../hooks/useTableKeyboardNav";
 import { usePermission } from "../../../hooks/usePermission";
 import { useCustomerTypes } from "../../../hooks/useCustomerTypes";
@@ -22,8 +22,6 @@ import CustomerViewModal from "../components/CustomerViewModal";
 import DataTable from "../../../components/ui/table/DataTable";
 import ExportCSVButton from "../../../components/ui/ExportCSVButton/ExportCSVButton";
 import { customerService } from "../../../services/customerService";
-
-const ITEMS_PER_PAGE = 15;
 
 type SortOrder = "default" | "asc" | "desc";
 
@@ -39,7 +37,6 @@ const DEFAULT_FILTERS: FilterState = {
   customerGradeId: "",
 };
 
-const CACHE_PREFIX = "customers:";
 const SORT_STORAGE_KEY = "sunsea_customer_sort_name";
 
 const CustomerListPage: React.FC = () => {
@@ -56,7 +53,6 @@ const CustomerListPage: React.FC = () => {
 
   const [showViewModal, setShowViewModal] = useState(false);
   const [selectedCustomer, setSelectedCustomer] = useState<any>(null);
-  const [currentPage, setCurrentPage] = useState(1);
 
   // ── Alphabetical Sorting with localStorage persistence ───────────────────
   const [sortOrder, setSortOrder] = useState<SortOrder>(() => {
@@ -78,7 +74,6 @@ const CustomerListPage: React.FC = () => {
       } catch (_) {}
       return next;
     });
-    setCurrentPage(1);
   }, []);
 
   // Shortcut key (Alt+S) to toggle alphabetical sort (F6 is handled by usePageShortcuts)
@@ -126,13 +121,11 @@ const CustomerListPage: React.FC = () => {
     return () => clearTimeout(timer);
   }, [searchTerm]);
 
-  const cacheKey = `${CACHE_PREFIX}${currentPage}:${ITEMS_PER_PAGE}:${debouncedSearch}:${appliedFilters.status}:${appliedFilters.customerTypeId}:${appliedFilters.customerGradeId}:${sortOrder}`;
-
-  const fetcher = useCallback(async (_signal: AbortSignal) => {
+  const fetcher = useCallback(async (page: number, pageSize: number) => {
     const res = await customerService.fetchAll({
       search:          debouncedSearch || undefined,
-      page:            currentPage,
-      limit:           ITEMS_PER_PAGE,
+      page,
+      limit:           pageSize,
       status:          appliedFilters.status        || undefined,
       customerTypeId:  appliedFilters.customerTypeId  ? Number(appliedFilters.customerTypeId)  : undefined,
       customerGradeId: appliedFilters.customerGradeId ? Number(appliedFilters.customerGradeId) : undefined,
@@ -140,17 +133,16 @@ const CustomerListPage: React.FC = () => {
       sortOrder:       sortOrder !== "default" ? sortOrder : undefined,
     });
     return { data: res.customers || [], total: res.total || 0 };
-  }, [debouncedSearch, currentPage, appliedFilters, sortOrder]);
+  }, [debouncedSearch, appliedFilters, sortOrder]);
 
-  const { data: rawCustomers, total, loading, refresh } = useListCache({
-    cacheKey,
-    socketModule: "customer",
+  const resetKey = `${debouncedSearch}:${appliedFilters.status}:${appliedFilters.customerTypeId}:${appliedFilters.customerGradeId}:${sortOrder}`;
+
+  const { items: customers, total, loading, loadingMore, hasMore, loadMore, refresh } = useInfiniteList({
     fetcher,
+    resetKey,
+    socketModule: "customer",
     enabled: can("customers.view"),
   });
-
-  // Customers are sorted across all total records in the database on the backend before pagination
-  const customers = rawCustomers ?? [];
 
   usePageShortcuts({
     onRefresh: () => refresh(),
@@ -163,12 +155,9 @@ const CustomerListPage: React.FC = () => {
     },
   });
 
-  const totalPages = Math.ceil((total || 0) / ITEMS_PER_PAGE);
-
   // ── Handlers ──────────────────────────────────────────────────────────────
   const handleSearch = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     setSearchTerm(e.target.value);
-    setCurrentPage(1);
   }, []);
 
   // Sync draft with applied when panel opens
@@ -178,13 +167,11 @@ const CustomerListPage: React.FC = () => {
 
   const handleApplyFilters = useCallback(() => {
     setAppliedFilters(draftFilters);
-    setCurrentPage(1);
   }, [draftFilters]);
 
   const handleClearFilters = useCallback(() => {
     setDraftFilters(DEFAULT_FILTERS);
     setAppliedFilters(DEFAULT_FILTERS);
-    setCurrentPage(1);
   }, []);
 
   const handleCloseViewModal = useCallback(() => {
@@ -251,7 +238,6 @@ const CustomerListPage: React.FC = () => {
     try {
       await customerService.delete(customerToDelete);
       toast.success("Customer deleted successfully!");
-      markStaleByPrefix(CACHE_PREFIX);
       refresh();
     } catch (err: any) {
       toast.error(err?.response?.data?.message || err.message || "Failed to delete customer");
@@ -262,9 +248,6 @@ const CustomerListPage: React.FC = () => {
     }
   }, [customerToDelete, isDeleting, refresh]);
 
-  // ── Derived values ────────────────────────────────────────────────────────
-  const startIndex = (currentPage - 1) * ITEMS_PER_PAGE;
-
   const gradeOptions = customerGrades.map((g) => ({ label: g.name, value: g.id }));
   const typeOptions  = customerTypes.map((t)  => ({ label: t.name, value: t.id }));
 
@@ -273,11 +256,11 @@ const CustomerListPage: React.FC = () => {
 
   // ── Render ────────────────────────────────────────────────────────────────
   return (
-    <div>
-      <div className="max-w-[1300px] xl:mr-auto bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
+    <div className="w-full p-4 sm:p-5">
+      <div className="w-full bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
 
         {/* Header: Split in 3 Grids (1. Header, 2. Search, 3. Group Buttons) */}
-        <div className="grid grid-cols-1 min-[992px]:grid-cols-[auto_1fr_auto] items-center gap-3 px-3.5 sm:px-6 py-3 sm:py-4 border-b border-line">
+        <div className="shrink-0 grid grid-cols-1 min-[992px]:grid-cols-[auto_1fr_auto] items-center gap-3 px-3.5 sm:px-6 py-3 sm:py-4 border-b border-line">
           {/* 1. Header Grid */}
           <div className="flex items-center justify-between gap-2.5 w-full min-[992px]:w-auto">
             <h2 className="text-sm min-[992px]:text-base font-bold text-ink flex items-center gap-2 whitespace-nowrap">
@@ -392,7 +375,7 @@ const CustomerListPage: React.FC = () => {
 
         {/* Active filter chips */}
         {hasActiveFilters && (
-          <div className="flex items-center gap-2 px-3.5 sm:px-6 py-2 border-b border-line flex-wrap">
+          <div className="shrink-0 flex items-center gap-2 px-3.5 sm:px-6 py-2 border-b border-line flex-wrap">
             <span className="text-xs text-ink-subtle">Active filters:</span>
 
             {appliedFilters.status && (
@@ -400,7 +383,7 @@ const CustomerListPage: React.FC = () => {
                 Status: {appliedFilters.status}
                 <FaTimes
                   className="cursor-pointer hover:text-indigo-200 ml-0.5"
-                  onClick={() => { setAppliedFilters((p) => ({ ...p, status: "" })); setCurrentPage(1); }}
+                  onClick={() => { setAppliedFilters((p) => ({ ...p, status: "" })); }}
                 />
               </span>
             )}
@@ -410,7 +393,7 @@ const CustomerListPage: React.FC = () => {
                 Type: {activeTypeName}
                 <FaTimes
                   className="cursor-pointer hover:text-indigo-200 ml-0.5"
-                  onClick={() => { setAppliedFilters((p) => ({ ...p, customerTypeId: "" })); setCurrentPage(1); }}
+                  onClick={() => { setAppliedFilters((p) => ({ ...p, customerTypeId: "" })); }}
                 />
               </span>
             )}
@@ -420,7 +403,7 @@ const CustomerListPage: React.FC = () => {
                 Grade: {activeGradeName}
                 <FaTimes
                   className="cursor-pointer hover:text-indigo-200 ml-0.5"
-                  onClick={() => { setAppliedFilters((p) => ({ ...p, customerGradeId: "" })); setCurrentPage(1); }}
+                  onClick={() => { setAppliedFilters((p) => ({ ...p, customerGradeId: "" })); }}
                 />
               </span>
             )}
@@ -435,6 +418,7 @@ const CustomerListPage: React.FC = () => {
           className="p-0 outline-none"
         >
           <DataTable
+            className="border-0 rounded-none shadow-none"
             data={customers ?? []}
             rowKey={(customer) => customer.id}
             loading={loading}
@@ -452,13 +436,11 @@ const CustomerListPage: React.FC = () => {
               tableRef.current?.focus({ preventScroll: true });
               handleView(customer);
             }}
-            pagination={
-              totalPages > 1
-                ? { currentPage, totalPages, onPageChange: (page) => setCurrentPage(page) }
-                : undefined
-            }
+            onLoadMore={loadMore}
+            loadingMore={loadingMore}
+            hasMore={hasMore}
             columns={[
-              { header: "#", width: "60px", render: (_item, index) => startIndex + index + 1, align: "center" },
+              { header: "#", width: "60px", render: (_item, index) => index + 1, align: "center" },
               {
                 header: "NAME",
                 accessor: "firmName",

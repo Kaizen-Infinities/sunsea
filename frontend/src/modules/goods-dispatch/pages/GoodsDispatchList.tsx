@@ -1,12 +1,11 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useCallback, useEffect, useRef } from "react";
 import { usePageShortcuts } from "../../../hooks/usePageShortcuts";
 import { useTableKeyboardNav } from "../../../hooks/useTableKeyboardNav";
 import { FaPlus } from "react-icons/fa";
 import { useNavigate } from "react-router-dom";
 
-import { useAppDispatch, useAppSelector } from "../../../hooks/reduxHooks";
-import { fetchGoodsDispatches, goodsDispatchCreated, goodsDispatchUpdated, goodsDispatchDeleted } from "../../../features/goods-dispatch/goodsDispatchSlice";
-import { useSocketSync } from "../../../hooks/useSocketSync";
+import { useInfiniteList } from "../../../hooks/useInfiniteList";
+import { goodsDispatchService } from "../../../services/goodsDispatchService";
 
 import CustomButton from "../../../components/ui/Button/Button";
 import DataTable from "../../../components/ui/table/DataTable";
@@ -21,14 +20,9 @@ import SelectInput from "../../../components/form/SelectInput/SelectInput";
 import { formatDate } from "../../../utils/dateUtils";
 import { usePermission } from "../../../hooks/usePermission";
 
-const ITEMS_PER_PAGE = 15;
-
 const GoodsDispatchList: React.FC = () => {
   const navigate = useNavigate();
-  const dispatch = useAppDispatch();
   const { can } = usePermission();
-
-  const { dispatches, meta, loading, error } = useAppSelector((state) => state.goodsDispatch);
 
   const [searchTerm, setSearchTerm] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -39,48 +33,44 @@ const GoodsDispatchList: React.FC = () => {
   const [draftFilterStatus, setDraftFilterStatus] = useState("");
   const [draftFilterDateFrom, setDraftFilterDateFrom] = useState("");
   const [draftFilterDateTo, setDraftFilterDateTo] = useState("");
-  const [currentPage, setCurrentPage] = useState(1);
 
   const hasActiveFilters = !!(filterStatus || filterDateFrom || filterDateTo);
   const activeFilterCount = [filterStatus, filterDateFrom, filterDateTo].filter(Boolean).length;
 
-  usePageShortcuts({
-    onRefresh: () => dispatch(fetchGoodsDispatches({ page: currentPage, limit: ITEMS_PER_PAGE })),
-    onNew: () => can("goods-dispatch.create") && navigate("/production/goods-dispatch/create"),
-  });
-
   useEffect(() => {
     const handler = setTimeout(() => {
       setDebouncedSearch(searchTerm);
-      setCurrentPage(1);
     }, 500);
     return () => clearTimeout(handler);
   }, [searchTerm]);
 
-  useEffect(() => {
-    dispatch(
-      fetchGoodsDispatches({
-        page: currentPage,
-        limit: ITEMS_PER_PAGE,
-        search: debouncedSearch,
+  const { items: displayDispatches, loading, loadingMore, hasMore, loadMore, refresh } = useInfiniteList({
+    fetcher: useCallback((page: number, pageSize: number) =>
+      goodsDispatchService.fetchAll({
+        page,
+        limit: pageSize,
+        search: debouncedSearch || undefined,
         status: filterStatus || undefined,
         dateFrom: filterDateFrom || undefined,
         dateTo: filterDateTo || undefined,
-      })
-    );
-  }, [dispatch, currentPage, debouncedSearch, filterStatus, filterDateFrom, filterDateTo]);
+      }).then((res: any) => ({
+        data: Array.isArray(res) ? res : (res.data || res.dispatches || []),
+        total: typeof res === "object" && !Array.isArray(res) ? (res.total ?? res.meta?.total ?? 0) : 0,
+      })),
+    [debouncedSearch, filterStatus, filterDateFrom, filterDateTo]),
+    resetKey: `${debouncedSearch}:${filterStatus}:${filterDateFrom}:${filterDateTo}`,
+    socketModule: "goodsDispatch",
+  });
 
-  useSocketSync("goodsDispatch", {
-    created: goodsDispatchCreated,
-    updated: goodsDispatchUpdated,
-    deleted: goodsDispatchDeleted,
+  usePageShortcuts({
+    onRefresh: () => refresh(),
+    onNew: () => can("goods-dispatch.create") && navigate("/production/goods-dispatch/create"),
   });
 
   const handleApplyFilters = () => {
     setFilterStatus(draftFilterStatus);
     setFilterDateFrom(draftFilterDateFrom);
     setFilterDateTo(draftFilterDateTo);
-    setCurrentPage(1);
   };
 
   const handleClearFilters = () => {
@@ -90,7 +80,6 @@ const GoodsDispatchList: React.FC = () => {
     setFilterStatus("");
     setFilterDateFrom("");
     setFilterDateTo("");
-    setCurrentPage(1);
   };
 
   const handleOpenFilter = () => {
@@ -99,7 +88,6 @@ const GoodsDispatchList: React.FC = () => {
     setDraftFilterDateTo(filterDateTo);
   };
 
-  const displayDispatches = dispatches || [];
   const tableRef = useRef<HTMLDivElement>(null);
 
   const { focusedIndex, setFocusedIndex } = useTableKeyboardNav({
@@ -120,7 +108,7 @@ const GoodsDispatchList: React.FC = () => {
       header: "DC No",
       width: "120px",
       accessor: "dcNumber",
-      render: (item: any) => <span className="font-semibold text-ink font-mono">{item.dcNumber || "—"}</span>,
+      render: (item: any) => <span className="font-semibold text-ink font-mono">{item.dcNumber || "N/A"}</span>,
     },
     {
       header: "Date",
@@ -175,9 +163,9 @@ const GoodsDispatchList: React.FC = () => {
   ];
 
   return (
-    <div>
+    <div className="w-full">
       <div className="w-full bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
-        <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 p-6 border-b border-line">
+        <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 p-3 border-b border-line shrink-0">
           <div>
             <h2 className="text-2xl font-bold text-ink">Goods Dispatch</h2>
             <p className="text-sm text-ink-subtle mt-0.5">Manage finished goods dispatches to warehouse</p>
@@ -241,13 +229,7 @@ const GoodsDispatchList: React.FC = () => {
           </div>
         </div>
 
-        {error && (
-          <div className="bg-red-500/15 border-l-4 border-red-500 p-4 m-4 rounded-r-xl">
-            <p className="text-red-400 font-semibold">{error}</p>
-          </div>
-        )}
-
-        <div ref={tableRef} tabIndex={0} data-table-nav className="outline-none">
+        <div ref={tableRef} tabIndex={0} data-table-nav className="outline-none flex-1 min-h-0 flex flex-col">
           <DataTable
             columns={columns}
             data={displayDispatches}
@@ -256,11 +238,10 @@ const GoodsDispatchList: React.FC = () => {
             rowClassName={(_, i) => i === focusedIndex ? "bg-primary/8" : ""}
             onRowClick={(item, i) => { setFocusedIndex(i); navigate(`/production/goods-dispatch/view/${item.id}`); }}
             emptyMessage="No dispatches found"
-            pagination={meta && meta.totalPages > 1 ? {
-              currentPage,
-              totalPages: meta.totalPages,
-              onPageChange: setCurrentPage,
-            } : undefined}
+            onLoadMore={loadMore}
+            loadingMore={loadingMore}
+            hasMore={hasMore}
+            className="border-0 rounded-none shadow-none"
           />
         </div>
       </div>
@@ -269,3 +250,4 @@ const GoodsDispatchList: React.FC = () => {
 };
 
 export default GoodsDispatchList;
+

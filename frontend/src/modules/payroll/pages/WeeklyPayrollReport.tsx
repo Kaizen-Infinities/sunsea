@@ -15,7 +15,7 @@ import DataTable, { type DataTableColumn } from '../../../components/ui/table/Da
 import PayslipModal from '../components/PayslipModal';
 import FilterPopover from '../../../components/ui/FilterPopover/FilterPopover';
 
-const ITEMS_PER_PAGE = 15;
+const VISIBLE_PAGE_SIZE = 15;
 
 const MONTH_OPTIONS = [
   { value: 'ALL', label: 'All Months' },
@@ -49,7 +49,7 @@ const WEEK_OPTIONS = [
   })
 ];
 
-// ─── Helpers ──────────────────────────────────────────────────────────────────
+// â”€â”€â”€ Helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 const fmt = (n: number) => n.toLocaleString('en-IN');
 
 const STATUS_COLOR: Record<string, string> = {
@@ -59,7 +59,7 @@ const STATUS_COLOR: Record<string, string> = {
 };
 
 
-// ─── Component ────────────────────────────────────────────────────────────────
+// â”€â”€â”€ Component â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 const WeeklyPayrollReport: React.FC = () => {
   const { can } = usePermission();
   const canViewRun = can("payroll-weekly-report.view") || can("payroll-run.view") || can("payroll.view");
@@ -98,9 +98,9 @@ const WeeklyPayrollReport: React.FC = () => {
   const [runIdx, setRunIdx]     = useState(0);
   const [loading, setLoading]   = useState(true);
   const [error, setError]       = useState<string | null>(null);
-  const [filter, setFilter]     = useState<'ALL' | 'BANK' | 'CASH'>('ALL');
-  const [page, setPage]         = useState(1);
-  const [pageSize, setPageSize] = useState(ITEMS_PER_PAGE);
+  const [filter, setFilter]         = useState<'ALL' | 'BANK' | 'CASH'>('ALL');
+  const [visibleCount, setVisibleCount] = useState(VISIBLE_PAGE_SIZE);
+  const [loadingMore, setLoadingMore]   = useState(false);
   const [pdfLoadingIds, setPdfLoadingIds] = useState<Set<number>>(new Set());
   const [payslipTarget, setPayslipTarget] = useState<{ runId: number; resultId: number; period: string; type: 'MONTHLY' | 'WEEKLY' } | null>(null);
 
@@ -129,7 +129,7 @@ const WeeklyPayrollReport: React.FC = () => {
 
   useEffect(() => { fetchRuns(); }, [fetchRuns]);
 
-  // ── Socket: refresh when any payroll run changes ──────────────────────────
+  // â”€â”€ Socket: refresh when any payroll run changes â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   useEffect(() => {
     if (!socket) return;
     const onRefresh = () => fetchRuns();
@@ -147,8 +147,8 @@ const WeeklyPayrollReport: React.FC = () => {
 
   const run: ApiPayrollRun | undefined = runs[runIdx];
 
-  // Reset table page when run or filter changes
-  useEffect(() => { setPage(1); }, [runIdx, filter]);
+  // Reset visible count when run or filter changes
+  useEffect(() => { setVisibleCount(VISIBLE_PAGE_SIZE); }, [runIdx, filter]);
 
   // Ensure full run details with results are loaded for the selected run
   useEffect(() => {
@@ -160,7 +160,7 @@ const WeeklyPayrollReport: React.FC = () => {
       }).catch(() => {});
     }
   }, [run?.id]);
-  // Direct PDF download for a row — guarded against double-click
+  // Direct PDF download for a row N/A guarded against double-click
   const handleDirectPdf = async (r: ApiPayrollResult) => {
     if (!run || pdfLoadingIds.has(r.id)) return;
     setPdfLoadingIds((prev) => new Set(prev).add(r.id));
@@ -213,8 +213,17 @@ const WeeklyPayrollReport: React.FC = () => {
     ? allResults
     : allResults.filter((r) => r.paymentMode === filter);
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
-  const pagedData  = filtered.slice((page - 1) * pageSize, page * pageSize);
+  const pagedData  = filtered.slice(0, visibleCount);
+  const hasMore    = visibleCount < filtered.length;
+
+  const loadMore = useCallback(() => {
+    if (loadingMore || !hasMore) return;
+    setLoadingMore(true);
+    setTimeout(() => {
+      setVisibleCount((prev) => Math.min(prev + VISIBLE_PAGE_SIZE, filtered.length));
+      setLoadingMore(false);
+    }, 0);
+  }, [loadingMore, hasMore, filtered.length]);
 
   const totals = filtered.reduce(
     (acc, r) => {
@@ -242,10 +251,10 @@ const WeeklyPayrollReport: React.FC = () => {
 
   const varianceCount = filtered.filter((r) => r.hasVariance).length;
 
-  // ── Loading ──
-  if (loading) return <CommonLoader text="Loading weekly payroll reports…" />;
+  // â”€â”€ Loading â”€â”€
+  if (loading) return <CommonLoader text="Loading weekly payroll reportsâ€¦" />;
 
-  // ── Error ──
+  // â”€â”€ Error â”€â”€
   if (error) {
     return (
       <div className="min-h-screen  flex items-center justify-center">
@@ -258,7 +267,7 @@ const WeeklyPayrollReport: React.FC = () => {
     );
   }
 
-  // ── Empty ──
+  // â”€â”€ Empty â”€â”€
   if (runs.length === 0) {
     return (
       <div className="min-h-screen p-6 space-y-5">
@@ -332,26 +341,26 @@ const WeeklyPayrollReport: React.FC = () => {
     );
   }
 
-  // ── CSV data with index accessor ──
+  // â”€â”€ CSV data with index accessor â”€â”€
   const csvData = filtered.map((r, i) => ({ ...r, _idx: i + 1 }));
   const csvColsIndexed = [
     { header: 'S.No',                accessor: (r: typeof csvData[0]) => r._idx },
     { header: 'Emp Code',            accessor: (r: typeof csvData[0]) => r.employeeCode },
     { header: 'Name',                accessor: (r: typeof csvData[0]) => r.employeeName },
     { header: 'Department',          accessor: (r: typeof csvData[0]) => r.department },
-    { header: 'Salary/Day (₹)',      accessor: (r: typeof csvData[0]) => r.dailyRate },
+    { header: 'Salary/Day (â‚¹)',      accessor: (r: typeof csvData[0]) => r.dailyRate },
     { header: 'Present Days',        accessor: (r: typeof csvData[0]) => r.presentDays },
     { header: 'Absent Days',         accessor: (r: typeof csvData[0]) => r.absentDays },
     { header: 'Half Days',           accessor: (r: typeof csvData[0]) => r.halfDays },
-    { header: 'Earned Salary (₹)',   accessor: (r: typeof csvData[0]) => r.earnedSalary },
+    { header: 'Earned Salary (â‚¹)',   accessor: (r: typeof csvData[0]) => r.earnedSalary },
     { header: 'OT Hours',            accessor: (r: typeof csvData[0]) => r.otHours },
-    { header: 'OT Pay (₹)',          accessor: (r: typeof csvData[0]) => r.otPay },
-    { header: 'Late Ded. (₹)',       accessor: (r: typeof csvData[0]) => r.lateEntryDeduction || 0 },
-    { header: 'Perm. Ded. (₹)',      accessor: (r: typeof csvData[0]) => r.permissionDeduction || 0 },
-    { header: 'Advance (₹)',         accessor: (r: typeof csvData[0]) => r.salaryAdvance || 0 },
-    { header: 'Total Ded. (₹)',      accessor: (r: typeof csvData[0]) => r.totalDeductions || (Number(r.lateEntryDeduction || 0) + Number(r.permissionDeduction || 0) + Number(r.salaryAdvance || 0) + Number(r.loanRecovery || 0) + Number(r.otherDeductions || 0)) },
-    { header: 'Net Salary (₹)',      accessor: (r: typeof csvData[0]) => r.netSalary },
-    { header: 'Cash in Hand (₹)',   accessor: (r: typeof csvData[0]) => r.cashInHand || 0 },
+    { header: 'OT Pay (â‚¹)',          accessor: (r: typeof csvData[0]) => r.otPay },
+    { header: 'Late Ded. (â‚¹)',       accessor: (r: typeof csvData[0]) => r.lateEntryDeduction || 0 },
+    { header: 'Perm. Ded. (â‚¹)',      accessor: (r: typeof csvData[0]) => r.permissionDeduction || 0 },
+    { header: 'Advance (â‚¹)',         accessor: (r: typeof csvData[0]) => r.salaryAdvance || 0 },
+    { header: 'Total Ded. (â‚¹)',      accessor: (r: typeof csvData[0]) => r.totalDeductions || (Number(r.lateEntryDeduction || 0) + Number(r.permissionDeduction || 0) + Number(r.salaryAdvance || 0) + Number(r.loanRecovery || 0) + Number(r.otherDeductions || 0)) },
+    { header: 'Net Salary (â‚¹)',      accessor: (r: typeof csvData[0]) => r.netSalary },
+    { header: 'Cash in Hand (â‚¹)',   accessor: (r: typeof csvData[0]) => r.cashInHand || 0 },
     { header: 'Payment Mode',        accessor: (r: typeof csvData[0]) => r.paymentMode },
   ];
 
@@ -386,10 +395,10 @@ const WeeklyPayrollReport: React.FC = () => {
       render: (r) => <span className="text-text-secondary whitespace-nowrap">{r.department}</span>,
     },
     {
-      header: 'SALARY/DAY (₹)',
+      header: 'SALARY/DAY (â‚¹)',
       width: '135px',
       align: 'right',
-      render: (r) => <span className="font-mono text-text-primary">₹{fmt(Number(r.dailyRate))}</span>,
+      render: (r) => <span className="font-mono text-text-primary">â‚¹{fmt(Number(r.dailyRate))}</span>,
     },
     {
       header: 'PRESENT',
@@ -403,7 +412,7 @@ const WeeklyPayrollReport: React.FC = () => {
       align: 'right',
       render: (r) => (
         <span className={`font-mono ${Number(r.absentDays) > 0 ? 'text-red-400 font-semibold' : 'text-text-muted'}`}>
-          {Number(r.absentDays) > 0 ? r.absentDays : '—'}
+          {Number(r.absentDays) > 0 ? r.absentDays : 'N/A'}
         </span>
       ),
     },
@@ -413,81 +422,81 @@ const WeeklyPayrollReport: React.FC = () => {
       align: 'right',
       render: (r) => (
         <span className={`font-mono ${Number(r.halfDays) > 0 ? 'text-amber-400 font-semibold' : 'text-text-muted'}`}>
-          {Number(r.halfDays) > 0 ? r.halfDays : '—'}
+          {Number(r.halfDays) > 0 ? r.halfDays : 'N/A'}
         </span>
       ),
     },
     {
-      header: 'EARNED (₹)',
+      header: 'EARNED (â‚¹)',
       width: '115px',
       align: 'right',
-      render: (r) => <span className="font-mono text-text-primary font-medium">₹{fmt(Number(r.earnedSalary))}</span>,
+      render: (r) => <span className="font-mono text-text-primary font-medium">â‚¹{fmt(Number(r.earnedSalary))}</span>,
     },
     {
-      header: 'OT PAY (₹)',
+      header: 'OT PAY (â‚¹)',
       width: '105px',
       align: 'right',
       render: (r) => (
         <span className="font-mono text-emerald-400 font-semibold">
-          {Number(r.otPay) > 0 ? `₹${fmt(Number(r.otPay))}` : '—'}
+          {Number(r.otPay) > 0 ? `â‚¹${fmt(Number(r.otPay))}` : 'N/A'}
         </span>
       ),
     },
     {
-      header: 'LATE DED. (₹)',
+      header: 'LATE DED. (â‚¹)',
       width: '115px',
       align: 'right',
       render: (r) => (
         <span className={`font-mono ${Number(r.lateEntryDeduction) > 0 ? 'text-red-400' : 'text-text-muted'}`}>
-          {Number(r.lateEntryDeduction) > 0 ? `₹${fmt(Number(r.lateEntryDeduction))}` : '—'}
+          {Number(r.lateEntryDeduction) > 0 ? `â‚¹${fmt(Number(r.lateEntryDeduction))}` : 'N/A'}
         </span>
       ),
     },
     {
-      header: 'PERM. DED. (₹)',
+      header: 'PERM. DED. (â‚¹)',
       width: '120px',
       align: 'right',
       render: (r) => (
         <span className={`font-mono ${Number(r.permissionDeduction) > 0 ? 'text-red-400' : 'text-text-muted'}`}>
-          {Number(r.permissionDeduction) > 0 ? `₹${fmt(Number(r.permissionDeduction))}` : '—'}
+          {Number(r.permissionDeduction) > 0 ? `â‚¹${fmt(Number(r.permissionDeduction))}` : 'N/A'}
         </span>
       ),
     },
     {
-      header: 'ADVANCE (₹)',
+      header: 'ADVANCE (â‚¹)',
       width: '115px',
       align: 'right',
       render: (r) => (
         <span className={`font-mono ${Number(r.salaryAdvance) > 0 ? 'text-amber-400' : 'text-text-muted'}`}>
-          {Number(r.salaryAdvance) > 0 ? `₹${fmt(Number(r.salaryAdvance))}` : '—'}
+          {Number(r.salaryAdvance) > 0 ? `â‚¹${fmt(Number(r.salaryAdvance))}` : 'N/A'}
         </span>
       ),
     },
     {
-      header: 'TOTAL DED. (₹)',
+      header: 'TOTAL DED. (â‚¹)',
       width: '125px',
       align: 'right',
       render: (r) => {
         const tot = Number(r.totalDeductions || (Number(r.lateEntryDeduction || 0) + Number(r.permissionDeduction || 0) + Number(r.salaryAdvance || 0) + Number(r.loanRecovery || 0) + Number(r.otherDeductions || 0)));
         return (
           <span className={`font-mono font-semibold ${tot > 0 ? 'text-red-400' : 'text-text-muted'}`}>
-            {tot > 0 ? `₹${fmt(tot)}` : '—'}
+            {tot > 0 ? `â‚¹${fmt(tot)}` : 'N/A'}
           </span>
         );
       },
     },
     {
-      header: 'NET SALARY (₹)',
+      header: 'NET SALARY (â‚¹)',
       width: '135px',
       align: 'right',
       render: (r) => {
         const cashAmt = Number(r.cashInHand || 0);
         return (
           <div className="flex flex-col items-end">
-            <span className="font-mono font-bold text-text-primary">₹{fmt(Number(r.netSalary))}</span>
+            <span className="font-mono font-bold text-text-primary">â‚¹{fmt(Number(r.netSalary))}</span>
             {cashAmt > 0 && (
               <span className="text-[10px] text-indigo-300 font-semibold bg-indigo-950/70 border border-indigo-700/50 px-1.5 py-0.5 rounded mt-0.5">
-                Cash in Hand ₹{fmt(cashAmt)}
+                Cash in Hand â‚¹{fmt(cashAmt)}
               </span>
             )}
           </div>
@@ -520,7 +529,7 @@ const WeeklyPayrollReport: React.FC = () => {
           <IconButton
             icon={FileDown}
             variant="success"
-            title={pdfLoadingIds.has(r.id) ? 'Generating…' : 'Download PDF'}
+            title={pdfLoadingIds.has(r.id) ? 'Generatingâ€¦' : 'Download PDF'}
             disabled={pdfLoadingIds.has(r.id)}
             onClick={() => handleDirectPdf(r)}
           />
@@ -530,14 +539,14 @@ const WeeklyPayrollReport: React.FC = () => {
   ];
 
   return (
-    <div className="min-h-screen p-6 space-y-5 print:p-0 print:bg-white">
+    <div className="w-full p-4 sm:p-5 space-y-5 print:p-0 print:bg-white">
 
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 print:hidden">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 print:hidden shrink-0">
         <div>
           <h1 className="text-2xl font-bold text-text-primary">Weekly Payroll Report</h1>
           <p className="text-sm text-text-secondary mt-0.5">
-            {run.runCode} — {formatPeriod(run.period)}
+            {run.runCode} N/A {formatPeriod(run.period)}
             <span className={`ml-2 px-2 py-0.5 rounded-full text-xs font-semibold ${STATUS_COLOR[run.status]}`}>
               {run.status}
             </span>
@@ -628,14 +637,14 @@ const WeeklyPayrollReport: React.FC = () => {
 
       {/* Variance alert */}
       {varianceCount > 0 && (
-        <div className="flex items-start gap-3 p-4 bg-red-50 border border-red-300 rounded-lg text-sm text-red-800">
+        <div className="flex items-start gap-3 p-4 bg-red-50 border border-red-300 rounded-lg text-sm text-red-800 shrink-0">
           <AlertTriangle size={16} className="shrink-0 mt-0.5" />
           <div>
             <span className="font-bold">Variance detected in {varianceCount} employee{varianceCount > 1 ? 's' : ''}.</span>
             <span className="ml-1">Engine-computed values differ from expected. Review before locking.</span>
             {filtered.filter((r) => r.hasVariance).map((r) => (
               <p key={r.employeeCode} className="mt-1 text-xs">
-                • <b>{r.employeeName}</b>: {r.varianceNote ?? 'Variance flagged'}
+                â€¢ <b>{r.employeeName}</b>: {r.varianceNote ?? 'Variance flagged'}
               </p>
             ))}
           </div>
@@ -646,15 +655,20 @@ const WeeklyPayrollReport: React.FC = () => {
 
       {/* Table using reusable DataTable component */}
       <div className="bg-card rounded-xl border border-border shadow-sm overflow-hidden">
-        <DataTable
-          columns={reportColumns}
-          data={pagedData}
-          rowKey={(r) => r.id}
-          emptyMessage="No employees match the selected filter."
-          rowClassName={(r) => (r.hasVariance ? 'bg-amber-50 border-l-4 border-l-amber-400' : '')}
-          density="compact"
-          pagination={{ currentPage: page, totalPages, onPageChange: setPage }}
-        />
+        <div className="flex-1 min-h-0 flex flex-col">
+          <DataTable
+            columns={reportColumns}
+            data={pagedData}
+            rowKey={(r) => r.id}
+            emptyMessage="No employees match the selected filter."
+            rowClassName={(r) => (r.hasVariance ? 'bg-amber-50 border-l-4 border-l-amber-400' : '')}
+            density="compact"
+            onLoadMore={loadMore}
+            loadingMore={loadingMore}
+            hasMore={hasMore}
+            className="border-0 rounded-none shadow-none"
+          />
+        </div>
 
         {/* Footer Summary Bar matching PayrollRun design */}
         {filtered.length > 0 && (
@@ -678,7 +692,7 @@ const WeeklyPayrollReport: React.FC = () => {
               <div className="flex flex-col items-center">
                 <span className="text-[10px] font-bold text-text-muted uppercase tracking-widest mb-0.5">EARNED</span>
                 <span className="font-mono font-semibold text-text-primary">
-                  ₹{fmt(totals.earnedSalary)}
+                  â‚¹{fmt(totals.earnedSalary)}
                 </span>
               </div>
               <div className="h-7 w-px bg-border hidden sm:block"></div>
@@ -686,7 +700,7 @@ const WeeklyPayrollReport: React.FC = () => {
               <div className="flex flex-col items-center">
                 <span className="text-[10px] font-bold text-text-muted uppercase tracking-widest mb-0.5">OT</span>
                 <span className="font-mono font-semibold text-emerald-400">
-                  ₹{fmt(totals.otPay)}
+                  â‚¹{fmt(totals.otPay)}
                 </span>
               </div>
               <div className="h-7 w-px bg-border hidden sm:block"></div>
@@ -694,7 +708,7 @@ const WeeklyPayrollReport: React.FC = () => {
               <div className="flex flex-col items-center">
                 <span className="text-[10px] font-bold text-text-muted uppercase tracking-widest mb-0.5">GROSS</span>
                 <span className="font-mono font-bold text-text-primary">
-                  ₹{fmt(totals.earnedSalary + totals.otPay)}
+                  â‚¹{fmt(totals.earnedSalary + totals.otPay)}
                 </span>
               </div>
               <div className="h-7 w-px bg-border hidden sm:block"></div>
@@ -702,7 +716,7 @@ const WeeklyPayrollReport: React.FC = () => {
               <div className="flex flex-col items-center">
                 <span className="text-[10px] font-bold text-rose-400 uppercase tracking-widest mb-0.5">DEDUCTIONS</span>
                 <span className="font-mono font-semibold text-rose-400">
-                  ₹{fmt(totals.totalDeductions)}
+                  â‚¹{fmt(totals.totalDeductions)}
                 </span>
               </div>
             </div>
@@ -712,7 +726,7 @@ const WeeklyPayrollReport: React.FC = () => {
               <div className="px-6 py-4 flex flex-col items-end justify-center border-r border-border flex-1 xl:flex-none">
                 <span className="text-[10px] font-bold text-emerald-400 uppercase tracking-widest mb-0.5">NET PAY</span>
                 <span className="font-mono text-lg font-black text-emerald-400">
-                  ₹{fmt(totals.netSalary)}
+                  â‚¹{fmt(totals.netSalary)}
                 </span>
               </div>
 
@@ -720,7 +734,7 @@ const WeeklyPayrollReport: React.FC = () => {
                 <div className="px-6 py-4 flex flex-col items-end justify-center bg-indigo-950/40 border-l border-border flex-1 xl:flex-none">
                   <span className="text-[10px] font-bold text-indigo-400 uppercase tracking-widest mb-0.5">CASH IN HAND</span>
                   <span className="font-mono text-lg font-black text-indigo-400">
-                    ₹{fmt(totalCashInHand)}
+                    â‚¹{fmt(totalCashInHand)}
                   </span>
                 </div>
               )}
@@ -731,27 +745,27 @@ const WeeklyPayrollReport: React.FC = () => {
       </div>
 
       {/* Summary cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-4 print:hidden pb-12">
+      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-4 print:hidden pb-12 shrink-0">
         {[
           {
             label: 'Total Gross',
-            value: `₹${fmt(totals.earnedSalary + totals.otPay)}`,
+            value: `â‚¹${fmt(totals.earnedSalary + totals.otPay)}`,
             color: 'text-text-primary',
           },
           {
             label: 'Total Deductions',
-            value: `₹${fmt(totals.totalDeductions)}`,
+            value: `â‚¹${fmt(totals.totalDeductions)}`,
             color: 'text-rose-400',
           },
           {
             label: 'Total Net Payable',
-            value: `₹${fmt(totals.netSalary)}`,
+            value: `â‚¹${fmt(totals.netSalary)}`,
             color: 'text-emerald-400 font-bold',
           },
           ...(totalCashInHand > 0 ? [
             {
               label: 'Cash in Hand',
-              value: `₹${fmt(totalCashInHand)}`,
+              value: `â‚¹${fmt(totalCashInHand)}`,
               color: 'text-indigo-400 font-bold',
             }
           ] : []),
@@ -783,3 +797,4 @@ const WeeklyPayrollReport: React.FC = () => {
 };
 
 export default WeeklyPayrollReport;
+

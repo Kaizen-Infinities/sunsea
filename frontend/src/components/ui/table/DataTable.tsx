@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useRef, useEffect, useLayoutEffect } from "react";
 import { FaChevronLeft, FaChevronRight } from "react-icons/fa";
 import CommonLoader from "../Loader/CommonLoader";
 
@@ -58,6 +58,14 @@ interface DataTableProps<T> {
   density?: "default" | "compact";
   /** Optional outer border and rounded corners. Defaults to false so table sits flush within parent cards without double borders or corner cuts */
   bordered?: boolean;
+  /** When provided, fires with the number of full rows that fit in the visible scroll area. Use this to drive dynamic page sizes so the table fills the viewport without an internal scrollbar. */
+  onAutoPageSize?: (rows: number) => void;
+  /** Infinite scroll: called when the user scrolls near the bottom and more data is available */
+  onLoadMore?: () => void;
+  /** True while the next page is being fetched (shows a spinner at the bottom) */
+  loadingMore?: boolean;
+  /** Whether more data exists beyond what is currently shown */
+  hasMore?: boolean;
 }
 
 const alignClass: Record<NonNullable<DataTableColumn<any>["align"]>, string> = {
@@ -66,20 +74,8 @@ const alignClass: Record<NonNullable<DataTableColumn<any>["align"]>, string> = {
   right: "text-right justify-end",
 };
 
-// Sizing for the table region.
-//
-// MIN is applied *only* in the loading / empty states, where there is no
-// content to give the panel height — without it the card would collapse to a
-// sliver and leave dead space under it. Once real rows are present the panel
-// sizes to its content instead, so a full page of rows ends flush against the
-// bottom of the card with no leftover white strip beneath the last row.
-//
-// MAX always applies, capping the panel so an unusually long page scrolls
-// internally (keeping the sticky header in view) rather than pushing the
-// footer off-screen. The offset covers the horizontal nav, page padding, card
-// header and footer that surround the table in BaseLayout.
-const TABLE_MIN_HEIGHT_CLASS = "min-h-[calc(100vh-16rem)]";
-const TABLE_MAX_HEIGHT_CLASS = "";
+const TABLE_MIN_HEIGHT_CLASS = "min-h-[300px]";
+const TABLE_MAX_HEIGHT_CLASS = "max-h-[540px]";
 
 function DataTable<T>({
   columns,
@@ -97,32 +93,23 @@ function DataTable<T>({
   maxHeightClassName = TABLE_MAX_HEIGHT_CLASS,
   density = "compact",
   bordered = false,
+  onAutoPageSize,
+  onLoadMore,
+  loadingMore = false,
+  hasMore = false,
 }: DataTableProps<T>) {
   const cellPaddingClass = density === "compact"
     ? "px-2 py-1 sm:px-3 sm:py-1.5"
     : "px-3 py-1.5 sm:px-4 sm:py-2";
 
-  // Header keeps slightly more vertical room than the (now denser) body rows
-  // so it still reads as a distinct band above the data.
   const headerPaddingClass = density === "compact"
     ? "px-2 py-1.5 sm:px-3 sm:py-2"
     : "px-3 py-2 sm:px-4 sm:py-2.5";
 
-  // Every row is held to the same minimum height so different tables line up
-  // with each other regardless of what their cells contain. Without this a row
-  // is only as tall as its tallest child, so a table with 40px action buttons
-  // renders ~56px rows while a text-only table renders ~37px ones.
   const rowMinHeightClass = density === "compact" ? "min-h-[36px]" : "min-h-[48px]";
 
-  // By using `minmax(max-content, 1fr)`:
-  // 1. `max-content` ensures the column is always wide enough for its content without squishing/wrapping text.
-  // 2. `1fr` ensures any leftover table space is distributed equally, so the table stretches to fill 100% width.
-  // 3. If the total max-content exceeds the screen, it naturally forces the responsive horizontal scrollbar!
   const gridTemplateColumns = columns.map((col) => col.width ?? "minmax(max-content, 1fr)").join(" ");
 
-  // True while the table is showing the loader or the empty message instead of
-  // real rows. In that case the grid holds only the header and the message is
-  // rendered as a flexible sibling beneath it (see below).
   const showingPlaceholder = loading || data.length === 0;
 
   const hasPager = Boolean(
@@ -132,8 +119,63 @@ function DataTable<T>({
     )
   );
 
-  // On the outer grid, using 1fr tracks allows leftover width to stretch the
-  // flexible columns themselves, so headers and content fill the space equally.
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const sentinelRef = useRef<HTMLDivElement>(null);
+  const savedScrollTopRef = useRef(0);
+
+  // When loadMore starts, save scrollTop; when it finishes, restore it.
+  // This guards against anything (e.g. socket sync race) that resets the DOM
+  // scroll position while new items are being appended.
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    if (loadingMore) {
+      savedScrollTopRef.current = el.scrollTop;
+    } else if (savedScrollTopRef.current > 0) {
+      el.scrollTop = savedScrollTopRef.current;
+      savedScrollTopRef.current = 0;
+    }
+  }, [loadingMore]);
+
+  // Auto page size (for pages that still use it)
+  useEffect(() => {
+    if (!onAutoPageSize) return;
+    const el = scrollRef.current;
+    if (!el) return;
+    const rowH = density === "compact" ? 36 : 48;
+    const compute = () => {
+      const rows = Math.max(5, Math.floor(el.clientHeight / rowH));
+      onAutoPageSize(rows);
+    };
+    compute();
+    const ro = new ResizeObserver(compute);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [onAutoPageSize, density]);
+
+  // Infinite scroll sentinel observer.
+  // `loading` is included so the observer recreates (and re-fires) after the
+  // initial page-1 fetch finishes — the first fire is blocked by loadingRef
+  // while page 1 is in-flight, so without this dep the sentinel never retriggers.
+  useEffect(() => {
+    if (!onLoadMore) return;
+    const sentinel = sentinelRef.current;
+    const scrollEl = scrollRef.current;
+    if (!sentinel || !scrollEl) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0].isIntersecting && hasMore && !loadingMore) {
+          onLoadMore();
+        }
+      },
+      { root: scrollEl, threshold: 0.1 }
+    );
+
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [onLoadMore, hasMore, loadingMore, loading]);
+
   const outerGridStyle: React.CSSProperties = {
     display: "grid",
     gridTemplateColumns,
@@ -141,8 +183,6 @@ function DataTable<T>({
     minWidth: "100%",
   };
 
-  // Each row spans every column and uses `subgrid` so it inherits the exact
-  // same track sizes/positions computed by the outer grid above.
   const rowStyle: React.CSSProperties = {
     display: "grid",
     gridColumn: "1 / -1",
@@ -153,24 +193,14 @@ function DataTable<T>({
 
   return (
     <div className={`w-full overflow-hidden ${bordered ? "border border-line-soft rounded-xl" : ""} ${className}`}>
-      {/*
-        Flex column holding the scroll area and — when paginating — the pager
-        beneath it. The minimum height applies in every state, so a table
-        holding one row is the same size as one holding a full page and the
-        card never collapses. The scroll area is `flex-1 min-h-0` so it absorbs
-        whatever height is going, which pins the pager to the bottom edge and
-        gives the sticky header a container to stick to once rows overflow.
-      */}
-      <div className={`flex flex-col ${minHeightClassName} ${maxHeightClassName}`}>
+      <div className={`flex flex-col overflow-hidden ${minHeightClassName} ${maxHeightClassName}`}>
         <div
-          className="w-full flex-1 min-h-0 overflow-auto overscroll-contain flex flex-col"
+          ref={scrollRef}
+          className="flex-1 min-h-0 w-full overflow-auto overscroll-contain flex flex-col"
           style={{ WebkitOverflowScrolling: "touch" }}
         >
           <div role="table" className="w-full text-sm" style={outerGridStyle}>
-            {/* Header row — cells are individually sticky (rather than the row)
-                because a `subgrid` row is not a reliable sticky containing box
-                across browsers. Each carries its own background so the header
-                band stays solid while rows scroll underneath it. */}
+            {/* Sticky header */}
             <div role="row" style={rowStyle}>
               {columns.map((col, i) => (
                 <div
@@ -183,7 +213,7 @@ function DataTable<T>({
               ))}
             </div>
 
-            {/* Body */}
+            {/* Body rows */}
             {!showingPlaceholder &&
               data.map((row, index) => {
                 const subRow = renderSubRow ? renderSubRow(row, index) : null;
@@ -223,14 +253,7 @@ function DataTable<T>({
               })}
           </div>
 
-          {/*
-            The loader / empty message is a flexible sibling of the grid rather
-            than a row inside it. A grid row cannot be stretched reliably here:
-            a percentage height on the grid resolves against the scroll area's
-            `height: auto`, so it collapsed and the message hugged the header.
-            As a `flex-1` sibling it simply absorbs the remaining height and
-            centres itself in the middle of the panel.
-          */}
+          {/* Empty / loading placeholder */}
           {showingPlaceholder && (
             <div className="flex-1 flex items-center justify-center min-w-full px-6 py-8 text-center text-base sm:text-lg text-ink-subtle">
               {loading ? (
@@ -240,11 +263,21 @@ function DataTable<T>({
               )}
             </div>
           )}
+
+          {/* Infinite scroll sentinel + load-more spinner */}
+          {onLoadMore && !showingPlaceholder && (
+            <>
+              <div ref={sentinelRef} className="h-1 w-full shrink-0" />
+              {loadingMore && (
+                <div className="flex justify-center items-center py-3 min-w-full shrink-0">
+                  <CommonLoader text="Loading more..." fullScreen={false} />
+                </div>
+              )}
+            </>
+          )}
         </div>
 
-        {/* Pager lives inside the panel and never shrinks, so it stays put at
-            the foot of the rows and rides along if the scroll area is capped
-            by the max-height. */}
+        {/* Legacy paginator (kept for pages that still use it) */}
         {hasPager && pagination && (
           <div className="shrink-0 relative flex items-center justify-center px-4 py-3 sm:py-3.5 border-t border-line-soft bg-head/50">
             {pagination.onPageSizeChange && (

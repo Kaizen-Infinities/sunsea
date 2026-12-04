@@ -1,10 +1,10 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import { toast } from "react-toastify";
 import { usePageShortcuts } from "../../../hooks/usePageShortcuts";
 
-import { useListCache } from "../../../hooks/useListCache";
+import { useInfiniteList } from "../../../hooks/useInfiniteList";
 import { finishedGoodsStockService } from "../../../services/finishedGoodsStockService";
-import { useSocketSync } from "../../../hooks/useSocketSync";
+import { useSocketSync } from "../../../hooks/useSocketSync"; // still used for category refresh
 
 import ViewButton from "../../../components/ui/viewbutton/ViewButton";
 import DataTable from "../../../components/ui/table/DataTable";
@@ -24,8 +24,6 @@ const formatUom = (uomCode: string | undefined) => {
     return code;
 };
 
-const ITEMS_PER_PAGE = 15;
-
 interface FinishedStockListProps {
     storeId?: string;
 }
@@ -36,7 +34,6 @@ const FinishedStockList: React.FC<FinishedStockListProps> = ({ storeId: propStor
     const [searchTerm, setSearchTerm] = useState("");
     const [debouncedSearch, setDebouncedSearch] = useState("");
     const activeStoreId = propStoreId || "";
-    const [currentPage, setCurrentPage] = useState(1);
     const [showViewModal, setShowViewModal] = useState(false);
     const [selectedItem, setSelectedItem] = useState<any>(null);
 
@@ -59,39 +56,30 @@ const FinishedStockList: React.FC<FinishedStockListProps> = ({ storeId: propStor
         fetchCategoriesData();
     }, [fetchCategoriesData]);
 
-    // Debounce search — 300 ms
+    // Debounce search N/A 300 ms
     useEffect(() => {
         const timer = setTimeout(() => {
             setDebouncedSearch(searchTerm);
-            setCurrentPage(1);
         }, 300);
         return () => clearTimeout(timer);
     }, [searchTerm]);
 
-    // Reset page to 1 when storeId changes
-    useEffect(() => {
-        setCurrentPage(1);
-    }, [activeStoreId]);
-
-    const cacheKey = `finishedGoodsStock:${currentPage}:${ITEMS_PER_PAGE}:${debouncedSearch}:${activeStoreId}:${appliedCategory}`;
-
-    const fetcher = useCallback(async (_signal: AbortSignal) => {
-        const res = await finishedGoodsStockService.fetchAll({
-            storeId: activeStoreId,
-            search: debouncedSearch,
-            categoryId: appliedCategory || undefined,
-            page: currentPage,
-            limit: ITEMS_PER_PAGE,
-        });
-        const list = Array.isArray(res) ? res : (res.data || []);
-        const tot = Array.isArray(res) ? res.length : (res.total || list.length);
-        return { data: list, total: tot };
-    }, [activeStoreId, debouncedSearch, appliedCategory, currentPage]);
-
-    const { data, total, loading, refresh } = useListCache({
-        cacheKey,
+    const { items: data, total, loading, loadingMore, hasMore, loadMore, refresh } = useInfiniteList({
+        fetcher: useCallback((page: number, pageSize: number) =>
+            finishedGoodsStockService.fetchAll({
+                storeId: activeStoreId,
+                search: debouncedSearch,
+                categoryId: appliedCategory || undefined,
+                page,
+                limit: pageSize,
+            }).then((res: any) => {
+                const list = Array.isArray(res) ? res : (res.data || []);
+                const tot = Array.isArray(res) ? res.length : (res.total || list.length);
+                return { data: list, total: tot };
+            }),
+        [activeStoreId, debouncedSearch, appliedCategory]),
+        resetKey: `${debouncedSearch}:${activeStoreId}:${appliedCategory}`,
         socketModule: "finishedGoodsStock",
-        fetcher,
     });
 
     usePageShortcuts({ onRefresh: () => refresh() });
@@ -113,18 +101,12 @@ const FinishedStockList: React.FC<FinishedStockListProps> = ({ storeId: propStor
 
     const handleApplyFilters = useCallback(() => {
         setAppliedCategory(categoryFilter);
-        setCurrentPage(1);
     }, [categoryFilter]);
 
     const handleClearFilters = useCallback(() => {
         setCategoryFilter("");
         setAppliedCategory("");
-        setCurrentPage(1);
     }, []);
-
-    // Pagination logic
-    const totalPages = Math.ceil((total || 0) / ITEMS_PER_PAGE) || 1;
-    const paginatedData = data || [];
 
     const exportColumns = [
         { header: "Store / Location", accessor: (item: any) => item.store?.storeName },
@@ -137,10 +119,10 @@ const FinishedStockList: React.FC<FinishedStockListProps> = ({ storeId: propStor
     ];
 
     return (
-        <div>
-            <div className="max-w-[1024px] xl:mr-auto bg-card rounded-2xl shadow-sm border border-line overflow-visible">
+        <div className="w-full">
+            <div className="w-full bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
                 {/* Page Header */}
-                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 px-3.5 sm:px-6 py-3 sm:py-4 border-b border-line">
+                <div className="shrink-0 flex flex-col lg:flex-row lg:items-center justify-between gap-3 px-3.5 sm:px-6 py-3 sm:py-4 border-b border-line">
                     <div className="flex items-center justify-between gap-2.5 w-full lg:w-auto">
                         <h2 className="text-sm min-[992px]:text-base font-bold text-ink flex items-center gap-2">
                             Finished Goods Stock
@@ -196,21 +178,20 @@ const FinishedStockList: React.FC<FinishedStockListProps> = ({ storeId: propStor
                 </div>
 
                 {/* Table */}
-                <div className="p-0 overflow-hidden rounded-b-2xl">
+                <div className="flex-1 min-h-0 flex flex-col p-0 overflow-hidden rounded-b-2xl">
                 <DataTable
-                    data={paginatedData || []}
+                    data={data || []}
                     rowKey={(item) => `${item.storeId}-${item.productItemId}`}
                     loading={loading}
+                    className="border-0 rounded-none shadow-none"
                     emptyMessage="No finished goods stock found."
-                    pagination={
-                        totalPages > 1
-                            ? { currentPage, totalPages, onPageChange: (page) => setCurrentPage(page) }
-                            : undefined
-                    }
+                    onLoadMore={loadMore}
+                    loadingMore={loadingMore}
+                    hasMore={hasMore}
                     columns={[
                         {
                             header: "#",
-                            render: (_, index) => <span className="text-ink-subtle">{(currentPage - 1) * ITEMS_PER_PAGE + index + 1}</span>
+                            render: (_, index) => <span className="text-ink-subtle">{index + 1}</span>
                         },
                         {
                             header: "PRODUCT CODE",
@@ -297,3 +278,4 @@ const FinishedStockList: React.FC<FinishedStockListProps> = ({ storeId: propStor
 };
 
 export default FinishedStockList;
+

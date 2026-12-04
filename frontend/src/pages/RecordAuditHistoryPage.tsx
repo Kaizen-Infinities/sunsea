@@ -13,7 +13,7 @@ export const RecordAuditHistoryPage: React.FC = () => {
 
   if (!state || !state.editHistory || state.editHistory.length === 0) {
     return (
-      <div className="w-full min-w-0 my-3">
+      <div className="w-full min-w-0 ">
         <div className="p-6">
           <div className="flex items-center gap-2 mb-6 cursor-pointer text-primary" onClick={() => navigate(-1)}>
             <ArrowLeft size={20} />

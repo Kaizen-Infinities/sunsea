@@ -4,7 +4,7 @@ import { toast } from "react-toastify";
 import { usePageShortcuts } from "../../../hooks/usePageShortcuts";
 import { useTableKeyboardNav } from "../../../hooks/useTableKeyboardNav";
 
-import { useListCache } from "../../../hooks/useListCache";
+import { useInfiniteList } from "../../../hooks/useInfiniteList";
 import { rawMaterialStockService } from "../../../services/rawMaterialStockService";
 import { useSocketSync } from "../../../hooks/useSocketSync";
 import ViewButton from "../../../components/ui/viewbutton/ViewButton";
@@ -20,8 +20,6 @@ import SelectInput from "../../../components/form/SelectInput/SelectInput";
 import { categoryService } from "../../../services/categoryService";
 import { usePermission } from "../../../hooks/usePermission";
 
-const ITEMS_PER_PAGE = 20;
-
 const parseBaseUom = (uomStr?: string) => {
     if (!uomStr) return { primary: "N/A", secondary: "None", list: [] };
     const list = uomStr.split(',').map(u => u.trim()).filter(Boolean);
@@ -36,7 +34,6 @@ const WastageStockList: React.FC = () => {
     const { can } = usePermission();
     const [searchTerm, setSearchTerm] = useState("");
     const [debouncedSearch, setDebouncedSearch] = useState("");
-    const [currentPage, setCurrentPage] = useState(1);
     const [showView, setShowView] = useState(false);
     const [selectedItem, setSelectedItem] = useState<any>(null);
 
@@ -61,39 +58,33 @@ const WastageStockList: React.FC = () => {
         fetchCategoriesData();
     }, [fetchCategoriesData]);
 
-    // Debounce search — 300 ms
+    // Debounce search N/A 300 ms
     useEffect(() => {
         const timer = setTimeout(() => {
             setDebouncedSearch(searchTerm);
-            setCurrentPage(1);
         }, 300);
         return () => clearTimeout(timer);
     }, [searchTerm]);
 
-    const cacheKey = `wastageStock:${currentPage}:${ITEMS_PER_PAGE}:${debouncedSearch}:${appliedCategory}:${appliedStatus}`;
-
-    const fetcher = useCallback(async (_signal: AbortSignal) => {
-        const res = await rawMaterialStockService.fetchAll({
-            search: debouncedSearch || undefined,
-            storeCategory: "WASTAGE",
-            itemType: "WASTAGE",
-            categoryId: appliedCategory || undefined,
-            status: appliedStatus || undefined,
-            page: currentPage,
-            limit: ITEMS_PER_PAGE,
-        });
-        return { data: res.data || [], total: res.total || 0 };
-    }, [debouncedSearch, appliedCategory, appliedStatus, currentPage]);
-
-    const { data, total, loading, refresh } = useListCache({
-        cacheKey,
+    const { items: data, total, loading, loadingMore, hasMore, loadMore, refresh } = useInfiniteList({
+        fetcher: useCallback((page: number, pageSize: number) =>
+            rawMaterialStockService.fetchAll({
+                search: debouncedSearch || undefined,
+                storeCategory: "WASTAGE",
+                itemType: "WASTAGE",
+                categoryId: appliedCategory || undefined,
+                status: appliedStatus || undefined,
+                page,
+                limit: pageSize,
+            }).then((res: any) => ({ data: res.data || [], total: res.total || 0 })),
+            [debouncedSearch, appliedCategory, appliedStatus]
+        ),
+        resetKey: `${debouncedSearch}:${appliedCategory}:${appliedStatus}`,
         socketModule: "rawMaterialStock",
-        fetcher,
+        enabled: can("wastage-stock.view"),
     });
 
     usePageShortcuts({ onRefresh: () => refresh() });
-
-    const totalPages = Math.ceil((total || 0) / ITEMS_PER_PAGE) || 1;
 
     // Re-fetch category options on category changes
     useSocketSync("category", undefined, fetchCategoriesData);
@@ -108,7 +99,6 @@ const WastageStockList: React.FC = () => {
     const handleApplyFilters = useCallback(() => {
         setAppliedCategory(categoryFilter);
         setAppliedStatus(statusFilter);
-        setCurrentPage(1);
     }, [categoryFilter, statusFilter]);
 
     const handleClearFilters = useCallback(() => {
@@ -116,7 +106,6 @@ const WastageStockList: React.FC = () => {
         setAppliedCategory("");
         setStatusFilter("");
         setAppliedStatus("");
-        setCurrentPage(1);
     }, []);
 
     const tableRef = useRef<HTMLDivElement>(null);
@@ -166,10 +155,10 @@ const WastageStockList: React.FC = () => {
     ];
 
     return (
-        <div>
-            <div className="max-w-[1300px] xl:mr-auto bg-card rounded-2xl shadow-sm border border-line overflow-visible">
+        <div className="w-full">
+            <div className="w-full bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
                 {/* Page Header */}
-                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 px-3.5 sm:px-6 py-3 sm:py-4 border-b border-line">
+                <div className="shrink-0 flex flex-col lg:flex-row lg:items-center justify-between gap-3 px-3.5 sm:px-6 py-3 sm:py-4 border-b border-line">
                     <div className="flex items-center justify-between gap-2.5 w-full lg:w-auto">
                         <h2 className="text-sm min-[992px]:text-base font-bold text-ink flex items-center gap-2">
                             Wastage Stock Ledger
@@ -241,23 +230,22 @@ const WastageStockList: React.FC = () => {
                 </div>
 
                 {/* Table */}
-                <div ref={tableRef} tabIndex={0} data-table-nav className="p-0 overflow-hidden rounded-b-2xl outline-none">
+                <div ref={tableRef} tabIndex={0} data-table-nav className="flex-1 min-h-0 flex flex-col p-0 overflow-hidden rounded-b-2xl outline-none">
                 <DataTable
                     data={data || []}
                     rowKey={(item) => item.rawMaterialId || item.id}
                     loading={loading}
+                    className="border-0 rounded-none shadow-none"
                     emptyMessage="No wastage stock records found."
                     rowClassName={(_, i) => i === focusedIndex ? "bg-primary/8" : ""}
                     onRowClick={(item, i) => { setFocusedIndex(i); handleOpenView(item); }}
-                    pagination={
-                        totalPages > 1
-                            ? { currentPage, totalPages, onPageChange: setCurrentPage }
-                            : undefined
-                    }
+                    onLoadMore={loadMore}
+                    loadingMore={loadingMore}
+                    hasMore={hasMore}
                     columns={[
                         {
                             header: "#",
-                            render: (_, index) => <span className="text-ink-subtle">{(currentPage - 1) * ITEMS_PER_PAGE + index + 1}</span>
+                            render: (_, index) => <span className="text-ink-subtle">{index + 1}</span>
                         },
                         {
                             header: "NAME",
@@ -387,3 +375,4 @@ const WastageStockList: React.FC = () => {
 };
 
 export default WastageStockList;
+

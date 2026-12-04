@@ -8,6 +8,7 @@ interface SearchInputProps {
     className?: string;
     /** Set false if this search box should always take full width (e.g. inside a modal) */
     fullWidthOnMobileOnly?: boolean;
+    autoFocus?: boolean;
 }
 
 const SearchInput: React.FC<SearchInputProps> = ({
@@ -16,6 +17,7 @@ const SearchInput: React.FC<SearchInputProps> = ({
     placeholder = "Search...",
     className = "",
     fullWidthOnMobileOnly = true,
+    autoFocus = false,
 }) => {
     return (
         <div
@@ -26,6 +28,7 @@ const SearchInput: React.FC<SearchInputProps> = ({
             <input
                 type="text"
                 data-search-input
+                autoFocus={autoFocus}
                 className={`w-full ${fullWidthOnMobileOnly ? "sm:w-64" : ""
                     } pl-8 min-[992px]:pl-10 pr-3 min-[992px]:pr-4 py-1.5 min-[992px]:py-2 border border-line-soft bg-card-2 text-ink placeholder:text-ink-subtle rounded-lg text-xs min-[992px]:text-sm
                     focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent transition-all`}

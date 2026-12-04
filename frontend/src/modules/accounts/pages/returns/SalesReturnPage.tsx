@@ -66,7 +66,7 @@ export const SalesReturnPage: React.FC = () => {
   const [draftFilters, setDraftFilters] = useState<FilterState>(DEFAULT_FILTERS);
   const [searchTerm, setSearchTerm] = useState<string>("");
 
-  // ── Alphabetical / Column Sorting with localStorage persistence ──────────
+  // â”€â”€ Alphabetical / Column Sorting with localStorage persistence â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const [sortOrder, setSortOrder] = useState<SortOrder>(() => {
     try {
       const saved = localStorage.getItem(SORT_STORAGE_KEY);
@@ -177,7 +177,7 @@ export const SalesReturnPage: React.FC = () => {
 
   const sortedReturns = filteredReturns || [];
 
-  // ── Table keyboard navigation (Arrow keys, Enter to view, E to edit) ────
+  // â”€â”€ Table keyboard navigation (Arrow keys, Enter to view, E to edit) â”€â”€â”€â”€
   const { focusedIndex, setFocusedIndex } = useTableKeyboardNav({
     count: sortedReturns.length,
     onEnter: (i) => {
@@ -191,7 +191,7 @@ export const SalesReturnPage: React.FC = () => {
     containerRef: tableRef,
   });
 
-  // ── Page Shortcuts (F5 refresh, F6 sort, Ins new, Ctrl+Shift+E export) ──
+  // â”€â”€ Page Shortcuts (F5 refresh, F6 sort, Ins new, Ctrl+Shift+E export) â”€â”€
   usePageShortcuts({
     onRefresh: () => refresh(),
     onSort: () => toggleSortOrder(),
@@ -202,7 +202,7 @@ export const SalesReturnPage: React.FC = () => {
     },
   });
 
-  // ── Email handlers ──────────────────────────────────────────────────────
+  // â”€â”€ Email handlers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const handleOpenEmailModal = useCallback((item: SalesReturn) => {
     const cust = item.customer as any;
     setEmailReturn(item);
@@ -229,7 +229,7 @@ export const SalesReturnPage: React.FC = () => {
     }
   }, [emailReturn, recipientEmail]);
 
-  // ── WhatsApp handlers ────────────────────────────────────────────────────
+  // â”€â”€ WhatsApp handlers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const handleOpenWhatsappModal = useCallback((item: SalesReturn) => {
     const cust = item.customer as any;
     let phone = "";
@@ -280,7 +280,7 @@ export const SalesReturnPage: React.FC = () => {
       { header: "Return Date", accessor: (item: any) => item.returnDate ? formatDate(item.returnDate) : "" },
       { header: "Customer", accessor: (item: any) => item.customer?.firmName || item.customer?.displayName || "" },
       { header: "Invoice No", accessor: (item: any) => item.salesInvoice?.invoiceNo || (item.salesInvoiceId ? `INV #${item.salesInvoiceId}` : "") },
-      { header: "Grand Total (₹)", accessor: (item: any) => item.grandTotal != null ? Number(item.grandTotal).toFixed(2) : "0.00" },
+      { header: "Grand Total (â‚¹)", accessor: (item: any) => item.grandTotal != null ? Number(item.grandTotal).toFixed(2) : "0.00" },
       { header: "Reason", accessor: (item: any) => item.reason || "" },
       { header: "Status", accessor: (item: any) => item.status || "" },
     ];
@@ -333,7 +333,7 @@ export const SalesReturnPage: React.FC = () => {
             toggleSortOrder();
           }}
           className="flex items-center gap-1.5 cursor-pointer select-none group/sort bg-transparent border-none p-0 text-inherit font-inherit uppercase tracking-wider text-[13px] font-bold outline-none hover:opacity-90 transition-opacity"
-          title={`Sort by Customer: ${sortOrder === "default" ? "Default" : sortOrder === "asc" ? "A → Z" : "Z → A"} (F6)`}
+          title={`Sort by Customer: ${sortOrder === "default" ? "Default" : sortOrder === "asc" ? "A â†’ Z" : "Z â†’ A"} (F6)`}
         >
           <span className={sortOrder !== "default" ? "text-primary font-black" : "group-hover/sort:text-ink transition-colors"}>
             CUSTOMER
@@ -364,7 +364,7 @@ export const SalesReturnPage: React.FC = () => {
         const gradeName = item.customer?.customerGrade?.name || item.customer?.grade;
         return (
           <div className="flex flex-col">
-            <span className="font-semibold text-ink">{item.customer?.firmName || "—"}</span>
+            <span className="font-semibold text-ink">{item.customer?.firmName || "N/A"}</span>
             {gradeName && (
               <span className="text-[13px] text-ink-subtle">Grade: {gradeName}</span>
             )}
@@ -378,10 +378,10 @@ export const SalesReturnPage: React.FC = () => {
       align: "center",
     },
     {
-      header: "GRAND TOTAL (₹)",
+      header: "GRAND TOTAL (â‚¹)",
       render: (item) => (
         <span className="font-mono font-semibold text-indigo-500 whitespace-nowrap">
-          ₹{formatAmount(Number(item.grandTotal))}
+          â‚¹{formatAmount(Number(item.grandTotal))}
         </span>
       ),
       align: "right",
@@ -389,7 +389,7 @@ export const SalesReturnPage: React.FC = () => {
     {
       header: "REASON",
       render: (item) => (
-        <span className="text-ink-subtle truncate max-w-xs block">{item.reason || "—"}</span>
+        <span className="text-ink-subtle truncate max-w-xs block">{item.reason || "N/A"}</span>
       ),
     },
     {
@@ -410,11 +410,11 @@ export const SalesReturnPage: React.FC = () => {
   ];
 
   return (
-    <div data-escape-guarded>
-      <div className="max-w-[1400px] xl:mr-auto bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
+    <div data-escape-guarded className="w-full p-4 sm:p-5">
+      <div className="w-full bg-card rounded-2xl shadow-sm border border-line overflow-hidden flex-1 flex flex-col min-h-[calc(100vh-140px)]">
 
         {/* Header */}
-        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 p-6 border-b border-line">
+        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 p-6 border-b border-line shrink-0">
           <h2 className="text-2xl font-bold text-ink flex items-center gap-2">
             Sales Returns 
           </h2>
@@ -492,7 +492,7 @@ export const SalesReturnPage: React.FC = () => {
 
         {/* Active filter chips */}
         {hasActiveFilters && (
-          <div className="flex items-center gap-2 px-6 py-2 border-b border-line flex-wrap">
+          <div className="flex items-center gap-2 px-6 py-2 border-b border-line flex-wrap shrink-0">
             <span className="text-xs text-ink-subtle">Active filters:</span>
 
             {appliedFilters.customerGradeId && (
@@ -517,7 +517,7 @@ export const SalesReturnPage: React.FC = () => {
           </div>
         )}
 
-        {/* Table with Keyboard Navigation */}
+        {/* Table Wrapper with Keyboard Navigation */}
         <div
           ref={tableRef}
           tabIndex={0}
@@ -538,6 +538,7 @@ export const SalesReturnPage: React.FC = () => {
               tableRef.current?.focus({ preventScroll: true });
               setSelectedViewReturn(item);
             }}
+            className="border-0 rounded-none shadow-none"
           />
         </div>
       </div>
@@ -561,7 +562,7 @@ export const SalesReturnPage: React.FC = () => {
                 label: "Return Date",
                 value: selectedViewReturn
                   ? formatDate(selectedViewReturn.returnDate)
-                  : "—",
+                  : "N/A",
               },
               {
                 label: "Customer",
@@ -571,7 +572,7 @@ export const SalesReturnPage: React.FC = () => {
                         ? ` (${selectedViewReturn.customer.customerGrade.name})`
                         : ""
                     }`
-                  : "—",
+                  : "N/A",
               },
               {
                 label: "Sales Invoice",
@@ -582,8 +583,8 @@ export const SalesReturnPage: React.FC = () => {
               {
                 label: "Grand Total",
                 value: selectedViewReturn
-                  ? `₹${formatAmount(Number(selectedViewReturn.grandTotal))}`
-                  : "—",
+                  ? `â‚¹${formatAmount(Number(selectedViewReturn.grandTotal))}`
+                  : "N/A",
               },
             ],
           },
@@ -602,9 +603,9 @@ export const SalesReturnPage: React.FC = () => {
                         <th className="px-3 py-1.5">Product / Item</th>
                         <th className="px-3 py-1.5 text-center">Qty</th>
                         <th className="px-3 py-1.5 text-center">Weight / UOM</th>
-                        <th className="px-3 py-1.5 text-right">Unit Price (₹)</th>
+                        <th className="px-3 py-1.5 text-right">Unit Price (â‚¹)</th>
                         <th className="px-3 py-1.5 text-right">Tax Rate</th>
-                        <th className="px-3 py-1.5 text-right">Line Total (₹)</th>
+                        <th className="px-3 py-1.5 text-right">Line Total (â‚¹)</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-line-soft">
@@ -620,16 +621,16 @@ export const SalesReturnPage: React.FC = () => {
                             <td className="px-3 py-1.5 text-center font-medium text-ink-muted">
                               {item.weight != null
                                 ? formatStockQty(item.weight, item.uom || undefined)
-                                : "—"}
+                                : "N/A"}
                             </td>
                             <td className="px-3 py-1.5 text-right font-mono text-ink">
-                              ₹{Number(item.unitPrice).toFixed(2)}
+                              â‚¹{Number(item.unitPrice).toFixed(2)}
                             </td>
                             <td className="px-3 py-1.5 text-right font-mono text-ink-subtle">
                               {item.taxRate || 0}%
                             </td>
                             <td className="px-3 py-1.5 text-right font-mono font-semibold text-ink">
-                              ₹{Number(item.lineTotal).toFixed(2)}
+                              â‚¹{Number(item.lineTotal).toFixed(2)}
                             </td>
                           </tr>
                         ))
@@ -658,7 +659,7 @@ export const SalesReturnPage: React.FC = () => {
         }
       />
 
-      {/* ── Email Modal ── */}
+      {/* â”€â”€ Email Modal â”€â”€ */}
       <CommonConfirmModal
         show={showEmailModal}
         onHide={() => {
@@ -676,7 +677,7 @@ export const SalesReturnPage: React.FC = () => {
         isLoading={sendingEmail}
       />
 
-      {/* ── WhatsApp Modal ── */}
+      {/* â”€â”€ WhatsApp Modal â”€â”€ */}
       <CommonConfirmModal
         show={showWhatsappModal}
         onHide={() => {
@@ -711,4 +712,5 @@ export const SalesReturnPage: React.FC = () => {
 };
 
 export default SalesReturnPage;
+
 

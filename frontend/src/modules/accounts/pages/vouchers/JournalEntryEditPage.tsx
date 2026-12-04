@@ -311,15 +311,20 @@ const JournalEntryEditPage: React.FC = () => {
                           data-cell={`${idx}-dc`}
                           value={row.dc}
                           onChange={(e) => updateRow(row.id, "dc", e.target.value)}
-                          onKeyDown={(e) =>
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              focusCell(idx, "account");
+                              return;
+                            }
                             handleGridArrow(e, {
                               rowIdx: idx,
                               field: "dc",
                               fields: CELL_FIELDS,
                               rowsLength: rows.length,
                               focusCell,
-                            })
-                          }
+                            });
+                          }}
                           disabled={!unlocked}
                           className={`w-full px-1 py-1 bg-transparent border-0 text-[13px] font-bold font-mono text-center text-ink focus:outline-none ${ACTIVE_CELL} ${!unlocked ? "opacity-40 cursor-not-allowed" : ""}`}
                         >

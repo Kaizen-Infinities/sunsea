@@ -180,7 +180,7 @@ const BalanceSheetPage: React.FC = () => {
   const drillItem = useCallback((code: string) => {
     const l = ledgerByCode.get(code);
     if (!l) return;
-    navigate(`/accounts/ledger-statement?fmt=std&mode=one&acc=${l.id}&from=${startDate}&to=${endDate}`);
+    navigate(`/accounts/ledger-statement?fmt=std&mode=one&acc=${l.id}&from=${startDate}&to=${endDate}&step=options`);
   }, [navigate, ledgerByCode, startDate, endDate]);
 
   // ─── Commit / Apply (F2) ────────────────────────────────────────────
@@ -401,7 +401,7 @@ const BalanceSheetPage: React.FC = () => {
   // can walk the local modal stack (table ↔ options) instead of the
   // browser navigating away.
   return (
-    <div data-escape-guarded className="p-2 font-sans text-ink" style={{ minHeight: "calc(100vh - 100px)" }}>
+    <div data-escape-guarded className="w-full flex-1 flex flex-col min-h-0 p-2 font-sans text-ink">
       {/* Top action bar — hidden while the filter dialog is open so the
          background stays clean (matches Busy: opening the filter clears the
          screen and shows only the filter card). */}
@@ -463,8 +463,7 @@ const BalanceSheetPage: React.FC = () => {
           )}
           {view && (
             <div
-              className="bg-card border border-line rounded-md overflow-hidden shadow-sm flex flex-col"
-              style={{ height: "calc(100vh - 200px)" }}
+              className="w-full flex-1 flex flex-col bg-card rounded-2xl shadow-sm border border-line overflow-hidden min-h-0"
             >
               {/* "At the end of : date" strip */}
               <div className="px-3 py-1 border-b border-line text-[13px] text-ink-muted shrink-0">

@@ -37,14 +37,14 @@ interface LeaderboardEntry {
 const STORAGE_KEY = "sunsea_highest_production_date_filter";
 
 const getShiftLabel = (shiftId: string | null | undefined): string => {
-  if (!shiftId) return "—";
+  if (!shiftId) return "N/A";
   const up = String(shiftId).toUpperCase();
   if (up.includes("NIGHT") || up === "2" || up === "S2" || up.includes("EVENING")) return "Night Shift";
   return "Day Shift";
 };
 
 const HighestProductionLeaderboardPage: React.FC = () => {
-  // ── Load Initial Filter from LocalStorage ───────────────────────
+  // â”€â”€ Load Initial Filter from LocalStorage â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const initialFilter = useMemo(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
@@ -76,7 +76,7 @@ const HighestProductionLeaderboardPage: React.FC = () => {
   const [selectedItem, setSelectedItem] = useState<LeaderboardEntry | null>(null);
   const [showViewModal, setShowViewModal] = useState<boolean>(false);
 
-  // ── Save to LocalStorage whenever Start Date or End Date changes ─
+  // â”€â”€ Save to LocalStorage whenever Start Date or End Date changes â”€
   useEffect(() => {
     try {
       localStorage.setItem(
@@ -96,7 +96,7 @@ const HighestProductionLeaderboardPage: React.FC = () => {
     setEndDate("");
   };
 
-  // ── Fetch Leaderboard Data ──────────────────────────────────────
+  // â”€â”€ Fetch Leaderboard Data â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const fetchLeaderboard = useCallback(async () => {
     setLoading(true);
     try {
@@ -132,7 +132,7 @@ const HighestProductionLeaderboardPage: React.FC = () => {
     setShowViewModal(true);
   };
 
-  // ── Table Columns ──────────────────────────────────────────────
+  // â”€â”€ Table Columns â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const columns = useMemo<DataTableColumn<LeaderboardEntry>[]>(() => [
     {
       header: "#",
@@ -146,7 +146,7 @@ const HighestProductionLeaderboardPage: React.FC = () => {
       header: "EMP. NO",
       width: "140px",
       render: (row) => {
-        const code = row.empNo || row.empCode || "—";
+        const code = row.empNo || row.empCode || "N/A";
         return (
           <span className="font-mono font-bold text-ink text-xs sm:text-sm">
             {code}
@@ -194,8 +194,8 @@ const HighestProductionLeaderboardPage: React.FC = () => {
         {
           title: "Operator Information",
           fields: [
-            { label: "Employee Code", value: selectedItem.empNo || selectedItem.empCode || "—" },
-            { label: "Operator Name", value: selectedItem.name || selectedItem.fullName || "—" },
+            { label: "Employee Code", value: selectedItem.empNo || selectedItem.empCode || "N/A" },
+            { label: "Operator Name", value: selectedItem.name || selectedItem.fullName || "N/A" },
             { label: "Total Records Held", value: `${selectedItem.total} Products` },
           ],
         },
@@ -232,7 +232,7 @@ const HighestProductionLeaderboardPage: React.FC = () => {
                   {rec.machineName} <span className="text-ink-subtle font-mono text-[11px]">({rec.machineId})</span>
                 </td>
                 <td className="p-3 text-ink-muted">{getShiftLabel(rec.shiftId)}</td>
-                <td className="p-3 text-ink-muted font-mono">{rec.recordedDate ? formatDate(rec.recordedDate) : "—"}</td>
+                <td className="p-3 text-ink-muted font-mono">{rec.recordedDate ? formatDate(rec.recordedDate) : "N/A"}</td>
               </tr>
             ))}
           </tbody>
@@ -242,10 +242,10 @@ const HighestProductionLeaderboardPage: React.FC = () => {
   ) : null;
 
   return (
-    <div className="w-full flex-1 flex flex-col min-h-0 p-4 sm:p-5">
+    <div className="w-full flex-1 flex flex-col min-h-0 ">
       <div className="w-full flex-1 flex flex-col bg-card rounded-2xl shadow-sm border border-line overflow-hidden min-h-[calc(100vh-140px)]">
         
-        {/* ── Page Header + Start Date & End Date Filters ────────── */}
+        {/* â”€â”€ Page Header + Start Date & End Date Filters â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */}
         <div className="shrink-0 flex flex-col sm:flex-row sm:items-center justify-between gap-4 px-5 py-3.5 border-b border-line">
           <div className="flex items-center gap-2.5">
             <div className="p-2 rounded-xl bg-primary/10 text-primary border border-primary/20">
@@ -300,7 +300,7 @@ const HighestProductionLeaderboardPage: React.FC = () => {
           </div>
         </div>
 
-        {/* ── Stats Summary Bar ─────────────────────────────────── */}
+        {/* â”€â”€ Stats Summary Bar â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */}
         <div className="px-5 py-2.5 bg-card-2 border-b border-line flex items-center justify-between text-xs text-ink-muted flex-wrap gap-3">
           <div className="flex items-center gap-6 flex-wrap">
             <span className="flex items-center gap-1.5">
@@ -330,7 +330,7 @@ const HighestProductionLeaderboardPage: React.FC = () => {
                   : startDate && endDate && startDate === endDate
                   ? `Single Day (${formatDate(startDate)})`
                   : startDate && endDate
-                  ? `${formatDate(startDate)} – ${formatDate(endDate)}`
+                  ? `${formatDate(startDate)} â€“ ${formatDate(endDate)}`
                   : startDate
                   ? `From ${formatDate(startDate)}`
                   : `Until ${formatDate(endDate)}`}
@@ -339,7 +339,7 @@ const HighestProductionLeaderboardPage: React.FC = () => {
           </div>
         </div>
 
-        {/* ── DataTable ─────────────────────────────────────────── */}
+        {/* â”€â”€ DataTable â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */}
         <div className="flex-1 min-h-0 flex flex-col outline-none">
           <DataTable
             columns={columns}
@@ -347,14 +347,13 @@ const HighestProductionLeaderboardPage: React.FC = () => {
             rowKey={(item) => item.employeeId}
             loading={loading}
             emptyMessage="No highest production records found for the selected date range."
-            className="border-0 rounded-none shadow-none flex-1 flex flex-col min-h-0"
-            minHeightClassName="min-h-0 flex-1"
+            className="border-0 rounded-none shadow-none"
             onRowClick={(item) => handleOpenViewItem(item)}
           />
         </div>
       </div>
 
-      {/* ── Operator Record Details Modal (CommonViewModal) ─────── */}
+      {/* â”€â”€ Operator Record Details Modal (CommonViewModal) â”€â”€â”€â”€â”€â”€â”€ */}
       <CommonViewModal
         show={showViewModal}
         onHide={() => {
@@ -363,7 +362,7 @@ const HighestProductionLeaderboardPage: React.FC = () => {
         }}
         modalTitle="Highest Production Record Details"
         headerTitle={selectedItem ? (selectedItem.name || selectedItem.fullName || "Operator") : ""}
-        headerSubtitle={selectedItem ? `Employee Code: ${selectedItem.empNo || selectedItem.empCode || "—"}` : ""}
+        headerSubtitle={selectedItem ? `Employee Code: ${selectedItem.empNo || selectedItem.empCode || "N/A"}` : ""}
         sections={modalSections}
         customContent={modalCustomContent}
         size="xl"
@@ -373,3 +372,4 @@ const HighestProductionLeaderboardPage: React.FC = () => {
 };
 
 export default HighestProductionLeaderboardPage;
+

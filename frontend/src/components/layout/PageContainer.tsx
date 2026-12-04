@@ -17,7 +17,7 @@ import { Outlet } from "react-router-dom";
  * inside a tab wrapper and stay full-width, exactly as before.
  */
 const PageContainer = () => (
-  <div className="w-full min-w-0 my-3">
+  <div className="w-full min-w-0 pt-2 flex-1 min-h-0 overflow-hidden flex flex-col">
     <Outlet />
   </div>
 );

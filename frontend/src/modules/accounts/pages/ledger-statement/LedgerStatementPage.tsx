@@ -113,20 +113,24 @@ export const LedgerStatementPage: React.FC = () => {
       : new Set<number>(),
     from: searchParams.get("from") || "",
     to: searchParams.get("to") || "",
+    step: searchParams.get("step") || "",
   }).current;
   // Decide which panel to open on mount by walking the URL step-by-step:
   //   no fmt          → Format dialog
   //   fmt + no mode   → Mode dialog (Standard) OR Options (T-Format)
+  //   step=options    → Options dialog (with pre-filled account/dates)
   //   fmt + mode + no selection → Options dialog
   //   fmt + mode + selection    → Table
   const initialStep: "format" | "mode" | "options" | "table" = (() => {
     if (!urlSeed.fmtRaw) return "format";
     if (urlSeed.fmt === "t-format") {
       // T-Format skips the Mode dialog; needs acc to render.
+      if (urlSeed.step === "options") return "options";
       return urlSeed.acc ? "table" : "options";
     }
     // Standard flow
     if (!urlSeed.modeRaw) return "mode";
+    if (urlSeed.step === "options") return "options";
     const selectionReady =
       (urlSeed.mode === "one" && !!urlSeed.acc) ||
       (urlSeed.mode === "group" && !!urlSeed.grp) ||
@@ -289,7 +293,7 @@ export const LedgerStatementPage: React.FC = () => {
   const defaultStartDate = isoDate(new Date(fyStartYear, 3, 1));
   const defaultEndDate = isoDate(today);
   // Options-dialog draft state (only committed to real state when OK is clicked)
-  const [draftLedgerId, setDraftLedgerId] = useState<number | null>(null);
+  const [draftLedgerId, setDraftLedgerId] = useState<number | null>(urlSeed.acc);
   const [draftGroup, setDraftGroup] = useState<string | null>(null);
   const [draftLedgerIds, setDraftLedgerIds] = useState<Set<number>>(new Set());
   const [draftStartDate, setDraftStartDate] = useState<string>(urlSeed.from || defaultStartDate);
@@ -350,14 +354,18 @@ export const LedgerStatementPage: React.FC = () => {
   }, [selectedTableRow]);
 
   // Options Dialog opens → focus the first field so the operator's keyboard
-  // is instantly on the right control. One/Group modes handle it via native
-  // autoFocus; All mode has no picker so we focus Starting Date; Selected
-  // mode has its own auto-focused hidden search input.
+  // is instantly on the right control. One mode with no account focuses
+  // Select Account (via autoFocus); One mode with a pre-filled account
+  // (e.g. report drill-down) and All mode focus Starting Date directly.
+  const draftLedgerIdRef = useRef<number | null>(draftLedgerId);
+  useEffect(() => { draftLedgerIdRef.current = draftLedgerId; }, [draftLedgerId]);
   useEffect(() => {
     if (!showOptionsDialog) return;
-    if (viewMode !== "all") return;
+    if (viewMode !== "all" && !(viewMode === "one" && draftLedgerIdRef.current)) return;
     requestAnimationFrame(() => {
-      document.querySelector<HTMLInputElement>('input[name="draftStartDate"]')?.focus();
+      const el = document.querySelector<HTMLInputElement>('input[name="draftStartDate"]');
+      el?.focus();
+      el?.select?.();
     });
   }, [showOptionsDialog, viewMode]);
 
@@ -579,9 +587,12 @@ export const LedgerStatementPage: React.FC = () => {
   // /ledger-statement/merged does NOT remount this component, so the
   // dialog state initializers only run once at first mount and end up
   // showing the wrong panel after a sidebar switch. Watch `isMerged`
-  // and re-open the correct entry dialog (Merged → Merged Ledger,
-  // Account-Wise → Format) whenever the route flips.
+  // changes (skipping initial mount so URL-seeded state is preserved)
+  // and re-open the correct entry dialog whenever the route flips.
+  const prevIsMergedRef = useRef(isMerged);
   useEffect(() => {
+    if (prevIsMergedRef.current === isMerged) return;
+    prevIsMergedRef.current = isMerged;
     if (isMerged) {
       setShowFormatDialog(false);
       setShowModeDialog(false);
@@ -658,6 +669,7 @@ export const LedgerStatementPage: React.FC = () => {
           : null,
       from: draftStartDate || null,
       to: draftEndDate || null,
+      step: null,
     });
   }, [
     viewMode,
@@ -947,7 +959,7 @@ export const LedgerStatementPage: React.FC = () => {
     // `data-escape-guarded` opts this page OUT of the global Esc→back
     // shortcut so our own multi-panel Esc chain (Format → Mode → Options
     // → Table) can walk the local stack instead of the browser leaving.
-    <div data-escape-guarded className="p-3 font-sans text-ink relative" style={{ minHeight: "calc(100vh - 100px)" }}>
+    <div data-escape-guarded className="w-full flex-1 flex flex-col min-h-0 p-3 font-sans text-ink relative">
       {/* Merged Ledger picker — Busy's "Merged Ledger !" modal. Only shown
          when navigating to /accounts/ledger-statement/merged. Skips the
          Format + Mode dialogs and offers Group / Selected only. */}
@@ -1258,7 +1270,7 @@ export const LedgerStatementPage: React.FC = () => {
                   <label className="col-span-4 text-ink-subtle font-semibold">Select Account *</label>
                   <div className="col-span-8">
                     <LedgerSearchInput
-                      autoFocus
+                      autoFocus={!draftLedgerId}
                       value={draftLedgerId ? String(draftLedgerId) : ""}
                       ledgers={ledgers}
                       onChange={(v) => setDraftLedgerId(v ? parseInt(v, 10) : null)}

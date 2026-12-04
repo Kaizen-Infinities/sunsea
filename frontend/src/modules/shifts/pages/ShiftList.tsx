@@ -19,9 +19,8 @@ import ExportCSVButton from "../../../components/ui/ExportCSVButton/ExportCSVBut
 import type { Shift } from "../../../features/shifts/types";
 import { shiftService } from "../../../services/shiftService";
 import { usePermission } from "../../../hooks/usePermission";
-import { useListCache } from "../../../hooks/useListCache";
+import { useInfiniteList } from "../../../hooks/useInfiniteList";
 
-const ITEMS_PER_PAGE = 15;
 const SORT_STORAGE_KEY = "sunsea_shift_sort_name";
 type SortOrder = "default" | "asc" | "desc";
 
@@ -71,7 +70,6 @@ const ShiftList: React.FC = () => {
     const canExportShift = can("shifts.export");
 
     const [searchTerm, setSearchTerm] = useState("");
-    const [currentPage, setCurrentPage] = useState(1);
 
     const [showViewModal, setShowViewModal] = useState(false);
     const [selectedItem, setSelectedItem] = useState<Shift | null>(null);
@@ -97,7 +95,6 @@ const ShiftList: React.FC = () => {
             try { localStorage.setItem(SORT_STORAGE_KEY, next); } catch (_) {}
             return next;
         });
-        setCurrentPage(1);
     }, []);
 
     useEffect(() => {
@@ -119,25 +116,23 @@ const ShiftList: React.FC = () => {
         return () => clearTimeout(handler);
     }, [searchTerm]);
 
-    const cacheKey = `shifts:list:${currentPage}:${ITEMS_PER_PAGE}:${debouncedSearch}:${sortOrder}`;
-
-    const fetcher = useCallback(async (_signal: AbortSignal) => {
-        const res = await shiftService.fetchAll({
-            page: currentPage,
-            limit: ITEMS_PER_PAGE,
-            search: debouncedSearch || undefined,
-            sortBy: sortOrder !== "default" ? "shiftName" : undefined,
-            sortOrder: sortOrder !== "default" ? sortOrder : undefined,
-        });
-        const list = Array.isArray(res) ? res : (res?.data || []);
-        const total = Array.isArray(res) ? res.length : (res?.total ?? list.length);
-        return { data: list, total };
-    }, [currentPage, debouncedSearch, sortOrder]);
-
-    const { data, total, loading, refresh } = useListCache<Shift>({
-        cacheKey,
+    const { items: data, total, loading, loadingMore, hasMore, loadMore, refresh } = useInfiniteList<Shift>({
+        fetcher: useCallback((page: number, pageSize: number) =>
+            shiftService.fetchAll({
+                page,
+                limit: pageSize,
+                search: debouncedSearch || undefined,
+                sortBy: sortOrder !== "default" ? "shiftName" : undefined,
+                sortOrder: sortOrder !== "default" ? sortOrder : undefined,
+            }).then((res: any) => {
+                const list = Array.isArray(res) ? res : (res?.data || []);
+                const totalCount = Array.isArray(res) ? res.length : (res?.total ?? list.length);
+                return { data: list, total: totalCount };
+            }),
+            [debouncedSearch, sortOrder]
+        ),
+        resetKey: `${debouncedSearch}:${sortOrder}`,
         socketModule: "shift",
-        fetcher,
     });
 
     usePageShortcuts({
@@ -153,7 +148,6 @@ const ShiftList: React.FC = () => {
 
     const handleSearch = (e: React.ChangeEvent<HTMLInputElement>) => {
         setSearchTerm(e.target.value);
-        setCurrentPage(1);
     };
 
     const fetchShiftsForExport = useCallback(async () => {
@@ -165,8 +159,6 @@ const ShiftList: React.FC = () => {
         return Array.isArray(res) ? res : (res?.data || []);
     }, [debouncedSearch, sortOrder]);
 
-    const totalPages = Math.ceil((total || 0) / ITEMS_PER_PAGE);
-    const startIndex = (currentPage - 1) * ITEMS_PER_PAGE;
     const paginatedData = data;
 
     const { focusedIndex, setFocusedIndex } = useTableKeyboardNav({
@@ -183,7 +175,7 @@ const ShiftList: React.FC = () => {
             { header: "Shift Name", accessor: (item: any) => item.shiftName },
             { header: "Start Time", accessor: (item: any) => formatTime12h(item.startTime) },
             { header: "End Time", accessor: (item: any) => formatTime12h(item.endTime) },
-            { header: "Break Duration", accessor: (item: any) => (item.breakDuration ? `${item.breakDuration} mins` : "—") },
+            { header: "Break Duration", accessor: (item: any) => (item.breakDuration ? `${item.breakDuration} mins` : "N/A") },
             { header: "Working Hours", accessor: (item: any) => calculateWorkingHours(item.startTime, item.endTime, item.breakDuration) },
             { header: "Status", accessor: (item: any) => (item.isActive ? "ACTIVE" : "INACTIVE") },
         ];
@@ -235,13 +227,11 @@ const ShiftList: React.FC = () => {
     };
 
     return (
-        <div>
-            <div>
-
-                <div className="max-w-[1024px] xl:mr-auto bg-card rounded-2xl shadow-sm border border-line overflow-visible">
-                    {/* Page Header */}
-                    <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 px-3.5 sm:px-5 py-3 border-b border-line">
-                        <div className="flex items-center justify-between gap-2.5 w-full lg:w-auto">
+        <div className="w-full">
+            <div className="w-full bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
+                {/* Page Header */}
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 px-3.5 sm:px-5 py-3 border-b border-line shrink-0">
+                    <div className="flex items-center justify-between gap-2.5 w-full lg:w-auto">
                             <h2 className="text-sm min-[992px]:text-base font-bold text-ink flex items-center gap-2">
                                 Shift Management
                                 <span className="px-2 min-[992px]:px-2.5 py-0.5 rounded-full text-[11px] min-[992px]:text-xs font-bold bg-slate-800 text-white shadow-xs dark:bg-slate-800/90 dark:text-slate-200 dark:border dark:border-slate-700/60">
@@ -304,7 +294,7 @@ const ShiftList: React.FC = () => {
                         ref={tableRef}
                         tabIndex={0}
                         data-table-nav
-                        className="p-0 overflow-hidden rounded-b-2xl outline-none"
+                        className="flex-1 min-h-0 flex flex-col"
                     >
                         <DataTable
                             data={paginatedData}
@@ -313,17 +303,12 @@ const ShiftList: React.FC = () => {
                             emptyMessage="No shifts found."
                             rowClassName={(_row, index) => index === focusedIndex ? "bg-primary/8" : ""}
                             onRowClick={(item, index) => { setFocusedIndex(index); tableRef.current?.focus({ preventScroll: true }); handleOpenView(item); }}
-                            pagination={
-                                totalPages > 1
-                                        ? {
-                                            currentPage,
-                                            totalPages,
-                                            onPageChange: (page) => setCurrentPage(page),
-                                        }
-                                        : undefined
-                                }
+                            onLoadMore={loadMore}
+                            loadingMore={loadingMore}
+                            hasMore={hasMore}
+                            className="border-0 rounded-none shadow-none"
                                 columns={[
-                                    { header: "#", width: "60px", render: (_item, index) => startIndex + index + 1, align: "center" },
+                                    { header: "#", width: "60px", render: (_item, index) => index + 1, align: "center" },
                                     { header: "SHIFT CODE", accessor: "shiftCode" },
                                     {
                                         header: "SHIFT NAME",
@@ -409,8 +394,8 @@ const ShiftList: React.FC = () => {
                     confirmVariant="danger"
                 />
             </div>
-        </div>
     );
 };
 
 export default ShiftList;
+

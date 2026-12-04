@@ -433,9 +433,9 @@ const ReceiptVoucherPage: React.FC = () => {
   const preAmountCols = 2 + (applied.showReceiptMode ? 1 : 0) + 1;
 
   return (
-    <div data-escape-guarded className="p-3 space-y-2 w-full max-w-7xl">
+    <div data-escape-guarded className="w-full flex-1 flex flex-col min-h-0 p-3 sm:p-5">
       {/* Header bar */}
-      <div className="bg-card rounded-md border border-line px-3 py-1.5 flex flex-wrap items-center gap-2 shadow-sm">
+      <div className="bg-card rounded-md border border-line px-3 py-1.5 flex flex-wrap items-center gap-2 shadow-sm shrink-0">
         <h1 className="text-[13px] font-bold text-ink flex items-center gap-2 mr-2">
           <FaReceipt className="text-emerald-500 text-[13px]" /> Receipt Register
           {refreshing && <FaSync className="animate-spin text-emerald-500 text-[13px]" />}
@@ -473,8 +473,7 @@ const ReceiptVoucherPage: React.FC = () => {
 
       {/* Spreadsheet-style table */}
       <div
-        className="bg-card border border-line rounded-md overflow-hidden shadow-sm flex flex-col"
-        style={{ height: "calc(100vh - 240px)" }}
+        className="w-full flex-1 flex flex-col bg-card border border-line rounded-md overflow-hidden shadow-sm min-h-0"
       >
         {vouchers.length === 0 ? (
           <div className="p-8 text-center text-xs text-ink-subtle">
@@ -632,7 +631,7 @@ const ReceiptVoucherPage: React.FC = () => {
         )}
 
         {/* Busy-style status bar */}
-        <div className="border-t border-line bg-card-2/60 px-3 py-1 flex items-center justify-between text-[13px] font-mono text-ink-subtle">
+        <div className="border-t border-line bg-card-2/60 px-3 py-1 flex items-center justify-between text-[13px] font-mono text-ink-subtle shrink-0">
           <div className="flex gap-4">
             <span>
               Entry No: <b className="text-ink">{vouchers.length > 0 ? 1 : 0} / {vouchers.length}</b>
