@@ -13,7 +13,7 @@ import CommonConfirmModal from "../../../components/ui/CommonConfirmModal/Common
 import FilterPopover from "../../../components/ui/FilterPopover/FilterPopover";
 import SelectInput from "../../../components/form/SelectInput/SelectInput";
 import { usePermission } from "../../../hooks/usePermission";
-import { useListCache } from "../../../hooks/useListCache";
+import { useInfiniteList } from "../../../hooks/useInfiniteList";
 import StatusBadge from "../../../components/ui/StatusBadge/Badge";
 import DataTable, { type DataTableColumn } from "../../../components/ui/table/DataTable";
 import { departmentService } from "../../../services/departmentService";
@@ -22,7 +22,6 @@ import { employeeService } from "../../../services/employeeService";
 import ExportCSVButton from "../../../components/ui/ExportCSVButton/ExportCSVButton";
 import { formatDate } from "../../../utils/dateUtils";
 
-const ITEMS_PER_PAGE = 15;
 const SORT_FIELD_KEY = "sunsea_employee_sort_field";
 const SORT_ORDER_KEY = "sunsea_employee_sort_order";
 
@@ -47,10 +46,9 @@ const Employeelist: React.FC = () => {
   const canDelete = can("employees.delete");
   const canExport = can("employees.export");
 
-  const [currentPage, setCurrentPage] = useState(1);
   const [searchTerm, setSearchTerm] = useState("");
 
-  // ── Sort state with localStorage persistence ─────────────────────────────
+  // â”€â”€ Sort state with localStorage persistence â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const [sortField, setSortField] = useState<SortField>(() => {
     try {
       const saved = localStorage.getItem(SORT_FIELD_KEY);
@@ -98,7 +96,6 @@ const Employeelist: React.FC = () => {
         } catch (_) {}
       }
     }
-    setCurrentPage(1);
   }, [sortField, sortOrder]);
 
   // F6 / Alt+S direct listener for Name sort shortcut
@@ -169,30 +166,27 @@ const Employeelist: React.FC = () => {
     }).catch(() => { });
   }, []);
 
-  const cacheKey = `employees:list:${currentPage}:${ITEMS_PER_PAGE}:${debouncedSearch}:${appliedRoleId}:${appliedDeptId}:${appliedStatus}:${sortField}:${sortOrder}`;
-
-  // Fetch employees (cached, backend-sorted across total records)
-  const fetcher = useCallback(async (_signal: AbortSignal) => {
-    const res = await employeeService.fetchAll({
-      page: currentPage,
-      limit: ITEMS_PER_PAGE,
-      search: debouncedSearch || undefined,
-      roleId: appliedRoleId || undefined,
-      departmentId: appliedDeptId || undefined,
-      status: appliedStatus || undefined,
-      includeDrafts: true,
-      sortBy: sortOrder !== "default" && sortField ? sortField : undefined,
-      sortOrder: sortOrder !== "default" ? sortOrder : undefined,
-    });
-    const list = Array.isArray(res) ? res : (res?.employees || res?.data || []);
-    const total = Array.isArray(res) ? res.length : (res?.total ?? list.length);
-    return { data: list, total };
-  }, [currentPage, debouncedSearch, appliedRoleId, appliedDeptId, appliedStatus, sortField, sortOrder]);
-
-  const { data: employees, total, loading, refresh } = useListCache<any>({
-    cacheKey,
+  const { items: employees, total, loading, loadingMore, hasMore, loadMore, refresh } = useInfiniteList<any>({
+    fetcher: useCallback((page: number, pageSize: number) =>
+      employeeService.fetchAll({
+        page,
+        limit: pageSize,
+        search: debouncedSearch || undefined,
+        roleId: appliedRoleId || undefined,
+        departmentId: appliedDeptId || undefined,
+        status: appliedStatus || undefined,
+        includeDrafts: true,
+        sortBy: sortOrder !== "default" && sortField ? sortField : undefined,
+        sortOrder: sortOrder !== "default" ? sortOrder : undefined,
+      }).then((res: any) => {
+        const list = Array.isArray(res) ? res : (res?.employees || res?.data || []);
+        const totalCount = Array.isArray(res) ? res.length : (res?.total ?? list.length);
+        return { data: list, total: totalCount };
+      }),
+      [debouncedSearch, appliedRoleId, appliedDeptId, appliedStatus, sortField, sortOrder]
+    ),
+    resetKey: `${debouncedSearch}:${appliedRoleId}:${appliedDeptId}:${appliedStatus}:${sortField}:${sortOrder}`,
     socketModule: "employee",
-    fetcher,
   });
 
   usePageShortcuts({
@@ -206,11 +200,9 @@ const Employeelist: React.FC = () => {
     },
   });
 
-  const totalPages = Math.ceil((total || 0) / ITEMS_PER_PAGE);
-  const startIndex = (currentPage - 1) * ITEMS_PER_PAGE;
   const paginatedEmployees = employees;
 
-  // ── Table keyboard navigation ─────────────────────────────────────────────
+  // â”€â”€ Table keyboard navigation â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const { focusedIndex, setFocusedIndex } = useTableKeyboardNav({
     count: paginatedEmployees.length,
     onEnter: (i) => { const emp = paginatedEmployees[i]; if (emp && canView) handleView(emp); },
@@ -220,7 +212,6 @@ const Employeelist: React.FC = () => {
 
   const handleSearch = (e: React.ChangeEvent<HTMLInputElement>) => {
     setSearchTerm(e.target.value);
-    setCurrentPage(1);
   };
 
   const activeFilterCount = (appliedRoleId ? 1 : 0) + (appliedDeptId ? 1 : 0) + (appliedStatus ? 1 : 0);
@@ -230,13 +221,11 @@ const Employeelist: React.FC = () => {
     setAppliedRoleId(draftRoleId);
     setAppliedDeptId(draftDeptId);
     setAppliedStatus(draftStatus);
-    setCurrentPage(1);
   }, [draftRoleId, draftDeptId, draftStatus]);
 
   const handleClearFilters = useCallback(() => {
     setDraftRoleId(""); setDraftDeptId(""); setDraftStatus("");
     setAppliedRoleId(""); setAppliedDeptId(""); setAppliedStatus("");
-    setCurrentPage(1);
   }, []);
 
   const handleView = useCallback((employee: any) => {
@@ -274,23 +263,23 @@ const Employeelist: React.FC = () => {
     const columns = [
       { header: "Employee Code", accessor: (emp: any) => emp.empCode },
       { header: "Employee Name", accessor: (emp: any) => emp.fullName },
-      { header: "Mobile", accessor: (emp: any) => emp.mobile || "—" },
-      { header: "Role", accessor: (emp: any) => emp.role?.name || emp.user?.role?.name || "—" },
-      { header: "Department", accessor: (emp: any) => emp.department?.name || "—" },
-      { header: "Employee Category", accessor: (emp: any) => emp.employeeCategory ? emp.employeeCategory.replace("_", " ").replace(/\b\w/g, (c: string) => c.toUpperCase()) : "—" },
+      { header: "Mobile", accessor: (emp: any) => emp.mobile || "N/A" },
+      { header: "Role", accessor: (emp: any) => emp.role?.name || emp.user?.role?.name || "N/A" },
+      { header: "Department", accessor: (emp: any) => emp.department?.name || "N/A" },
+      { header: "Employee Category", accessor: (emp: any) => emp.employeeCategory ? emp.employeeCategory.replace("_", " ").replace(/\b\w/g, (c: string) => c.toUpperCase()) : "N/A" },
       {
         header: "Login Account",
         accessor: (emp: any) =>
           emp.user ? (emp.user.status === "active" ? "Enabled" : emp.user.status?.toUpperCase() || "Disabled") : "No Login",
       },
-      { header: "Status", accessor: (emp: any) => (emp.status ? emp.status.toUpperCase() : "—") },
+      { header: "Status", accessor: (emp: any) => (emp.status ? emp.status.toUpperCase() : "N/A") },
       {
         header: "Status Date",
         accessor: (emp: any) => {
           const rawStatus = (emp.status || "").toLowerCase();
-          if (rawStatus === "active") return "—";
+          if (rawStatus === "active") return "N/A";
           const d = emp.statusChangedAt || emp.updatedAt || emp.createdAt;
-          return d ? formatDate(d) : "—";
+          return d ? formatDate(d) : "N/A";
         },
       },
     ];
@@ -306,7 +295,7 @@ const Employeelist: React.FC = () => {
       width: "50px",
       align: "center",
       render: (_, index) => (
-        <span className="text-ink-subtle font-mono text-xs">{String(startIndex + index + 1).padStart(2, '0')}</span>
+        <span className="text-ink-subtle font-mono text-xs">{String(index + 1).padStart(2, '0')}</span>
       ),
     },
     {
@@ -359,8 +348,8 @@ const Employeelist: React.FC = () => {
         </button>
       ),
     },
-    { header: "Mobile", width: "130px", render: (emp) => emp.mobile || "—" },
-    { header: "Role", width: "130px", render: (emp) => emp.role?.name || emp.user?.role?.name || "—" },
+    { header: "Mobile", width: "130px", render: (emp) => emp.mobile || "N/A" },
+    { header: "Role", width: "130px", render: (emp) => emp.role?.name || emp.user?.role?.name || "N/A" },
     {
       header: "Login Account",
       width: "150px",
@@ -426,10 +415,10 @@ const Employeelist: React.FC = () => {
   ];
 
   return (
-    <div>
-      <div className="max-w-[1024px] xl:mr-auto bg-card rounded-2xl shadow-sm border border-line overflow-visible">
+    <div className="w-full">
+      <div className="w-full bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
         {/* Page Header */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 px-3.5 sm:px-5 py-3 border-b border-line">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 px-3.5 sm:px-5 py-3 border-b border-line shrink-0">
           <div className="flex items-center justify-between gap-2.5 w-full lg:w-auto">
             <h2 className="text-sm min-[992px]:text-base font-bold text-ink flex items-center gap-2">
               Employee Management
@@ -512,12 +501,12 @@ const Employeelist: React.FC = () => {
           </div>
         </div>
 
-        {/* Table — data-table-nav lets F3-exit restore focus here */}
+        {/* Table N/A data-table-nav lets F3-exit restore focus here */}
         <div
           ref={tableRef}
           tabIndex={0}
           data-table-nav
-          className="p-0 overflow-hidden rounded-b-2xl outline-none"
+          className="flex-1 min-h-0 flex flex-col"
         >
           <DataTable
             data={paginatedEmployees}
@@ -532,12 +521,11 @@ const Employeelist: React.FC = () => {
               tableRef.current?.focus({ preventScroll: true });
               if (canView) handleView(emp);
             }}
-            pagination={
-              totalPages > 1
-                ? { currentPage, totalPages, onPageChange: setCurrentPage }
-                : undefined
-            }
+            onLoadMore={loadMore}
+            loadingMore={loadingMore}
+            hasMore={hasMore}
             columns={columns}
+            className="border-0 rounded-none shadow-none"
           />
         </div>
       </div>
@@ -556,3 +544,4 @@ const Employeelist: React.FC = () => {
 };
 
 export default Employeelist;
+

@@ -197,7 +197,7 @@ const ProfitLossPage: React.FC = () => {
   const drillItem = useCallback((code: string) => {
     const l = ledgerByCode.get(code);
     if (!l) return;
-    navigate(`/accounts/ledger-statement?fmt=std&mode=one&acc=${l.id}&from=${startDate}&to=${endDate}`);
+    navigate(`/accounts/ledger-statement?fmt=std&mode=one&acc=${l.id}&from=${startDate}&to=${endDate}&step=options`);
   }, [navigate, ledgerByCode, startDate, endDate]);
 
   // ─── Commit / F2 / Esc ──────────────────────────────────────────
@@ -320,12 +320,17 @@ const ProfitLossPage: React.FC = () => {
     });
   }, []);
 
-  type FlatRow = { kind: "section" | "item" | "total" | "sub"; name: string; balance: number; sign?: "dr" | "cr"; code?: string };
+  type FlatRow = { kind: "section" | "item" | "total" | "sub" | "blank"; name: string; balance: number; sign?: "dr" | "cr"; code?: string };
   const { leftRows, rightRows } = useMemo(() => {
     if (!view) return { leftRows: [] as FlatRow[], rightRows: [] as FlatRow[] };
 
     const L: FlatRow[] = [];
     const R: FlatRow[] = [];
+
+    const padSides = () => {
+      while (L.length < R.length) L.push({ kind: "blank", name: "", balance: 0 });
+      while (R.length < L.length) R.push({ kind: "blank", name: "", balance: 0 });
+    };
 
     const emitBucket = (arr: FlatRow[], groups: Bucket[], side: Side) => {
       for (const g of groups) {
@@ -346,7 +351,8 @@ const ProfitLossPage: React.FC = () => {
     emitBucket(R, view.tradingCrGroups, "R");
     if (view.grossProfit < 0) R.push({ kind: "sub", name: "Gross Loss", balance: -view.grossProfit });
 
-    // Trading totals row on both sides
+    // Trading totals row on both sides (pad shorter side so Total aligns on the same row)
+    padSides();
     L.push({ kind: "total", name: "Total", balance: view.tradingDrClosingTotal });
     R.push({ kind: "total", name: "Total", balance: view.tradingCrClosingTotal });
 
@@ -358,7 +364,8 @@ const ProfitLossPage: React.FC = () => {
     if (view.netProfit > 0) L.push({ kind: "sub", name: "Nett Profit", balance: view.netProfit });
     if (view.netProfit < 0) R.push({ kind: "sub", name: "Nett Loss", balance: -view.netProfit });
 
-    // Final totals
+    // Final totals (pad shorter side so Total aligns on the same row)
+    padSides();
     L.push({ kind: "total", name: "Total", balance: view.pnlDrClosingTotal });
     R.push({ kind: "total", name: "Total", balance: view.pnlCrClosingTotal });
 
@@ -425,10 +432,10 @@ const ProfitLossPage: React.FC = () => {
       const L = leftRows[i];
       const R = rightRows[i];
       lines.push([
-        L ? L.name : "",
-        L ? formatAmount(L.balance / options.scaleFactor) : "",
-        R ? R.name : "",
-        R ? formatAmount(R.balance / options.scaleFactor) : "",
+        L && L.kind !== "blank" ? L.name : "",
+        L && L.kind !== "blank" ? formatAmount(L.balance / options.scaleFactor) : "",
+        R && R.kind !== "blank" ? R.name : "",
+        R && R.kind !== "blank" ? formatAmount(R.balance / options.scaleFactor) : "",
       ]);
     }
     const csv = lines.map((r) => r.join(",")).join("\n");
@@ -445,7 +452,7 @@ const ProfitLossPage: React.FC = () => {
   // `data-escape-guarded` opts this page OUT of the global Esc→back
   // shortcut so our own Esc handler owns the local modal-stack nav.
   return (
-    <div data-escape-guarded className="p-2 font-sans text-ink" style={{ minHeight: "calc(100vh - 100px)" }}>
+    <div data-escape-guarded className="w-full flex-1 flex flex-col min-h-0 p-2 font-sans text-ink">
       {/* Top action bar — hidden while filter dialog is open. */}
       {!showOptionsDialog && (
       <div className="bg-card rounded border border-line px-3 py-1.5 mb-2 flex items-center gap-3">
@@ -505,8 +512,7 @@ const ProfitLossPage: React.FC = () => {
           )}
           {view && (
             <div
-              className="bg-card border border-line rounded-md overflow-hidden shadow-sm flex flex-col"
-              style={{ height: "calc(100vh - 200px)" }}
+              className="w-full flex-1 flex flex-col bg-card rounded-2xl shadow-sm border border-line overflow-hidden min-h-0"
             >
               {/* "For the period ending" strip */}
               <div className="px-3 py-1 border-b border-line text-[13px] text-ink-muted shrink-0">
@@ -586,7 +592,7 @@ const ProfitLossPage: React.FC = () => {
                                       <span className="text-[9px] opacity-60">{expandedGroups.L.has(L.name) ? "▼" : "▶"}</span>
                                       {L.name}
                                     </span>
-                                  ) : L.name}
+                                  ) : (L.name || "\u00A0")}
                                 </td>
                                 <td
                                   onClick={onLClick}
@@ -617,7 +623,7 @@ const ProfitLossPage: React.FC = () => {
                                       <span className="text-[9px] opacity-60">{expandedGroups.R.has(R.name) ? "▼" : "▶"}</span>
                                       {R.name}
                                     </span>
-                                  ) : R.name}
+                                  ) : (R.name || "\u00A0")}
                                 </td>
                                 <td
                                   onClick={onRClick}

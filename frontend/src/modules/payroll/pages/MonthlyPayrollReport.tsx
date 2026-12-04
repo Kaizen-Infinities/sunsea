@@ -940,9 +940,9 @@ const MonthlyPayrollReport: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen p-6 space-y-5">
+    <div className="w-full flex-1 flex flex-col min-h-0 p-4 sm:p-5 space-y-5">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 shrink-0">
         <div>
           <h1 className="text-2xl font-bold text-text-primary">Monthly Payroll Report</h1>
           <p className="text-sm text-text-secondary mt-0.5">
@@ -1026,7 +1026,7 @@ const MonthlyPayrollReport: React.FC = () => {
 
       {/* Variance alert */}
       {varianceCount > 0 && (
-        <div className="flex items-start gap-3 p-4 bg-red-50 border border-red-300 rounded-lg text-sm text-red-800">
+        <div className="flex items-start gap-3 p-4 bg-red-50 border border-red-300 rounded-lg text-sm text-red-800 shrink-0">
           <AlertTriangle size={16} className="shrink-0 mt-0.5" />
           <div>
             <span className="font-bold">
@@ -1043,7 +1043,7 @@ const MonthlyPayrollReport: React.FC = () => {
       )}
 
       {/* View toggle */}
-      <div className="flex justify-center">
+      <div className="flex justify-center shrink-0">
         <div className="inline-flex rounded-xl border-2 border-border overflow-hidden shadow-sm flex-wrap">
           {([
             ['ALL', `All Employees (${allResults.length})`],
@@ -1063,8 +1063,8 @@ const MonthlyPayrollReport: React.FC = () => {
       </div>
 
       {/* Main table — full width with native dark/light app theme */}
-      <div className="bg-card rounded-xl border border-border shadow-sm overflow-hidden flex flex-col">
-        <div className="overflow-x-auto min-h-[350px] max-h-[calc(100vh-320px)]">
+      <div className="bg-card rounded-xl border border-border shadow-sm overflow-hidden flex flex-col flex-1 min-h-0">
+        <div className="overflow-x-auto flex-1 min-h-0">
           <table className="w-full text-left border-collapse min-w-[1300px]">
             <thead className="sticky top-0 z-10">
               <tr className="bg-card-2 text-text-secondary border-b border-border font-bold text-xs uppercase tracking-wider select-none shadow-sm">
@@ -1368,9 +1368,9 @@ const MonthlyPayrollReport: React.FC = () => {
         )}
 
       {/* Summary Panel — below table as stat cards */}
-      <div className="space-y-4">
+      <div className="space-y-4 shrink-0">
         {/* Row 1: Headcount + Financials */}
-        <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5 gap-4">
+        <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5 gap-4 shrink-0">
           <div className="bg-card rounded-xl border border-border shadow-sm p-4 flex flex-col gap-2">
             <div className="flex items-center gap-2 text-text-muted">
               <Users size={15} />

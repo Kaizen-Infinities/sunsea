@@ -8,7 +8,7 @@ import {
 import { useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
 
-import { useListCache, markStaleByPrefix } from "../../../hooks/useListCache";
+import { useInfiniteList } from "../../../hooks/useInfiniteList";
 import { stockAdjustmentService } from "../../../services/stockAdjustmentService";
 import { usePermission } from "../../../hooks/usePermission";
 
@@ -23,8 +23,6 @@ import DatePickerCalendar from "../../../components/ui/DatePickerCalendar/DatePi
 import SelectInput from "../../../components/form/SelectInput/SelectInput";
 import StatusBadge from "../../../components/ui/StatusBadge/Badge";
 import { formatDate } from "../../../utils/dateUtils";
-
-const ITEMS_PER_PAGE = 15;
 
 const ADJUSTMENT_TYPE_LABELS: Record<string, string> = {
   PRODUCTION_MATERIAL_ISSUE: "Prod. Material Issue",
@@ -71,7 +69,7 @@ const getReasonLabel = (reasonStr?: string) => {
 
 const getAdjustmentDisplayReason = (item: any) => {
   const firstItem = item.items?.[0];
-  
+
   if (firstItem?.remarks && firstItem.remarks.trim()) {
     const parts = firstItem.remarks.trim().split(" - ");
     return parts[0];
@@ -90,7 +88,7 @@ const getAdjustmentDisplayReason = (item: any) => {
     return getReasonLabel(item.reason.trim());
   }
 
-  return "—";
+  return "N/A";
 };
 
 const getStockAdjustmentTypeInfo = (item: any) => {
@@ -103,7 +101,7 @@ const getStockAdjustmentTypeInfo = (item: any) => {
   if (diff > 0) {
     return { label: "Stock Increase", variant: "success" };
   }
-  
+
   if (
     type === "STOCK_DECREASE" ||
     type === "DAMAGE" ||
@@ -112,7 +110,7 @@ const getStockAdjustmentTypeInfo = (item: any) => {
   ) {
     return { label: "Stock Decrease", variant: "danger" };
   }
-  
+
   return { label: "Stock Increase", variant: "success" };
 };
 
@@ -193,8 +191,6 @@ const getItemPrimaryUom = (item: any) => {
   return "";
 };
 
-const SA_CACHE_PREFIX = "stockAdjustments:";
-
 const StockAdjustmentList: React.FC = () => {
   const navigate = useNavigate();
   const { can } = usePermission();
@@ -208,7 +204,6 @@ const StockAdjustmentList: React.FC = () => {
   const [source, setSource] = useState("");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
-  const [currentPage, setCurrentPage] = useState(1);
 
   // Draft filter states for popover
   const [draftStatus, setDraftStatus] = useState("");
@@ -219,36 +214,34 @@ const StockAdjustmentList: React.FC = () => {
   const hasActiveFilters = !!(status || source || dateFrom || dateTo);
   const activeFilterCount = [status, source, dateFrom, dateTo].filter(Boolean).length;
 
-  // Debounce search — 300 ms
+  // Debounce search N/A 300 ms
   useEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedSearch(searchTerm);
-      setCurrentPage(1);
     }, 300);
     return () => clearTimeout(timer);
   }, [searchTerm]);
 
-  const cacheKey = `${SA_CACHE_PREFIX}${currentPage}:${ITEMS_PER_PAGE}:${debouncedSearch}:${status}:${source}:${dateFrom}:${dateTo}`;
-
-  const fetcher = useCallback(async (_signal: AbortSignal) => {
-    const res = await stockAdjustmentService.fetchAll({
-      search: debouncedSearch,
-      status,
-      source,
-      dateFrom,
-      dateTo,
-      page: currentPage,
-      limit: ITEMS_PER_PAGE,
-    });
-    const list = Array.isArray(res) ? res : (res.data || []);
-    const tot = Array.isArray(res) ? res.length : (res.meta?.total || res.total || list.length);
-    return { data: list, total: tot };
-  }, [debouncedSearch, status, source, dateFrom, dateTo, currentPage]);
-
-  const { data, total, loading, refresh } = useListCache({
-    cacheKey,
+  const { items: data, total, loading, loadingMore, hasMore, loadMore, refresh } = useInfiniteList({
+    fetcher: useCallback((page: number, pageSize: number) =>
+      stockAdjustmentService.fetchAll({
+        search: debouncedSearch,
+        status,
+        source,
+        dateFrom,
+        dateTo,
+        page,
+        limit: pageSize,
+      }).then((res: any) => {
+        const list = Array.isArray(res) ? res : (res.data || []);
+        const tot = Array.isArray(res) ? res.length : (res.meta?.total || res.total || list.length);
+        return { data: list, total: tot };
+      }),
+      [debouncedSearch, status, source, dateFrom, dateTo]
+    ),
+    resetKey: `${debouncedSearch}:${status}:${source}:${dateFrom}:${dateTo}`,
     socketModule: "stockAdjustment",
-    fetcher,
+    enabled: can("stock-adjustments.view"),
   });
 
   usePageShortcuts({
@@ -273,7 +266,6 @@ const StockAdjustmentList: React.FC = () => {
     setSource(draftSource);
     setDateFrom(draftDateFrom);
     setDateTo(draftDateTo);
-    setCurrentPage(1);
   }, [draftStatus, draftSource, draftDateFrom, draftDateTo]);
 
   const handleClearFilters = useCallback(() => {
@@ -285,7 +277,6 @@ const StockAdjustmentList: React.FC = () => {
     setSource("");
     setDateFrom("");
     setDateTo("");
-    setCurrentPage(1);
   }, []);
 
   const handleDeleteConfirm = useCallback(async () => {
@@ -295,7 +286,6 @@ const StockAdjustmentList: React.FC = () => {
       await stockAdjustmentService.delete(deleteId);
       toast.success("Stock Adjustment deleted successfully");
       setDeleteId(null);
-      markStaleByPrefix(SA_CACHE_PREFIX);
       refresh();
     } catch (err: any) {
       toast.error(err?.response?.data?.message || "Failed to delete stock adjustment");
@@ -310,8 +300,6 @@ const StockAdjustmentList: React.FC = () => {
     </span>
   );
 
-  const totalPages = Math.ceil((total || 0) / ITEMS_PER_PAGE) || 1;
-
   const tableRef = useRef<HTMLDivElement>(null);
 
   const { focusedIndex, setFocusedIndex } = useTableKeyboardNav({
@@ -323,9 +311,9 @@ const StockAdjustmentList: React.FC = () => {
 
   return (
     <div className="w-full">
-      <div className="w-full bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
+      <div className="w-full flex-1 flex flex-col min-h-[calc(100vh-140px)] bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
         {/* Page Header */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 px-3.5 sm:px-6 py-3 sm:py-4 border-b border-line">
+        <div className="shrink-0 flex flex-col lg:flex-row lg:items-center justify-between gap-3 px-3.5 sm:px-6 py-3 sm:py-4 border-b border-line">
           <div className="flex items-center justify-between gap-2.5 w-full lg:w-auto">
             <h2 className="text-sm min-[992px]:text-base font-bold text-ink flex items-center gap-2">
               Stock Adjustments
@@ -450,7 +438,7 @@ const StockAdjustmentList: React.FC = () => {
 
         {/* Active filter chips */}
         {hasActiveFilters && (
-          <div className="flex items-center gap-2 px-6 py-2.5 border-b border-line flex-wrap">
+          <div className="shrink-0 flex items-center gap-2 px-6 py-2.5 border-b border-line flex-wrap">
             <span className="text-xs text-ink-subtle">Active filters:</span>
 
             {source && (
@@ -463,7 +451,7 @@ const StockAdjustmentList: React.FC = () => {
                 }
                 <FaTimes
                   className="cursor-pointer hover:text-indigo-200 ml-0.5"
-                  onClick={() => { setSource(""); setDraftSource(""); setCurrentPage(1); }}
+                  onClick={() => { setSource(""); setDraftSource(""); }}
                 />
               </span>
             )}
@@ -473,7 +461,7 @@ const StockAdjustmentList: React.FC = () => {
                 Status: {status}
                 <FaTimes
                   className="cursor-pointer hover:text-indigo-200 ml-0.5"
-                  onClick={() => { setStatus(""); setDraftStatus(""); setCurrentPage(1); }}
+                  onClick={() => { setStatus(""); setDraftStatus(""); }}
                 />
               </span>
             )}
@@ -483,7 +471,7 @@ const StockAdjustmentList: React.FC = () => {
                 Date: {dateFrom || "Start"} to {dateTo || "End"}
                 <FaTimes
                   className="cursor-pointer hover:text-indigo-200 ml-0.5"
-                  onClick={() => { setDateFrom(""); setDraftDateFrom(""); setDateTo(""); setDraftDateTo(""); setCurrentPage(1); }}
+                  onClick={() => { setDateFrom(""); setDraftDateFrom(""); setDateTo(""); setDraftDateTo(""); }}
                 />
               </span>
             )}
@@ -491,19 +479,18 @@ const StockAdjustmentList: React.FC = () => {
         )}
 
         {/* Table */}
-        <div ref={tableRef} tabIndex={0} data-table-nav className="outline-none">
+        <div ref={tableRef} tabIndex={0} data-table-nav className="flex-1 min-h-0 flex flex-col outline-none">
         <DataTable
           data={data || []}
           rowKey={(item) => item.id}
           loading={loading}
+          className="border-0 rounded-none shadow-none"
           emptyMessage="No stock adjustments found."
           rowClassName={(_, i) => i === focusedIndex ? "bg-primary/8" : ""}
           onRowClick={(item, i) => { setFocusedIndex(i); navigate(`/inventory/stock-adjustments/view/${item.id}`); }}
-          pagination={
-            totalPages > 1
-              ? { currentPage, totalPages, onPageChange: (page) => setCurrentPage(page) }
-              : undefined
-          }
+          onLoadMore={loadMore}
+          loadingMore={loadingMore}
+          hasMore={hasMore}
           columns={[
             {
               header: "ADJUSTMENT NO",
@@ -605,7 +592,7 @@ const StockAdjustmentList: React.FC = () => {
               width: "minmax(130px, 1fr)",
               render: (item) => {
                 const firstItem = item.items?.[0];
-                if (!firstItem || firstItem.currentQty == null) return <span className="text-ink-subtle">—</span>;
+                if (!firstItem || firstItem.currentQty == null) return <span className="text-ink-subtle">N/A</span>;
                 const qty = Number(firstItem.currentQty);
                 const primaryUom = getItemPrimaryUom(firstItem);
                 const uomStr = primaryUom ? ` ${primaryUom}` : "";
@@ -624,7 +611,7 @@ const StockAdjustmentList: React.FC = () => {
               width: "minmax(180px, 1.2fr)",
               render: (item) => {
                 const firstItem = item.items?.[0];
-                if (!firstItem || firstItem.adjustedQty == null) return <span className="text-ink-subtle">—</span>;
+                if (!firstItem || firstItem.adjustedQty == null) return <span className="text-ink-subtle">N/A</span>;
                 const qty = Number(firstItem.adjustedQty);
                 const diff = Number(firstItem.difference || 0);
                 const primaryUom = getItemPrimaryUom(firstItem);
@@ -706,3 +693,4 @@ const StockAdjustmentList: React.FC = () => {
 };
 
 export default StockAdjustmentList;
+

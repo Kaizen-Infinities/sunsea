@@ -1507,7 +1507,7 @@ const SalesOrderForm: React.FC = () => {
 
                         <div>
                             <Controller name="orderDate" control={control} render={({ field }) => (
-                                <AutocompleteInput horizontal label="Order Date" name={field.name} value={formatDate(field.value)} options={[]} required onChange={() => {}} placeholder={formatDate(field.value)} disabled />
+                                <TextInput horizontal label="Order Date" name={field.name} type="date" value={field.value ? String(field.value).split("T")[0] : ""} onChange={field.onChange} onBlur={field.onBlur} required error={errors.orderDate?.message} />
                             )} />
                         </div>
 

@@ -1,6 +1,7 @@
 import { formatDate } from "../../../../utils/dateUtils";
-import React, { useState, useEffect, useMemo, useCallback } from "react";
+import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
+import { useFormKeyboardNav } from "../../../../hooks/useFormKeyboardNav";
 import {
   FaArrowLeft,
   FaFileInvoice,
@@ -39,6 +40,8 @@ export const SupplierBreakdownPage: React.FC = () => {
   const [dateRangePreset, setDateRangePreset] = useState<string>("custom");
 
   const [activeTab, setActiveTab] = useState<"invoices" | "payments" | "statement">("invoices");
+  const filterBarRef = useRef<HTMLDivElement>(null);
+  const handleFilterKeyDown = useFormKeyboardNav(filterBarRef);
 
   // Columns & Column Toggle for Invoices tab
   const DEFAULT_INVOICE_COLUMNS = [
@@ -95,7 +98,7 @@ export const SupplierBreakdownPage: React.FC = () => {
   const supplierDetail: SupplierPayableDetail | null = supplierDetailList[0] || null;
 
   // Only show the table loader on the very first fetch (no detail yet).
-  // Once the detail has loaded, silent refreshes should not blank the tables —
+  // Once the detail has loaded, silent refreshes should not blank the tables N/A
   // the `refreshing` badge in the header already indicates background work.
   const tableLoading = loading && !supplierDetail;
 
@@ -213,7 +216,7 @@ export const SupplierBreakdownPage: React.FC = () => {
       header: "INVOICE AMOUNT",
       render: (item: any) => (
         <div className="text-right font-mono font-semibold text-ink">
-          ₹ {formatAmount(item.amount)}
+          â‚¹ {formatAmount(item.amount)}
         </div>
       ),
     },
@@ -255,7 +258,7 @@ export const SupplierBreakdownPage: React.FC = () => {
       header: "AMOUNT PAID",
       render: (item: any) => (
         <div className="text-right font-mono font-semibold text-emerald-600">
-          ₹ {formatAmount(item.amount)}
+          â‚¹ {formatAmount(item.amount)}
         </div>
       ),
     },
@@ -292,7 +295,7 @@ export const SupplierBreakdownPage: React.FC = () => {
       header: "DEBIT (DR)",
       render: (item: any) => (
         <div className="text-right font-mono text-ink-muted">
-          {item.debit > 0 ? `₹ ${formatAmount(item.debit)}` : "-"}
+          {item.debit > 0 ? `â‚¹ ${formatAmount(item.debit)}` : "-"}
         </div>
       ),
     },
@@ -300,7 +303,7 @@ export const SupplierBreakdownPage: React.FC = () => {
       header: "CREDIT (CR)",
       render: (item: any) => (
         <div className="text-right font-mono text-ink-muted">
-          {item.credit > 0 ? `₹ ${formatAmount(item.credit)}` : "-"}
+          {item.credit > 0 ? `â‚¹ ${formatAmount(item.credit)}` : "-"}
         </div>
       ),
     },
@@ -308,16 +311,16 @@ export const SupplierBreakdownPage: React.FC = () => {
       header: "RUNNING BALANCE",
       render: (item: any) => (
         <div className="text-right font-mono font-semibold text-orange-600">
-          ₹ {formatAmount(item.runningBalance)}
+          â‚¹ {formatAmount(item.runningBalance)}
         </div>
       ),
     },
   ];
 
   return (
-    <div className="p-3 space-y-3 min-h-screen font-sans text-ink">
+    <div className="w-full p-4 sm:p-5 font-sans text-ink">
       {/* COMPACT HEADER + FILTERS */}
-      <div className="bg-card rounded-lg border border-line">
+      <div className="bg-card rounded-lg border border-line shrink-0">
         <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-line">
           <div className="flex items-center gap-2 min-w-0">
             <button
@@ -356,7 +359,18 @@ export const SupplierBreakdownPage: React.FC = () => {
         </div>
 
         {/* Filter Row - single compact row */}
-        <div className="px-3 py-2 bg-card-2 flex flex-wrap items-end gap-2">
+        <div
+          ref={filterBarRef}
+          onKeyDown={(e) => {
+            if (e.key === "F2") {
+              e.preventDefault();
+              handleApplyFilters();
+              return;
+            }
+            handleFilterKeyDown(e);
+          }}
+          className="px-3 py-2 bg-card-2 flex flex-wrap items-end gap-2"
+        >
           <div className="w-[140px]">
             <label className="block mb-0.5 text-[13px] uppercase tracking-wide text-ink-subtle font-semibold">Range</label>
             <SelectInput
@@ -414,14 +428,14 @@ export const SupplierBreakdownPage: React.FC = () => {
 
       {/* COMPACT KPI CARDS */}
       {supplierDetail && (
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 shrink-0">
           <div className="bg-card border border-line rounded-lg p-3">
             <div className="flex items-center justify-between">
               <span className="text-[13px] uppercase tracking-wide font-semibold text-ink-subtle">Opening</span>
               <FaMoneyBillWave className="text-ink-muted text-xs" />
             </div>
             <div className="text-lg font-mono font-bold text-ink mt-1">
-              ₹ {formatAmount(supplierDetail.summary.openingBalance)}
+              â‚¹ {formatAmount(supplierDetail.summary.openingBalance)}
             </div>
             <div className="text-[13px] text-ink-subtle mt-0.5">Starting liability</div>
           </div>
@@ -432,7 +446,7 @@ export const SupplierBreakdownPage: React.FC = () => {
               <FaBuilding className="text-orange-600 text-xs" />
             </div>
             <div className="text-lg font-mono font-bold text-ink mt-1">
-              ₹ {formatAmount(supplierDetail.summary.totalBilled)}
+              â‚¹ {formatAmount(supplierDetail.summary.totalBilled)}
             </div>
             <div className="text-[13px] text-ink-subtle mt-0.5">GRN bills posted</div>
           </div>
@@ -443,7 +457,7 @@ export const SupplierBreakdownPage: React.FC = () => {
               <FaCheckCircle className="text-emerald-600 text-xs" />
             </div>
             <div className="text-lg font-mono font-bold text-emerald-600 mt-1">
-              ₹ {formatAmount(supplierDetail.summary.totalPaid)}
+              â‚¹ {formatAmount(supplierDetail.summary.totalPaid)}
             </div>
             <div className="text-[13px] text-ink-subtle mt-0.5">Payments settled</div>
           </div>
@@ -454,7 +468,7 @@ export const SupplierBreakdownPage: React.FC = () => {
               <FaExclamationTriangle className="text-amber-600 text-xs" />
             </div>
             <div className="text-lg font-mono font-bold text-orange-600 mt-1">
-              ₹ {formatAmount(supplierDetail.summary.closingBalance)}
+              â‚¹ {formatAmount(supplierDetail.summary.closingBalance)}
             </div>
             <div className="text-[13px] text-ink-subtle mt-0.5">Net balance due</div>
           </div>
@@ -462,8 +476,8 @@ export const SupplierBreakdownPage: React.FC = () => {
       )}
 
       {/* TABS & TABLE */}
-      <div className="bg-card rounded-lg border border-line overflow-hidden">
-        <div className="flex items-center gap-1 border-b border-line bg-card-2 px-2">
+      <div className="bg-card rounded-lg border border-line overflow-hidden flex-1 flex flex-col min-h-0">
+        <div className="flex items-center gap-1 border-b border-line bg-card-2 px-2 shrink-0">
           <button
             onClick={() => setActiveTab("invoices")}
             className={`flex items-center gap-1.5 px-3 py-2 font-semibold text-xs border-b-2 transition-colors ${
@@ -497,33 +511,42 @@ export const SupplierBreakdownPage: React.FC = () => {
         </div>
 
         {activeTab === "invoices" && (
-          <DataTable
-            columns={invoiceColumns.filter(c => typeof c.header === 'string' && visibleColumns.includes(c.header))}
-            data={invoices}
-            rowKey={(item: any) => item.id}
-            loading={tableLoading}
-            emptyMessage="No purchase invoices recorded for this supplier."
-          />
+          <div className="flex-1 min-h-0 flex flex-col">
+            <DataTable
+              columns={invoiceColumns.filter(c => typeof c.header === 'string' && visibleColumns.includes(c.header))}
+              data={invoices}
+              rowKey={(item: any) => item.id}
+              loading={tableLoading}
+              emptyMessage="No purchase invoices recorded for this supplier."
+              className="border-0 rounded-none shadow-none"
+            />
+          </div>
         )}
 
         {activeTab === "payments" && (
-          <DataTable
-            columns={paymentColumns}
-            data={payments}
-            rowKey={(item: any) => item.id}
-            loading={tableLoading}
-            emptyMessage="No payment vouchers recorded for this supplier."
-          />
+          <div className="flex-1 min-h-0 flex flex-col">
+            <DataTable
+              columns={paymentColumns}
+              data={payments}
+              rowKey={(item: any) => item.id}
+              loading={tableLoading}
+              emptyMessage="No payment vouchers recorded for this supplier."
+              className="border-0 rounded-none shadow-none"
+            />
+          </div>
         )}
 
         {activeTab === "statement" && (
-          <DataTable
-            columns={statementColumns}
-            data={statements}
-            rowKey={(item: any) => item.id}
-            loading={tableLoading}
-            emptyMessage="No ledger statement entries recorded for this supplier."
-          />
+          <div className="flex-1 min-h-0 flex flex-col">
+            <DataTable
+              columns={statementColumns}
+              data={statements}
+              rowKey={(item: any) => item.id}
+              loading={tableLoading}
+              emptyMessage="No ledger statement entries recorded for this supplier."
+              className="border-0 rounded-none shadow-none"
+            />
+          </div>
         )}
       </div>
     </div>
@@ -531,3 +554,4 @@ export const SupplierBreakdownPage: React.FC = () => {
 };
 
 export default SupplierBreakdownPage;
+

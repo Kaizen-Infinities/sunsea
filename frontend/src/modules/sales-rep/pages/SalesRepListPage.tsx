@@ -11,7 +11,7 @@ import SearchInput from "../../../components/ui/SearchInput/SearchInput";
 import CommonConfirmModal from "../../../components/ui/CommonConfirmModal/CommonConfirmModal";
 import CommonViewModal from "../../../components/ui/CommonViewModal/CommonViewModal";
 import { usePermission } from "../../../hooks/usePermission";
-import { useListCache, markStaleByPrefix } from "../../../hooks/useListCache";
+import { useInfiniteList } from "../../../hooks/useInfiniteList";
 import { useTableKeyboardNav } from "../../../hooks/useTableKeyboardNav";
 import { usePageShortcuts } from "../../../hooks/usePageShortcuts";
 import StatusBadge from "../../../components/ui/StatusBadge/Badge";
@@ -22,8 +22,6 @@ import type { SalesRep, AllocatedCustomer } from "../../../types/salesRep.types"
 import CustomerAllocationModal from "../components/CustomerAllocationModal";
 import SalesRepHandoverModal from "../components/SalesRepHandoverModal";
 
-const ITEMS_PER_PAGE = 15;
-const CACHE_PREFIX = "sales_reps_list_";
 const SORT_STORAGE_KEY = "sales_reps_sort_order";
 type SortOrder = "default" | "asc" | "desc";
 
@@ -40,7 +38,6 @@ export const SalesRepListPage: React.FC = () => {
   const canExport = can("sales-reps.export");
   const canViewDailyLog = can("sales-rep-daily-log.view");
 
-  const [currentPage, setCurrentPage] = useState(1);
   const [searchTerm, setSearchTerm] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
@@ -92,7 +89,6 @@ export const SalesRepListPage: React.FC = () => {
       } catch (_) {}
       return next;
     });
-    setCurrentPage(1);
   }, []);
 
   // Shortcut key (Alt+S) to toggle alphabetical sort (F6 is handled by usePageShortcuts)
@@ -115,38 +111,32 @@ export const SalesRepListPage: React.FC = () => {
   useEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedSearch(searchTerm);
-      setCurrentPage(1);
     }, 300);
     return () => clearTimeout(timer);
   }, [searchTerm]);
 
-  const cacheKey = `${CACHE_PREFIX}${currentPage}:${ITEMS_PER_PAGE}:${debouncedSearch}:${statusFilter}:${regionFilter}:${sortOrder}`;
-
   const fetcher = useCallback(
-    async (_signal: AbortSignal) => {
+    async (page: number, pageSize: number) => {
       const res = await salesRepService.fetchAll({
-        page: currentPage,
-        pageSize: ITEMS_PER_PAGE,
+        page,
+        pageSize,
         search: debouncedSearch || undefined,
         status: statusFilter || undefined,
         region: regionFilter || undefined,
         sortBy: sortOrder !== "default" ? "fullName" : undefined,
         sortOrder: sortOrder !== "default" ? sortOrder : undefined,
       });
-      return { data: res.data || [], total: res.total || 0 };
+      return res;
     },
-    [currentPage, debouncedSearch, statusFilter, regionFilter, sortOrder]
+    [debouncedSearch, statusFilter, regionFilter, sortOrder]
   );
 
-  const { data, total, loading, refresh } = useListCache({
-    cacheKey,
-    socketModule: "salesRep",
+  const { items: salesReps, total, loading, loadingMore, hasMore, loadMore, refresh } = useInfiniteList({
     fetcher,
+    resetKey: `${debouncedSearch}:${statusFilter}:${regionFilter}:${sortOrder}`,
+    socketModule: "salesRep",
     enabled: canView,
   });
-
-  const salesReps = data || [];
-  const totalPages = Math.ceil((total || 0) / ITEMS_PER_PAGE);
 
   const { focusedIndex, setFocusedIndex } = useTableKeyboardNav({
     count: salesReps.length,
@@ -157,7 +147,6 @@ export const SalesRepListPage: React.FC = () => {
 
   usePageShortcuts({
     onRefresh: () => {
-      markStaleByPrefix(CACHE_PREFIX);
       refresh();
     },
     onSort: () => toggleSortOrder(),
@@ -223,7 +212,6 @@ export const SalesRepListPage: React.FC = () => {
   }, [viewAllocatedCustomers, customerSearchTerm]);
 
   const handleAllocationUpdated = () => {
-    markStaleByPrefix(CACHE_PREFIX);
     refresh();
   };
 
@@ -240,7 +228,6 @@ export const SalesRepListPage: React.FC = () => {
       toast.success("Sales Rep deleted successfully!");
       setShowDeleteModal(false);
       setItemToDelete(null);
-      markStaleByPrefix(CACHE_PREFIX);
       refresh();
     } catch (error: any) {
       toast.error(error?.response?.data?.message || "Failed to delete Sales Rep");
@@ -309,7 +296,7 @@ export const SalesRepListPage: React.FC = () => {
       align: "center",
       render: (_rep, idx) => (
         <span className="text-xs text-ink-subtle font-mono">
-          {(currentPage - 1) * ITEMS_PER_PAGE + idx + 1}
+          {idx + 1}
         </span>
       ),
     },
@@ -530,7 +517,7 @@ export const SalesRepListPage: React.FC = () => {
   ];
 
   return (
-    <div className="w-full">
+    <div className="w-full p-4 sm:p-5">
       <div className="w-full bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
         {/* Page Header */}
         <div className="shrink-0 flex flex-col md:flex-row justify-between items-start md:items-center gap-3 px-5 py-3.5 border-b border-line">
@@ -594,6 +581,7 @@ export const SalesRepListPage: React.FC = () => {
           className="p-0 outline-none"
         >
           <DataTable
+            className="border-0 rounded-none shadow-none"
             data={salesReps}
             rowKey={(rep) => rep.id}
             loading={loading}
@@ -606,20 +594,9 @@ export const SalesRepListPage: React.FC = () => {
               tableRef.current?.focus({ preventScroll: true });
               handleOpenView(rep);
             }}
-            pagination={
-              totalPages > 1
-                ? {
-                    currentPage,
-                    totalPages,
-                    totalItems: total,
-                    pageSize: ITEMS_PER_PAGE,
-                    onPageChange: (p) => {
-                      setCurrentPage(p);
-                      setFocusedIndex(0);
-                    },
-                  }
-                : undefined
-            }
+            onLoadMore={loadMore}
+            loadingMore={loadingMore}
+            hasMore={hasMore}
             columns={columns}
           />
         </div>
@@ -830,7 +807,6 @@ export const SalesRepListPage: React.FC = () => {
           setSelectedRepForHandover(null);
         }}
         onSuccess={() => {
-          markStaleByPrefix(CACHE_PREFIX);
           refresh();
         }}
       />

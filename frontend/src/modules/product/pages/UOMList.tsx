@@ -1,50 +1,69 @@
-import React, { useState } from "react";
+import React, { useState, useCallback, useMemo, useRef, useEffect } from "react";
 import { FaSearch } from "react-icons/fa";
 import { usePageShortcuts } from "../../../hooks/usePageShortcuts";
+import { useInfiniteList } from "../../../hooks/useInfiniteList";
 import DataTable, { type DataTableColumn } from "../../../components/ui/table/DataTable";
 import { useUOM } from "../../../hooks/useUOM";
 
-const ITEMS_PER_PAGE = 15;
-
 const UOMList: React.FC = () => {
-    const { units, loading, error } = useUOM();
+    const { units, loading: unitsLoading, error } = useUOM();
     const [searchTerm, setSearchTerm] = useState("");
-    const [currentPage, setCurrentPage] = useState(1);
 
     usePageShortcuts({});
 
     const handleSearch = (e: React.ChangeEvent<HTMLInputElement>) => {
         setSearchTerm(e.target.value);
-        setCurrentPage(1); // Reset to first page on search
     };
 
-    // Filter units based on the search term
-    const filteredUnits = units.filter(u => {
+    // Filter units based on the search term (client-side, since useUOM loads all at once)
+    const filteredUnits = useMemo(() => {
         const searchLower = searchTerm.toLowerCase();
-        return (u.code || '').toLowerCase().includes(searchLower) ||
+        return units.filter(u =>
+            (u.code || '').toLowerCase().includes(searchLower) ||
             (u.label || '').toLowerCase().includes(searchLower) ||
-            (u.category || '').toLowerCase().includes(searchLower);
+            (u.category || '').toLowerCase().includes(searchLower)
+        );
+    }, [units, searchTerm]);
+
+    // Keep a ref so the fetcher closure always sees the latest filteredUnits
+    const filteredUnitsRef = useRef(filteredUnits);
+    useEffect(() => { filteredUnitsRef.current = filteredUnits; }, [filteredUnits]);
+
+    const { items: paginatedUOMs, total, loadMore, loadingMore, hasMore, refresh } = useInfiniteList<any>({
+        fetcher: useCallback((page: number, pageSize: number) => {
+            const all = filteredUnitsRef.current;
+            const start = (page - 1) * pageSize;
+            const slice = all.slice(start, start + pageSize);
+            return Promise.resolve({ data: slice, total: all.length });
+        }, []),
+        resetKey: searchTerm,
+        enabled: !unitsLoading,
     });
 
-    const totalPages = Math.ceil(filteredUnits.length / ITEMS_PER_PAGE);
-    const startIndex = (currentPage - 1) * ITEMS_PER_PAGE;
-    const paginatedUOMs = filteredUnits.slice(startIndex, startIndex + ITEMS_PER_PAGE);
+    // Re-run when filteredUnits changes (units loaded or search changed)
+    useEffect(() => {
+        if (!unitsLoading) refresh();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [filteredUnits, unitsLoading]);
 
     const columns: DataTableColumn<any>[] = [
-        { header: "#", render: (_, index) => startIndex + index + 1, width: "60px", align: "center" },
+        { header: "#", render: (_, index) => index + 1, width: "60px", align: "center" },
         { header: "Category", accessor: "category", render: (uom) => <span style={{ textTransform: 'capitalize' }}>{uom.category}</span> },
         { header: "Code", accessor: "code" },
         { header: "Label / Name", accessor: "label" }
     ];
 
     return (
-        <div>
-            <div>
-                <div className="max-w-[1024px] xl:mr-auto bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
+        <div className="w-full">
+            <div className="w-full bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
                     {/* Page Header */}
-                    <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 p-6 border-b border-line">
+                    <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 p-6 border-b border-line shrink-0">
                         <div>
-                            <h2 className="text-2xl font-bold text-ink">UOM Management</h2>
+                            <h2 className="text-2xl font-bold text-ink">UOM Management
+                                <span className="ml-2 px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-800 text-white shadow-xs dark:bg-slate-800/90 dark:text-slate-200 dark:border dark:border-slate-700/60">
+                                    {total}
+                                </span>
+                            </h2>
                         </div>
                         <div className="flex items-center gap-3 w-full md:w-auto justify-end">
                             <div className="relative w-full md:w-72">
@@ -67,25 +86,24 @@ const UOMList: React.FC = () => {
                             {error}
                         </div>
                     ) : (
-                        <div className="p-0">
+                        <div className="p-0 flex-1 min-h-0 flex flex-col">
                             <DataTable
                                 columns={columns}
                                 data={paginatedUOMs}
                                 rowKey={(row) => `${row.category}-${row.code}`}
-                                loading={loading}
+                                loading={unitsLoading}
                                 emptyMessage="No UOMs found."
-                                pagination={totalPages > 1 ? {
-                                    currentPage,
-                                    totalPages,
-                                    onPageChange: setCurrentPage
-                                } : undefined}
+                                className="border-0 rounded-none shadow-none"
+                                onLoadMore={loadMore}
+                                loadingMore={loadingMore}
+                                hasMore={hasMore}
                             />
                         </div>
                     )}
-                </div>
             </div>
         </div>
     );
 };
 
 export default UOMList;
+

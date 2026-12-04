@@ -26,7 +26,7 @@ interface ContraRow {
 }
 
 let rowCounter = 1;
-const INITIAL_ROW_COUNT = 17;
+const INITIAL_ROW_COUNT = 15;
 
 const makeEmptyRow = (idx: number): ContraRow => ({
   id: rowCounter++,
@@ -47,7 +47,7 @@ const ContraVoucherAddPage: React.FC = () => {
   const [mainNarration, setMainNarration] = useState("");
   const [rows, setRows] = useState<ContraRow[]>(() => buildEmptyRows());
 
-  useFormShortcuts({});
+  useFormShortcuts({ autoFocusField: "date" });
 
   const ledgersFetcher = useCallback(async (_signal: AbortSignal) => {
     const res = await accountService.fetchLedgers({ limit: 1000 });
@@ -204,7 +204,22 @@ const ContraVoucherAddPage: React.FC = () => {
           <div className="px-3 py-2 border-b border-line grid grid-cols-12 gap-x-2 gap-y-1.5 text-[13px] items-center">
             <label className="col-span-1 text-ink-subtle font-semibold text-right">Date</label>
             <div className="col-span-4">
-              <DatePickerCalendar name="date" value={date} onChange={(e) => setDate(e.target.value)} required />
+              <DatePickerCalendar
+                name="date"
+                value={date}
+                onChange={(e) => setDate(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === "ArrowDown") {
+                    e.preventDefault();
+                    const narrationInput = document.querySelector<HTMLInputElement>('input[data-nav-id="mainNarration"]');
+                    if (narrationInput) {
+                      narrationInput.focus();
+                      narrationInput.select();
+                    }
+                  }
+                }}
+                required
+              />
             </div>
 
             <label className="col-span-1 text-ink-subtle font-semibold text-right">Vch No.</label>
@@ -216,6 +231,7 @@ const ContraVoucherAddPage: React.FC = () => {
             <div className="col-span-11">
               <input
                 type="text"
+                data-nav-id="mainNarration"
                 placeholder=""
                 value={mainNarration}
                 onChange={(e) => setMainNarration(e.target.value)}
@@ -265,11 +281,17 @@ const ContraVoucherAddPage: React.FC = () => {
                           data-cell={`${idx}-dc`}
                           value={row.dc}
                           onChange={(e) => updateRow(row.id, "dc", e.target.value)}
-                          onKeyDown={(e) => handleGridArrow(e, { rowIdx: idx, field: "dc", fields: CELL_FIELDS, rowsLength: rows.length, focusCell })}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              focusCell(idx, "account");
+                              return;
+                            }
+                            handleGridArrow(e, { rowIdx: idx, field: "dc", fields: CELL_FIELDS, rowsLength: rows.length, focusCell });
+                          }}
                           disabled={!unlocked}
-                          className={`w-full px-1 py-1 bg-transparent border-0 text-[13px] font-bold font-mono text-center focus:outline-none focus:bg-card-2/60 ${
-                            row.dc === "D" ? "text-red-400" : "text-emerald-500"
-                          } ${!unlocked ? "opacity-40 cursor-not-allowed" : ""}`}
+                          className={`w-full px-1 py-1 bg-transparent border-0 text-[13px] font-bold font-mono text-center focus:outline-none focus:bg-card-2/60 ${row.dc === "D" ? "text-red-400" : "text-emerald-500"
+                            } ${!unlocked ? "opacity-40 cursor-not-allowed" : ""}`}
                         >
                           <option value="D">D</option>
                           <option value="C">C</option>

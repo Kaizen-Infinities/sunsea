@@ -15,7 +15,6 @@ import SelectInput from "../../../components/form/SelectInput/SelectInput";
 import SearchInput from "../../../components/ui/SearchInput/SearchInput";
 import CommonViewModal from "../../../components/ui/CommonViewModal/CommonViewModal";
 import CommonConfirmModal from "../../../components/ui/CommonConfirmModal/CommonConfirmModal";
-import { useRoles } from "../../../hooks/useRoles";
 import ExportCSVButton from "../../../components/ui/ExportCSVButton/ExportCSVButton";
 import { roleService } from "../../../services/roleService";
 import { usePermission } from "../../../hooks/usePermission";
@@ -24,13 +23,12 @@ import StatusBadge from "../../../components/ui/StatusBadge/Badge";
 import DataTable, { type DataTableColumn } from "../../../components/ui/table/DataTable";
 import CommonModal from "../../../components/ui/Modal/CommonModal";
 import RecordAuditInfo, { type AuditData } from "../../../components/ui/RecordAuditInfo/RecordAuditInfo";
+import { useInfiniteList } from "../../../hooks/useInfiniteList";
 
-const ITEMS_PER_PAGE = 15;
 type SortOrder = "default" | "asc" | "desc";
 const SORT_STORAGE_KEY = "sunsea_role_sort_name";
 
 const RoleList: React.FC = () => {
-    const { roles, total, loading, error, loadRoles, addRole, editRole, removeRole } = useRoles();
     const { can } = usePermission();
     const canCreateRole = can("roles.create");
     const canEditRole = can("roles.edit");
@@ -42,7 +40,6 @@ const RoleList: React.FC = () => {
 
     const [searchTerm, setSearchTerm] = useState("");
     const [debouncedSearchTerm, setDebouncedSearchTerm] = useState("");
-    const [currentPage, setCurrentPage] = useState(1);
     const [showFormModal, setShowFormModal] = useState(false);
     const [showViewModal, setShowViewModal] = useState(false);
     const [editMode, setEditMode] = useState(false);
@@ -99,7 +96,7 @@ const RoleList: React.FC = () => {
     const saveConfirmOpenRef = useRef(saveConfirmOpen);
     useEffect(() => { saveConfirmOpenRef.current = saveConfirmOpen; }, [saveConfirmOpen]);
 
-    // ── Alphabetical Sorting with localStorage persistence ───────────────────
+    // â”€â”€ Alphabetical Sorting with localStorage persistence â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     const [sortOrder, setSortOrder] = useState<SortOrder>(() => {
         try {
             const saved = localStorage.getItem(SORT_STORAGE_KEY);
@@ -119,7 +116,6 @@ const RoleList: React.FC = () => {
             } catch (_) {}
             return next;
         });
-        setCurrentPage(1);
     }, []);
 
     // Debounce search term
@@ -130,37 +126,43 @@ const RoleList: React.FC = () => {
         return () => clearTimeout(handler);
     }, [searchTerm]);
 
-    // Fetch data when page, search term, or sortOrder changes
-    useEffect(() => {
-        if (canViewRole) {
+    const { items: rawRoles, total, loading, loadingMore, hasMore, loadMore, refresh } = useInfiniteList({
+        fetcher: useCallback((page: number, pageSize: number) => {
             const sb = sortOrder !== "default" ? "name" : undefined;
             const so = sortOrder !== "default" ? sortOrder : undefined;
-            loadRoles(currentPage, ITEMS_PER_PAGE, debouncedSearchTerm, sb, so);
-        }
-    }, [loadRoles, currentPage, debouncedSearchTerm, sortOrder, canViewRole]);
+            return roleService.fetchAll({ page, limit: pageSize, search: debouncedSearchTerm || undefined, sortBy: sb, sortOrder: so })
+                .then((res) => ({ data: res.data || [], total: res.total || 0 }));
+        }, [debouncedSearchTerm, sortOrder]),
+        resetKey: `${debouncedSearchTerm}:${sortOrder}`,
+        socketModule: "role",
+        enabled: canViewRole,
+    });
 
-    useEffect(() => {
-        if (error) {
-            toast.error(error);
-        }
-    }, [error]);
+    // Filter out super admin roles from display
+    const sortedRoles = useMemo(() => {
+        if (!rawRoles) return [];
+        return rawRoles.filter((role: any) => {
+            const nameLower = (role.name || "").toLowerCase();
+            const codeLower = (role.code || "").toLowerCase();
+            return (
+                !nameLower.includes("super admin") &&
+                !nameLower.includes("superadmin") &&
+                !codeLower.includes("super_admin") &&
+                !codeLower.includes("superadmin") &&
+                codeLower !== "role_admin"
+            );
+        });
+    }, [rawRoles]);
 
     const handleSearch = (e: React.ChangeEvent<HTMLInputElement>) => {
         setSearchTerm(e.target.value);
-        setCurrentPage(1);
     };
-
-    const totalPages = Math.ceil((total || 0) / ITEMS_PER_PAGE);
-    const startIndex = (currentPage - 1) * ITEMS_PER_PAGE;
-
-    // Roles are sorted across all total records in the database on the backend before pagination
-    const sortedRoles = roles;
 
     const handleOpenAdd = useCallback(() => {
         setEditMode(false);
 
         // Generate sequential code (e.g., ROLE_001)
-        const roleCodes = roles
+        const roleCodes = rawRoles
             .map((r: any) => r.code)
             .filter((code: string) => code && code.startsWith("ROLE_"));
 
@@ -189,7 +191,7 @@ const RoleList: React.FC = () => {
         setFormErrors({});
         setAuditInfo(null);
         setShowFormModal(true);
-    }, [roles]);
+    }, [rawRoles]);
 
     const handleOpenEdit = useCallback((role: any) => {
         setEditMode(true);
@@ -287,7 +289,7 @@ const RoleList: React.FC = () => {
         setShowDeleteModal(true);
     }, []);
 
-    // ── Table keyboard navigation ─────────────────────────────────────────────
+    // â”€â”€ Table keyboard navigation â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     const { focusedIndex, setFocusedIndex } = useTableKeyboardNav({
         count: sortedRoles.length,
         onEnter: (i) => {
@@ -302,7 +304,7 @@ const RoleList: React.FC = () => {
     });
 
     usePageShortcuts({
-        onRefresh: () => loadRoles(currentPage, ITEMS_PER_PAGE, debouncedSearchTerm),
+        onRefresh: () => refresh(),
         onSort: () => toggleSortOrder(),
         onDelete: () => {
             const currentRole = sortedRoles[focusedIndex];
@@ -362,7 +364,8 @@ const RoleList: React.FC = () => {
         if (roleToDelete !== null && !isDeleting) {
             setIsDeleting(true);
             try {
-                await removeRole(roleToDelete);
+                await roleService.delete(roleToDelete);
+                refresh();
                 toast.success("Role deleted successfully!");
             } catch (err: any) {
                 const errorMessage = typeof err === 'string' ? err : (err?.message || "Failed to delete role");
@@ -414,10 +417,12 @@ const RoleList: React.FC = () => {
             };
 
             if (editMode) {
-                await editRole(Number(formData.id), payload);
+                await roleService.update(Number(formData.id), payload);
+                refresh();
                 toast.success("Role updated successfully!");
             } else {
-                await addRole(payload);
+                await roleService.create(payload);
+                refresh();
                 toast.success("Role created successfully!");
             }
             handleForceCloseFormModal();
@@ -427,7 +432,7 @@ const RoleList: React.FC = () => {
         } finally {
             setIsSubmitting(false);
         }
-    }, [validateRoleForm, isSubmitting, formData, editMode, editRole, addRole, handleForceCloseFormModal]);
+    }, [validateRoleForm, isSubmitting, formData, editMode, refresh, handleForceCloseFormModal]);
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -473,7 +478,7 @@ const RoleList: React.FC = () => {
     const columns: DataTableColumn<any>[] = [
         {
             header: "#",
-            render: (_, index) => <span className="text-ink-subtle font-mono text-xs">{String(startIndex + index + 1).padStart(2, '0')}</span>,
+            render: (_, index) => <span className="text-ink-subtle font-mono text-xs">{String(index + 1).padStart(2, '0')}</span>,
             width: "50px",
             align: "center"
         },
@@ -542,7 +547,7 @@ const RoleList: React.FC = () => {
             width: "minmax(180px, 2fr)",
             render: (role) => (
                 <span className="block truncate text-ink-muted" title={role.description || ""}>
-                    {role.description || "—"}
+                    {role.description || "N/A"}
                 </span>
             ),
         },
@@ -562,11 +567,10 @@ const RoleList: React.FC = () => {
     ];
 
     return (
-        <div>
-            <div className="">
-                <div className="max-w-[1024px] xl:mr-auto bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
-                    {/* Page Header */}
-                    <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 px-3.5 sm:px-5 py-3 border-b border-line">
+        <div className="w-full">
+            <div className="w-full bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
+                {/* Page Header */}
+                <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 px-3.5 sm:px-5 py-3 border-b border-line shrink-0">
                         <div className="w-full sm:w-auto flex items-center justify-between">
                             <h2 className="text-sm min-[992px]:text-base font-bold text-ink flex items-center gap-2">
                                 Role Management
@@ -614,7 +618,7 @@ const RoleList: React.FC = () => {
                         ref={tableRef}
                         tabIndex={0}
                         data-table-nav
-                        className="p-0 outline-none"
+                        className="flex-1 min-h-0 flex flex-col"
                     >
                         <DataTable
                             columns={columns}
@@ -632,14 +636,13 @@ const RoleList: React.FC = () => {
                                 tableRef.current?.focus({ preventScroll: true });
                                 handleOpenView(role);
                             }}
-                            pagination={totalPages > 1 ? {
-                                currentPage,
-                                totalPages,
-                                onPageChange: setCurrentPage
-                            } : undefined}
+                            onLoadMore={loadMore}
+                            loadingMore={loadingMore}
+                            hasMore={hasMore}
+                            className="border-0 rounded-none shadow-none"
                         />
                     </div>
-                </div>
+            </div>
 
                 {/* Add/Edit Modal */}
                 <CommonModal
@@ -780,9 +783,9 @@ const RoleList: React.FC = () => {
                     isDangerous={false}
                     defaultFocusCancel={false}
                 />
-            </div>
         </div>
     );
 };
 
 export default RoleList;
+

@@ -1,6 +1,7 @@
 import { formatDate } from "../../../../utils/dateUtils";
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePageShortcuts } from "../../../../hooks/usePageShortcuts";
+import { useFormKeyboardNav } from "../../../../hooks/useFormKeyboardNav";
 import { useNavigate } from "react-router-dom";
 import {
   FaFileInvoiceDollar,
@@ -41,6 +42,9 @@ export const VoucherListPage: React.FC = () => {
   // Modal State for View Details
   const [selectedVoucher, setSelectedVoucher] = useState<Voucher | null>(null);
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
+  const [selectedRowIdx, setSelectedRowIdx] = useState<number>(-1);
+  const filterBarRef = useRef<HTMLDivElement>(null);
+  const handleFilterKeyDown = useFormKeyboardNav(filterBarRef);
 
   const cacheKey = `accounts:vouchers:${typeFilter}:${startDate}:${endDate}:${searchTerm}`;
 
@@ -136,6 +140,46 @@ export const VoucherListPage: React.FC = () => {
     setIsModalOpen(false);
   };
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (isModalOpen) {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          closeViewModal();
+        }
+        return;
+      }
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") {
+        if (e.key === "F2") {
+          e.preventDefault();
+          handleApplyFilters();
+        }
+        return;
+      }
+      if (e.key === "ArrowDown" && vouchers.length > 0) {
+        e.preventDefault();
+        setSelectedRowIdx((p) => {
+          const next = Math.min(p + 1, vouchers.length - 1);
+          document.querySelector<HTMLElement>(`[data-voucher-row="${next}"]`)?.scrollIntoView({ block: "nearest" });
+          return next;
+        });
+      } else if (e.key === "ArrowUp" && vouchers.length > 0) {
+        e.preventDefault();
+        setSelectedRowIdx((p) => {
+          const next = Math.max(p - 1, 0);
+          document.querySelector<HTMLElement>(`[data-voucher-row="${next}"]`)?.scrollIntoView({ block: "nearest" });
+          return next;
+        });
+      } else if (e.key === "Enter" && selectedRowIdx >= 0 && vouchers[selectedRowIdx]) {
+        e.preventDefault();
+        openViewModal(vouchers[selectedRowIdx]);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [isModalOpen, vouchers, selectedRowIdx]);
+
   const renderStatusBadge = (statusStr?: string) => {
     const s = (statusStr || "POSTED").toUpperCase();
     if (s === "POSTED" || s === "CLOSED") {
@@ -226,9 +270,20 @@ export const VoucherListPage: React.FC = () => {
   }, [vouchers]);
 
   return (
-    <div className="p-3 space-y-3 min-h-screen">
+    <div className="w-full flex-1 flex flex-col min-h-0 p-3 sm:p-5">
       {/* Single-row Header + Filters (Busy-style compact) */}
-      <div className="bg-card rounded-lg border border-line px-3 py-2 flex flex-wrap items-center gap-2">
+      <div
+        ref={filterBarRef}
+        onKeyDown={(e) => {
+          if (e.key === "F2") {
+            e.preventDefault();
+            handleApplyFilters();
+            return;
+          }
+          handleFilterKeyDown(e);
+        }}
+        className="bg-card rounded-lg border border-line px-3 py-2 flex flex-wrap items-center gap-2 shrink-0"
+      >
         <h2 className="text-[13px] font-bold text-ink flex items-center gap-2 mr-2">
           <FaFileInvoiceDollar className="text-blue-600 text-[13px]" /> Accounting Vouchers
           {refreshing && <FaSync className="animate-spin text-blue-600 text-[13px]" />}
@@ -237,6 +292,8 @@ export const VoucherListPage: React.FC = () => {
         <div className="flex items-center gap-1.5">
           <label className="text-[13px] uppercase tracking-wide text-ink-subtle font-semibold">Type</label>
           <select
+            autoFocus
+            data-nav
             value={typeFilter}
             onChange={(e) => handleTypeChange(e.target.value)}
             className="w-[130px] px-2 py-1 border border-line bg-card rounded text-xs text-ink focus:ring-1 focus:ring-blue-500/40 focus:border-blue-500 focus:outline-none"
@@ -285,6 +342,7 @@ export const VoucherListPage: React.FC = () => {
         <div className="relative w-full max-w-[320px]">
           <input
             type="text"
+            data-nav
             data-search-input
             className="w-full pl-7 pr-2 py-1 border border-line bg-card rounded text-xs text-ink focus:ring-1 focus:ring-blue-500/40 focus:border-blue-500 focus:outline-none"
             value={draftSearchTerm}
@@ -327,8 +385,8 @@ export const VoucherListPage: React.FC = () => {
       </div>
 
       {/* Table */}
-      <div className="bg-card rounded-lg border border-line overflow-hidden">
-        <div className="px-3 py-1.5 border-b border-line bg-card-2 flex items-center justify-between">
+      <div className="w-full flex-1 flex flex-col bg-card rounded-lg border border-line overflow-hidden min-h-0">
+        <div className="px-3 py-1.5 border-b border-line bg-card-2 flex items-center justify-between shrink-0">
           <h2 className="text-xs font-semibold text-ink">
             {typeFilter === "ALL" ? "All Registered Vouchers" : `${typeFilter} Vouchers`}
           </h2>
@@ -338,7 +396,7 @@ export const VoucherListPage: React.FC = () => {
         {vouchers.length === 0 ? (
           loading ? null : <div className="p-8 text-center text-xs text-ink-subtle">No vouchers matching your filter criteria.</div>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="flex-1 min-h-0 overflow-auto">
             <table className="w-full text-left text-xs text-ink-muted">
               <thead className="bg-head text-ink uppercase font-bold text-[13px] tracking-wide border-b border-line">
                 <tr>
@@ -354,7 +412,7 @@ export const VoucherListPage: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-line-soft">
-                {vouchers.map((v) => {
+                {vouchers.map((v, idx) => {
                   const debitItem = v.items.find((i) => i.debitLedger) || v.items.find((i) => Number(i.debitAmount) > 0) || v.items[0];
                   const creditItem = v.items.find((i) => i.creditLedger) || v.items.find((i) => Number(i.creditAmount) > 0) || v.items[1] || v.items[0];
 
@@ -366,7 +424,12 @@ export const VoucherListPage: React.FC = () => {
                   );
 
                   return (
-                    <tr key={v.id} className="hover:bg-card-2 transition-colors">
+                    <tr
+                      key={v.id}
+                      data-voucher-row={idx}
+                      onClick={() => setSelectedRowIdx(idx)}
+                      className={`hover:bg-card-2 transition-colors ${selectedRowIdx === idx ? "bg-blue-500/10" : ""}`}
+                    >
                       <td className="px-3 py-1.5">
                         <button
                           onClick={() => openViewModal(v)}

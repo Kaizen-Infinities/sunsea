@@ -345,7 +345,7 @@ const SupplierMaterialPricingList: React.FC = () => {
                     <div className="relative bg-white rounded-2xl shadow-xl w-full max-w-lg mx-auto flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200">
                         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100">
                             <h3 className="text-lg font-semibold text-slate-800">
-                                Revise Price <span className="text-slate-500 font-normal">â€” {reviseTarget.materialName}</span>
+                                Revise Price <span className="text-slate-500 font-normal">N/A {reviseTarget.materialName}</span>
                             </h3>
                             <button 
                                 onClick={closeReviseModal}

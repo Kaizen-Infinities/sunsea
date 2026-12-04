@@ -1,6 +1,6 @@
-import React, { useState, useEffect, useMemo, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import { Container, Row, Col, Modal } from "react-bootstrap";
-import { FaSearch, FaPlus, FaChevronLeft, FaChevronRight, FaSave, FaEraser } from "react-icons/fa";
+import { FaSearch, FaPlus, FaSave, FaEraser } from "react-icons/fa";
 import { toast } from "react-toastify";
 import { usePageShortcuts } from "../../../hooks/usePageShortcuts";
 
@@ -12,15 +12,12 @@ import TextInput from "../../../components/form/TextInput/TextInput";
 import SelectInput from "../../../components/form/SelectInput/SelectInput";
 import CommonViewModal from "../../../components/ui/CommonViewModal/CommonViewModal";
 import CommonConfirmModal from "../../../components/ui/CommonConfirmModal/CommonConfirmModal";
-import { usePermissions } from "../../../hooks/usePermissions";
-
-const ITEMS_PER_PAGE = 15;
+import { permissionService } from "../../../services/permissionService";
+import { useInfiniteList } from "../../../hooks/useInfiniteList";
 
 const PermissionList: React.FC = () => {
-    const { permissions, loading, error, loadPermissions, addPermission, editPermission, removePermission } = usePermissions();
-
     const [searchTerm, setSearchTerm] = useState("");
-    const [currentPage, setCurrentPage] = useState(1);
+    const [debouncedSearch, setDebouncedSearch] = useState("");
     const [showFormModal, setShowFormModal] = useState(false);
     const [showViewModal, setShowViewModal] = useState(false);
     const [editMode, setEditMode] = useState(false);
@@ -29,8 +26,6 @@ const PermissionList: React.FC = () => {
     // Custom confirm delete state
     const [showDeleteModal, setShowDeleteModal] = useState(false);
     const [permToDelete, setPermToDelete] = useState<number | null>(null);
-
-    usePageShortcuts({ onRefresh: () => loadPermissions(), onDelete: () => setShowDeleteModal(true) });
 
     const [formData, setFormData] = useState({
         id: "",
@@ -41,33 +36,51 @@ const PermissionList: React.FC = () => {
         description: "",
     });
 
+    // Debounce search
     useEffect(() => {
-        loadPermissions();
-    }, [loadPermissions]);
+        const handler = setTimeout(() => setDebouncedSearch(searchTerm), 400);
+        return () => clearTimeout(handler);
+    }, [searchTerm]);
 
+    const { items: data, loading, loadingMore, hasMore, loadMore, refresh } = useInfiniteList<any>({
+        fetcher: useCallback(async (page: number, pageSize: number) => {
+            const all = await permissionService.fetchAll();
+            const list: any[] = Array.isArray(all) ? all : [];
+            const search = debouncedSearch.toLowerCase();
+            const filtered = search
+                ? list.filter(p =>
+                    p.key.toLowerCase().includes(search) ||
+                    p.module.toLowerCase().includes(search) ||
+                    p.action.toLowerCase().includes(search) ||
+                    (p.description && p.description.toLowerCase().includes(search))
+                )
+                : list;
+            const start = (page - 1) * pageSize;
+            return { data: filtered.slice(start, start + pageSize), total: filtered.length };
+        }, [debouncedSearch]),
+        resetKey: debouncedSearch,
+        socketModule: "permission",
+        enabled: true,
+    });
+
+    // Sentinel ref for infinite scroll
+    const sentinelRef = useRef<HTMLTableRowElement>(null);
     useEffect(() => {
-        if (error) {
-            toast.error(error);
-        }
-    }, [error]);
+        const el = sentinelRef.current;
+        if (!el) return;
+        const observer = new IntersectionObserver(
+            (entries) => { if (entries[0].isIntersecting && hasMore && !loadingMore) loadMore(); },
+            { threshold: 0.1 }
+        );
+        observer.observe(el);
+        return () => observer.disconnect();
+    }, [hasMore, loadingMore, loadMore]);
+
+    usePageShortcuts({ onRefresh: refresh, onDelete: () => setShowDeleteModal(true) });
 
     const handleSearch = (e: React.ChangeEvent<HTMLInputElement>) => {
         setSearchTerm(e.target.value);
-        setCurrentPage(1);
     };
-
-    const filteredPerms = useMemo(() => {
-        return permissions.filter(p =>
-            p.key.toLowerCase().includes(searchTerm.toLowerCase()) ||
-            p.module.toLowerCase().includes(searchTerm.toLowerCase()) ||
-            p.action.toLowerCase().includes(searchTerm.toLowerCase()) ||
-            (p.description && p.description.toLowerCase().includes(searchTerm.toLowerCase()))
-        );
-    }, [permissions, searchTerm]);
-
-    const totalPages = Math.ceil(filteredPerms.length / ITEMS_PER_PAGE);
-    const startIndex = (currentPage - 1) * ITEMS_PER_PAGE;
-    const paginatedPerms = filteredPerms.slice(startIndex, startIndex + ITEMS_PER_PAGE);
 
     const handleOpenAdd = () => {
         setEditMode(false);
@@ -108,7 +121,8 @@ const PermissionList: React.FC = () => {
     const handleDeleteConfirm = async () => {
         if (permToDelete !== null) {
             try {
-                await removePermission(permToDelete);
+                await permissionService.delete(permToDelete);
+                refresh();
                 toast.success("Permission deleted successfully!");
             } catch (err: any) {
                 toast.error(err.message || "Failed to delete permission");
@@ -131,21 +145,23 @@ const PermissionList: React.FC = () => {
         e.preventDefault();
         try {
             if (editMode) {
-                await editPermission(Number(formData.id), {
+                await permissionService.update(Number(formData.id), {
                     module: formData.module,
                     action: formData.action,
                     scope: formData.scope || undefined,
                     description: formData.description || undefined,
                 });
+                refresh();
                 toast.success("Permission updated successfully!");
             } else {
-                await addPermission({
+                await permissionService.create({
                     key: formData.key,
                     module: formData.module,
                     action: formData.action,
                     scope: formData.scope || undefined,
                     description: formData.description || undefined,
                 });
+                refresh();
                 toast.success("Permission created successfully!");
             }
             setShowFormModal(false);
@@ -163,7 +179,6 @@ const PermissionList: React.FC = () => {
                         <Col lg={6} md={12}>
                             <div className="page-header-info">
                                 <h2 className="page-title">Permission Management</h2>
-                                
                             </div>
                         </Col>
                         <Col lg={6} md={12}>
@@ -192,7 +207,7 @@ const PermissionList: React.FC = () => {
                 {/* Permissions Table */}
                 <div className="master-table-body table-wrap">
                     <div className="master-table-body">
-                        {loading && permissions.length === 0 ? (
+                        {loading && data.length === 0 ? (
                             <div className="text-center p-5">
                                 <div className="animate-spin rounded-full border-b-2 border-indigo-600 h-8 w-8"></div>
                             </div>
@@ -209,23 +224,27 @@ const PermissionList: React.FC = () => {
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    {paginatedPerms.length > 0 ? (
-                                        paginatedPerms.map((perm, index) => (
-                                            <tr key={perm.id} className="master-data-row">
-                                                <td className="master-data-cell">{(currentPage - 1) * ITEMS_PER_PAGE + index + 1}</td>
-                                                <td className="master-data-cell">{perm.key}</td>
-                                                <td className="master-data-cell">{perm.module}</td>
-                                                <td className="master-data-cell">{perm.action}</td>
-                                                <td className="master-data-cell">{perm.description || "N/A"}</td>
-                                                <td className="master-data-cell">
-                                                    <div className="table-action-group">
-                                                        <ViewButton onClick={() => handleOpenView(perm)} />
-                                                        <EditButton onClick={() => handleOpenEdit(perm)} />
-                                                        <DeleteButton onClick={() => triggerDelete(perm.id)} />
-                                                    </div>
-                                                </td>
-                                            </tr>
-                                        ))
+                                    {data.length > 0 ? (
+                                        <>
+                                            {data.map((perm, index) => (
+                                                <tr key={perm.id} className="master-data-row">
+                                                    <td className="master-data-cell">{index + 1}</td>
+                                                    <td className="master-data-cell">{perm.key}</td>
+                                                    <td className="master-data-cell">{perm.module}</td>
+                                                    <td className="master-data-cell">{perm.action}</td>
+                                                    <td className="master-data-cell">{perm.description || "N/A"}</td>
+                                                    <td className="master-data-cell">
+                                                        <div className="table-action-group">
+                                                            <ViewButton onClick={() => handleOpenView(perm)} />
+                                                            <EditButton onClick={() => handleOpenEdit(perm)} />
+                                                            <DeleteButton onClick={() => triggerDelete(perm.id)} />
+                                                        </div>
+                                                    </td>
+                                                </tr>
+                                            ))}
+                                            {/* Infinite scroll sentinel */}
+                                            <tr ref={sentinelRef} style={{ height: "1px" }} />
+                                        </>
                                     ) : (
                                         <tr>
                                             <td colSpan={6} className="text-center p-4">No permissions found.</td>
@@ -234,27 +253,9 @@ const PermissionList: React.FC = () => {
                                 </tbody>
                             </table>
                         )}
-
-                        {/* Pagination */}
-                        {totalPages > 1 && (
-                            <div className="pagination-wrap">
-                                <button
-                                    className="pagination-btn"
-                                    disabled={currentPage === 1}
-                                    onClick={() => setCurrentPage(prev => prev - 1)}
-                                >
-                                    <FaChevronLeft />
-                                </button>
-                                <div className="pagination-info">
-                                    Page {currentPage} of {totalPages}
-                                </div>
-                                <button
-                                    className="pagination-btn"
-                                    disabled={currentPage === totalPages}
-                                    onClick={() => setCurrentPage(prev => prev + 1)}
-                                >
-                                    <FaChevronRight />
-                                </button>
+                        {loadingMore && (
+                            <div className="text-center py-3">
+                                <div className="animate-spin rounded-full border-b-2 border-indigo-600 h-5 w-5 mx-auto"></div>
                             </div>
                         )}
                     </div>

@@ -7,16 +7,15 @@ import ExportCSVButton from "../../../components/ui/ExportCSVButton/ExportCSVBut
 import SelectInput from "../../../components/form/SelectInput/SelectInput";
 import DatePickerCalendar from "../../../components/ui/DatePickerCalendar/DatePickerCalendar";
 import { storeService } from "../../../services/storeService";
+import { eodStockService } from "../../../services/eodStockService";
 import { formatDate, formatDateTime } from "../../../utils/dateUtils";
 import { toast } from "react-toastify";
 import { useSocket } from "../../../providers/SocketProvider";
-import { useAppDispatch, useAppSelector } from "../../../hooks/reduxHooks";
-import { fetchEodStock } from "../../../features/eod-stock/eodStockSlice";
 import { useSocketSync } from "../../../hooks/useSocketSync";
 import { usePermission } from "../../../hooks/usePermission";
+import { useInfiniteList } from "../../../hooks/useInfiniteList";
 import type { EodCategory, EodStockItem } from "../../../services/eodStockService";
 
-const ITEMS_PER_PAGE = 20;
 const LIVE_POLL_INTERVAL_MS = 30_000;
 
 const getISTDateString = (d: Date = new Date()): string => {
@@ -33,7 +32,7 @@ const formatUom = (uom: string | null): string => {
 };
 
 const formatQty = (qty: number | null, uom: string | null): string => {
-  if (qty === null || qty === undefined) return "—";
+  if (qty === null || qty === undefined) return "N/A";
   const u = formatUom(uom);
   return u ? `${qty.toLocaleString()} ${u}` : qty.toLocaleString();
 };
@@ -63,34 +62,25 @@ const CategoryBadge: React.FC<{ category: EodCategory }> = ({ category }) => {
 
 const EodStockList: React.FC = () => {
   const { socket } = useSocket();
-  const dispatch = useAppDispatch();
   const { can } = usePermission();
 
-  // ── Redux state ─────────────────────────────────────────────────────────────
-  const { data, loading, error, total, asOf } = useAppSelector((state) => state.eodStock);
-
-  // ── Local UI state ───────────────────────────────────────────────────────────
+  // â”€â”€ Local UI state â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const [searchTerm, setSearchTerm] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("");
   const [storeIdFilter, setStoreIdFilter] = useState("");
   const [selectedDate, setSelectedDate] = useState(() => getISTDateString());
-  const [currentPage, setCurrentPage] = useState(1);
   const [stores, setStores] = useState<any[]>([]);
+  const [asOf, setAsOf] = useState<string | null>(null);
 
-  // ── Toast on Redux error ─────────────────────────────────────────────────────
-  useEffect(() => {
-    if (error) toast.error(error);
-  }, [error]);
-
-  // ── Load stores once ─────────────────────────────────────────────────────────
+  // â”€â”€ Load stores once â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const loadStores = useCallback(async () => {
     try {
       const res: any = await storeService.fetchAll();
       const all = res?.stores || res || [];
       setStores(all.filter((s: any) => s.isActive));
     } catch {
-      // silent — store list is non-critical
+      // silent N/A store list is non-critical
     }
   }, []);
 
@@ -99,49 +89,51 @@ const EodStockList: React.FC = () => {
   // Socket sync: refresh store dropdown when stores change
   useSocketSync("store", undefined, loadStores);
 
-  // ── Debounce search — 300 ms ─────────────────────────────────────────────────
+  // â”€â”€ Debounce search N/A 300 ms â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   useEffect(() => {
     const t = setTimeout(() => setDebouncedSearch(searchTerm), 300);
     return () => clearTimeout(t);
   }, [searchTerm]);
 
-  // ── Dispatch fetch thunk ─────────────────────────────────────────────────────
-  const loadData = useCallback(() => {
-    dispatch(fetchEodStock({
-      date: selectedDate,
-      category: categoryFilter || undefined,
-      storeId: storeIdFilter || undefined,
-      search: debouncedSearch || undefined,
-      page: currentPage,
-      limit: ITEMS_PER_PAGE,
-    }));
-  }, [dispatch, selectedDate, categoryFilter, storeIdFilter, debouncedSearch, currentPage]);
+  const { items: data, total, loading, loadingMore, hasMore, loadMore, refresh } = useInfiniteList<EodStockItem>({
+    fetcher: useCallback(async (page: number, pageSize: number) => {
+      const res = await eodStockService.fetchAll({
+        date: selectedDate,
+        category: categoryFilter || undefined,
+        storeId: storeIdFilter || undefined,
+        search: debouncedSearch || undefined,
+        page,
+        limit: pageSize,
+      });
+      setAsOf(res.asOf ?? null);
+      return { data: res.data || [], total: res.pagination?.total ?? res.data?.length ?? 0 };
+    }, [selectedDate, categoryFilter, storeIdFilter, debouncedSearch]),
+    resetKey: `${selectedDate}:${categoryFilter}:${storeIdFilter}:${debouncedSearch}`,
+    enabled: can("eod-stock.view") || can("inventory.view"),
+  });
 
   // Keep a stable ref so the polling interval always calls the latest version
-  const loadDataRef = useRef(loadData);
-  useEffect(() => { loadDataRef.current = loadData; }, [loadData]);
+  const refreshRef = useRef(refresh);
+  useEffect(() => { refreshRef.current = refresh; }, [refresh]);
 
-  usePageShortcuts({ onRefresh: () => loadData() });
-
-  // Re-fetch whenever filters / date / page change
-  useEffect(() => { loadData(); }, [loadData]);
+  usePageShortcuts({ onRefresh: () => refresh() });
 
   const todayStr = getISTDateString();
   const isTodaySelected = selectedDate === todayStr;
 
-  // ── Live polling: refresh every 30 s while viewing today ─────────────────────
+  // â”€â”€ Live polling: refresh every 30 s while viewing today â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   useEffect(() => {
     if (!isTodaySelected) return;
-    const timer = setInterval(() => { loadDataRef.current(); }, LIVE_POLL_INTERVAL_MS);
+    const timer = setInterval(() => { refreshRef.current(); }, LIVE_POLL_INTERVAL_MS);
     return () => clearInterval(timer);
   }, [isTodaySelected]);
 
-  // ── Socket.IO: real-time refresh on stock-mutating events ────────────────────
+  // â”€â”€ Socket.IO: real-time refresh on stock-mutating events â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   useEffect(() => {
     if (!socket) return;
 
     const handleStockUpdate = () => {
-      if (isTodaySelected) loadDataRef.current();
+      if (isTodaySelected) refreshRef.current();
     };
 
     const socketEvents = [
@@ -166,11 +158,9 @@ const EodStockList: React.FC = () => {
   }, [socket, isTodaySelected]);
 
   const getStoreName = useCallback(
-    (id: string) => stores.find((s) => s.storeId === id)?.storeName || id || "—",
+    (id: string) => stores.find((s) => s.storeId === id)?.storeName || id || "N/A",
     [stores]
   );
-
-  const totalPages = Math.max(1, Math.ceil(total / ITEMS_PER_PAGE));
 
   // Derived view state
   const isLive = data.some((item) => item.recordedAt === null);
@@ -178,9 +168,9 @@ const EodStockList: React.FC = () => {
   const lastLockedAt = data.find((item) => item.recordedAt !== null)?.recordedAt ?? null;
   const isFuture = selectedDate > todayStr;
 
-  // ── Empty state message ───────────────────────────────────────────────────────
+  // â”€â”€ Empty state message â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const emptyMessage = useMemo(() => {
-    if (isFuture) return "Future date — no EOD data available yet.";
+    if (isFuture) return "Future date N/A no EOD data available yet.";
     const catLabels: Record<string, string> = {
       RAW_MATERIAL: "Raw Material", FINISHED_PRODUCT: "Finished Product", WASTAGE: "Wastage",
     };
@@ -192,7 +182,7 @@ const EodStockList: React.FC = () => {
         ? `No ${parts.join(" ")} data recorded for ${formatDate(selectedDate)}.`
         : `No EOD data recorded for ${formatDate(selectedDate)}. The stock snapshot for this date was not captured.`;
     }
-    return parts.length ? `No ${parts.join(" ")} stock data found.` : "Loading live stock data…";
+    return parts.length ? `No ${parts.join(" ")} stock data found.` : "Loading live stock dataâ€¦";
   }, [categoryFilter, storeIdFilter, selectedDate, isFuture, isTodaySelected, getStoreName]);
 
   const csvColumns = [
@@ -212,15 +202,15 @@ const EodStockList: React.FC = () => {
     },
   ];
 
-  // ── Info banner ───────────────────────────────────────────────────────────────
+  // â”€â”€ Info banner â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const renderBanner = () => {
     if (isTodaySelected && isLive) {
       return (
         <div className="flex items-center gap-2 px-5 py-2.5 bg-blue-950/40 border-b border-blue-900/50 text-sm text-blue-300">
           <FaBroadcastTower size={13} className="flex-shrink-0 text-blue-400" />
           <span>
-            <span className="font-semibold">Live view</span> —
-            {" "}START QTY = day opening balance · EOD QTY = current live stock
+            <span className="font-semibold">Live view</span> N/A
+            {" "}START QTY = day opening balance Â· EOD QTY = current live stock
             <span className="ml-2 text-blue-400 text-xs">(auto-refreshes every 30 s)</span>
           </span>
         </div>
@@ -263,7 +253,7 @@ const EodStockList: React.FC = () => {
       return (
         <div className="flex items-center gap-2 px-5 py-2.5 bg-card-2 border-b border-line text-sm text-ink-subtle">
           <FaInfoCircle size={13} className="flex-shrink-0" />
-          <span>Future date — no EOD data available yet.</span>
+          <span>Future date N/A no EOD data available yet.</span>
         </div>
       );
     }
@@ -281,11 +271,11 @@ const EodStockList: React.FC = () => {
   };
 
   return (
-    <div className="w-full pb-6">
+    <div className="w-full">
       <div className="w-full bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
 
-        {/* ── Header ───────────────────────────────────────────────────────────── */}
-        <div className="border-b border-line px-3.5 sm:px-6 py-3 sm:py-4">
+        {/* â”€â”€ Header â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */}
+        <div className="shrink-0 border-b border-line px-3.5 sm:px-6 py-3 sm:py-4">
           {/* Row 1: title + action buttons */}
           <div className="flex items-center justify-between gap-3 mb-3">
             <div className="flex items-center gap-2.5">
@@ -318,7 +308,7 @@ const EodStockList: React.FC = () => {
                 ]}
                 hideLabel
                 noMargin
-                onChange={(e) => { setCategoryFilter(e.target.value); setCurrentPage(1); }}
+                onChange={(e) => { setCategoryFilter(e.target.value); }}
               />
             </div>
 
@@ -329,15 +319,15 @@ const EodStockList: React.FC = () => {
                 options={stores.map((s) => ({ label: s.storeName, value: s.storeId }))}
                 hideLabel
                 noMargin
-                onChange={(e) => { setStoreIdFilter(e.target.value); setCurrentPage(1); }}
+                onChange={(e) => { setStoreIdFilter(e.target.value); }}
               />
             </div>
 
             <div className="w-full sm:w-auto lg:w-56">
               <SearchInput
                 value={searchTerm}
-                onChange={(e) => { setSearchTerm(e.target.value); setCurrentPage(1); }}
-                placeholder="Search item code or name…"
+                onChange={(e) => { setSearchTerm(e.target.value); }}
+                placeholder="Search item code or nameâ€¦"
                 fullWidthOnMobileOnly={false}
               />
             </div>
@@ -347,21 +337,24 @@ const EodStockList: React.FC = () => {
                 value={selectedDate}
                 maxDate={todayStr}
                 placeholder="Select date"
-                onChange={(e) => { setSelectedDate(e.target.value); setCurrentPage(1); }}
+                onChange={(e) => { setSelectedDate(e.target.value); }}
               />
             </div>
           </div>
         </div>
 
-        {/* ── Info banner ──────────────────────────────────────────────────────── */}
-        {renderBanner()}
+        {/* â”€â”€ Info banner â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */}
+        <div className="shrink-0">
+          {renderBanner()}
+        </div>
 
-        {/* ── Table ────────────────────────────────────────────────────────────── */}
-        <div className="overflow-x-auto">
+        {/* â”€â”€ Table â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */}
+        <div className="flex-1 min-h-0 flex flex-col overflow-x-auto">
           <DataTable
             data={data}
             loading={loading}
             rowKey={(item) => item.id}
+            className="border-0 rounded-none shadow-none"
             emptyMessage={
               <div className="flex flex-col items-center justify-center py-16 text-center px-4">
                 <FaHistory size={32} className="text-ink-subtle mb-3" />
@@ -369,6 +362,9 @@ const EodStockList: React.FC = () => {
               </div>
             }
             rowClassName={(_, i) => (i % 2 === 0 ? "bg-card" : "bg-card-2/40")}
+            onLoadMore={loadMore}
+            loadingMore={loadingMore}
+            hasMore={hasMore}
             columns={[
               {
                 header: "ITEM CODE",
@@ -422,11 +418,6 @@ const EodStockList: React.FC = () => {
                 ),
               },
             ]}
-            pagination={{
-              currentPage,
-              totalPages,
-              onPageChange: (p) => setCurrentPage(p),
-            }}
           />
         </div>
 
@@ -436,3 +427,4 @@ const EodStockList: React.FC = () => {
 };
 
 export default EodStockList;
+

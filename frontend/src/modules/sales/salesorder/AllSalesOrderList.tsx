@@ -24,7 +24,7 @@ import ExportCSVButton from "../../../components/ui/ExportCSVButton/ExportCSVBut
 import FilterPopover from "../../../components/ui/FilterPopover/FilterPopover";
 import { FiClipboard, FiCheck } from "react-icons/fi";
 import { SalesOrderDeliveryEstimate } from "../../../components/salesOrder/SalesOrderDeliveryEstimate";
-import { useListCache, markStaleByPrefix } from "../../../hooks/useListCache";
+import { useInfiniteList } from "../../../hooks/useInfiniteList";
 import { usePermission } from "../../../hooks/usePermission";
 import TextInput from "../../../components/form/TextInput/TextInput";
 import SelectInput from "../../../components/form/SelectInput/SelectInput";
@@ -34,8 +34,6 @@ import WhatsappButton from "../../../components/ui/WhatsappButton/WhatsappButton
 import { useCustomerGrades } from "../../../hooks/useCustomerGrades";
 import { useCustomerTypes } from "../../../hooks/useCustomerTypes";
 
-
-const ITEMS_PER_PAGE = 15;
 
 function groupItemsBySalesProduct(orderItems: any[], salesProducts: any[]) {
     if (!salesProducts || salesProducts.length === 0) {
@@ -158,7 +156,6 @@ function groupItemsBySalesProduct(orderItems: any[], salesProducts: any[]) {
     return result;
 }
 
-const CACHE_PREFIX = "salesOrders:";
 const SORT_STORAGE_KEY = "sunsea_salesorder_sort_customer";
 const DEFAULT_STATUS_FILTER = "DRAFT,CONFIRMED";
 
@@ -187,9 +184,8 @@ const AllSalesOrderList: React.FC = () => {
     const initialSearch = searchParams.get("search") || "";
     const [searchTerm, setSearchTerm] = useState(initialSearch);
     const [debouncedSearch, setDebouncedSearch] = useState(initialSearch);
-    const [currentPage, setCurrentPage] = useState(1);
 
-    // ── Alphabetical Sorting with localStorage persistence ──────────────────
+    // â”€â”€ Alphabetical Sorting with localStorage persistence â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     const [sortOrder, setSortOrder] = useState<SortOrder>(() => {
         try {
             const saved = localStorage.getItem(SORT_STORAGE_KEY);
@@ -207,7 +203,6 @@ const AllSalesOrderList: React.FC = () => {
             try { localStorage.setItem(SORT_STORAGE_KEY, next); } catch (_) { }
             return next;
         });
-        setCurrentPage(1);
     }, []);
 
     const REMARKS_STORAGE_KEY = "sunsea_salesorder_estimate_remarks";
@@ -400,7 +395,6 @@ const AllSalesOrderList: React.FC = () => {
             toast.success("Sales order deleted successfully!");
             setShowDeleteModal(false);
             setItemToDelete(null);
-            markStaleByPrefix(CACHE_PREFIX);
             refresh();
         } catch (error: any) {
             toast.error(error?.response?.data?.message || "Failed to delete order");
@@ -428,7 +422,7 @@ const AllSalesOrderList: React.FC = () => {
             }
 
             // scale 3 renders borders crisply so every table line prints as solid
-            // black — same weight as the outer outline (no gray anti-alias blur)
+            // black N/A same weight as the outer outline (no gray anti-alias blur)
             const canvas = await html2canvas(element, { scale: 3, useCORS: true });
             const imgData = canvas.toDataURL("image/png");
 
@@ -442,10 +436,10 @@ const AllSalesOrderList: React.FC = () => {
             const availableHeight = pageHeight - 2 * margin;
 
             if (imgHeight <= availableHeight) {
-                // Single page — use actual image height, not page height (avoids vertical stretching)
+                // Single page N/A use actual image height, not page height (avoids vertical stretching)
                 pdf.addImage(imgData, "PNG", margin, margin, imgWidth, imgHeight);
             } else {
-                // Multi-page — slice across pages
+                // Multi-page N/A slice across pages
                 let heightLeft = imgHeight;
                 let position = margin;
 
@@ -489,7 +483,7 @@ const AllSalesOrderList: React.FC = () => {
             ]);
 
             // Group items by sales product (e.g. "Arasan Bucket") instead of
-            // showing individual components (20L Bucket, Bucket Lid, …)
+            // showing individual components (20L Bucket, Bucket Lid, â€¦)
             const groupedItems = groupItemsBySalesProduct(
                 orderData.items || [],
                 Array.isArray(salesProducts) ? salesProducts : []
@@ -712,7 +706,7 @@ const AllSalesOrderList: React.FC = () => {
         </div>
     );
 
-    // ─── Filters ────────────────────────────────────────────────
+    // â”€â”€â”€ Filters â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     const { customerGrades } = useCustomerGrades();
     const { customerTypes } = useCustomerTypes();
     const [statusFilter, setStatusFilter] = useState<string>(DEFAULT_STATUS_FILTER);
@@ -722,7 +716,7 @@ const AllSalesOrderList: React.FC = () => {
     const [customerTypeId, setCustomerTypeId] = useState("");
     const [orderSource, setOrderSource] = useState("");
 
-    // ── Draft values inside the popover (only applied on "Apply") ──
+    // â”€â”€ Draft values inside the popover (only applied on "Apply") â”€â”€
     const [draftStatusFilter, setDraftStatusFilter] = useState<string>(DEFAULT_STATUS_FILTER);
     const [draftFromDate, setDraftFromDate] = useState("");
     const [draftToDate, setDraftToDate] = useState("");
@@ -740,12 +734,10 @@ const AllSalesOrderList: React.FC = () => {
         return () => clearTimeout(timer);
     }, [searchTerm]);
 
-    const cacheKey = `${CACHE_PREFIX}${currentPage}:${ITEMS_PER_PAGE}:${debouncedSearch}:${statusFilter}:${fromDate}:${toDate}:${customerGradeId}:${customerTypeId}:${orderSource}:${sortOrder}`;
-
-    const fetcher = useCallback(async (_signal: AbortSignal) => {
-        const response = await salesOrderService.fetchAll({
-            page: currentPage,
-            pageSize: ITEMS_PER_PAGE,
+    const { items: sortedData, total, loading, loadingMore, hasMore, loadMore, refresh } = useInfiniteList({
+        fetcher: useCallback((page: number, pageSize: number) => salesOrderService.fetchAll({
+            page,
+            pageSize,
             search: debouncedSearch || undefined,
             status: (statusFilter || DEFAULT_STATUS_FILTER) as any,
             fromDate: fromDate || undefined,
@@ -755,24 +747,15 @@ const AllSalesOrderList: React.FC = () => {
             orderSource: orderSource || undefined,
             sortBy: (sortOrder === "asc" || sortOrder === "desc") ? "customer" : undefined,
             sortOrder: (sortOrder === "asc" || sortOrder === "desc") ? sortOrder : undefined,
-        });
-        return { data: response.data || [], total: response.total ?? 0 };
-    }, [currentPage, debouncedSearch, statusFilter, fromDate, toDate, customerGradeId, customerTypeId, orderSource, sortOrder]);
-
-    const { data, total, loading, refresh } = useListCache({
-        cacheKey,
+        }).then(r => ({ data: r.data || [], total: r.total ?? 0 })),
+        [debouncedSearch, statusFilter, fromDate, toDate, customerGradeId, customerTypeId, orderSource, sortOrder]),
+        resetKey: `${debouncedSearch}:${statusFilter}:${fromDate}:${toDate}:${customerGradeId}:${customerTypeId}:${orderSource}:${sortOrder}`,
         socketModule: "salesOrder",
-        fetcher,
         enabled: can("sales-orders.view"),
     });
 
-    const sortedData = data || [];
-
-    const totalPages = Math.ceil((total || 0) / ITEMS_PER_PAGE);
-
     const handleSearch = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
         setSearchTerm(e.target.value);
-        setCurrentPage(1);
     }, []);
 
     const handleOpenFilter = () => {
@@ -791,7 +774,6 @@ const AllSalesOrderList: React.FC = () => {
         setCustomerGradeId(draftCustomerGradeId);
         setCustomerTypeId(draftCustomerTypeId);
         setOrderSource(draftOrderSource);
-        setCurrentPage(1);
     };
 
     const handleClearFilters = () => {
@@ -807,7 +789,6 @@ const AllSalesOrderList: React.FC = () => {
         setCustomerGradeId("");
         setCustomerTypeId("");
         setOrderSource("");
-        setCurrentPage(1);
     };
 
 
@@ -878,10 +859,10 @@ const AllSalesOrderList: React.FC = () => {
     });
 
     return (
-        <div>
-            <div className="max-w-[1200px] xl:mr-auto bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
+        <div className="w-full">
+            <div className="w-full bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
                 {/* Page Header */}
-                <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 p-6 border-b border-line">
+                <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 p-3 border-b border-line shrink-0">
                     <div>
                         <h2 className="text-2xl font-bold text-ink flex items-center gap-2">
                             Sales Order Management
@@ -898,7 +879,7 @@ const AllSalesOrderList: React.FC = () => {
                             placeholder="Search orders..."
                         />
 
-                        {/* ── Filter trigger button ── */}
+                        {/* â”€â”€ Filter trigger button â”€â”€ */}
                         <FilterPopover
                             activeFilterCount={activeFilterCount}
                             hasActiveFilters={hasActiveFilters}
@@ -986,24 +967,23 @@ const AllSalesOrderList: React.FC = () => {
                 </div>
 
                 {/* Table */}
-                <div ref={tableRef} tabIndex={0} data-table-nav className="outline-none">
+                <div ref={tableRef} tabIndex={0} data-table-nav className="flex-1 min-h-0 flex flex-col outline-none">
                     <DataTable
+                        className="border-0 rounded-none shadow-none"
+                        onLoadMore={loadMore}
+                        loadingMore={loadingMore}
+                        hasMore={hasMore}
                         data={sortedData}
                         rowKey={(item) => item.id}
                         loading={loading}
                         emptyMessage="No sales orders found."
                         rowClassName={(_, i) => i === focusedIndex ? "bg-primary/8" : ""}
                         onRowClick={(item, i) => { setFocusedIndex(i); handleOpenView(item.id); }}
-                        pagination={{
-                            currentPage,
-                            totalPages,
-                            onPageChange: (page) => setCurrentPage(page),
-                        }}
                         columns={[
                             {
                                 header: "#",
                                 width: "60px",
-                                render: (_item, index) => (currentPage - 1) * ITEMS_PER_PAGE + index + 1,
+                                render: (_item, index) => index + 1,
                             },
                             { header: "ORDER NO", accessor: "orderNo" },
                             { header: "ORDER DATE", render: (item) => formatDate(item.orderDate) },
@@ -1013,7 +993,7 @@ const AllSalesOrderList: React.FC = () => {
                                     <button
                                         type="button"
                                         onClick={(e) => { e.stopPropagation(); toggleSortOrder(); }}
-                                        title={`Sort by Customer: ${sortOrder === "default" ? "Default" : sortOrder === "asc" ? "A → Z" : "Z → A"} (F6)`}
+                                        title={`Sort by Customer: ${sortOrder === "default" ? "Default" : sortOrder === "asc" ? "A â†’ Z" : "Z â†’ A"} (F6)`}
                                         className="flex items-center gap-1.5 cursor-pointer select-none group/sort bg-transparent border-none p-0 text-inherit font-inherit uppercase tracking-[1.5px] outline-none hover:opacity-90 transition-opacity"
                                     >
                                         <span className={sortOrder !== "default" ? "text-primary font-black" : "group-hover/sort:text-ink transition-colors"}>
@@ -1205,7 +1185,7 @@ const AllSalesOrderList: React.FC = () => {
                                     <div>
                                         {isRemarksDirty && (
                                             <span className="text-xs text-amber-500 font-semibold flex items-center gap-1.5 animate-pulse">
-                                                ● Unsaved changes in remarks
+                                                â— Unsaved changes in remarks
                                             </span>
                                         )}
                                     </div>

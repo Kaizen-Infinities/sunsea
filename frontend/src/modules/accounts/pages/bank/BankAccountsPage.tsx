@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useMemo } from "react";
+import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { FaUniversity, FaPlus, FaArrowRight, FaTimes, FaSync, FaMoneyBillWave, FaPen, FaTools } from "react-icons/fa";
 import { toast } from "react-toastify";
@@ -118,6 +118,44 @@ const BankAccountsPage: React.FC = () => {
     return filteredAccounts.reduce((sum, a) => sum + a.currentBalance, 0);
   }, [filteredAccounts]);
 
+  const [selectedCardIdx, setSelectedCardIdx] = useState<number>(0);
+
+  useEffect(() => {
+    setSelectedCardIdx((prev) =>
+      filteredAccounts.length === 0 ? -1 : Math.min(Math.max(prev, 0), filteredAccounts.length - 1)
+    );
+  }, [filteredAccounts.length]);
+
+  useEffect(() => {
+    if (showAddForm || editingBank) return;
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (filteredAccounts.length === 0) return;
+
+      if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+        e.preventDefault();
+        setSelectedCardIdx((p) => {
+          const next = Math.min(p + 1, filteredAccounts.length - 1);
+          document.querySelector<HTMLElement>(`[data-bank-card="${next}"]`)?.scrollIntoView({ block: "nearest" });
+          return next;
+        });
+      } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+        e.preventDefault();
+        setSelectedCardIdx((p) => {
+          const next = Math.max(p - 1, 0);
+          document.querySelector<HTMLElement>(`[data-bank-card="${next}"]`)?.scrollIntoView({ block: "nearest" });
+          return next;
+        });
+      } else if (e.key === "Enter" && selectedCardIdx >= 0 && filteredAccounts[selectedCardIdx]) {
+        e.preventDefault();
+        navigate(`/accounts/bank-accounts/${filteredAccounts[selectedCardIdx].id}`);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [showAddForm, editingBank, filteredAccounts, selectedCardIdx, navigate]);
+
   const resetForm = () => {
     setNewName("");
     setNewCode("");
@@ -166,9 +204,9 @@ const BankAccountsPage: React.FC = () => {
   return (
     // Opt out of the global Esc→back shortcut so the accounts module's
     // Esc behaviour stays consistent (no accidental page navigation).
-    <div data-escape-guarded className="p-3 space-y-3 min-h-screen">
+    <div data-escape-guarded className="w-full flex-1 flex flex-col min-h-0 p-3 sm:p-5">
       {/* Compact merged header */}
-      <div className="bg-card rounded-lg border border-line">
+      <div className="bg-card rounded-lg border border-line shrink-0">
         <div className="px-3 py-2 border-b border-line flex items-center justify-between gap-2">
           <h2 className="text-sm font-bold text-ink flex items-center gap-2">
             {filterType === "cash" ? <FaMoneyBillWave className="text-emerald-500 text-sm" />
@@ -222,6 +260,7 @@ const BankAccountsPage: React.FC = () => {
         <div className="px-3 py-2 bg-card-2 flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
             <button
+              autoFocus
               onClick={() => setSearchParams({})}
               className={`px-2 py-1 rounded text-[13px] font-bold uppercase tracking-wide border transition-colors ${
                 !filterType ? "bg-blue-600 text-white border-blue-600" : "bg-card text-ink-muted border-line hover:border-blue-500/50"
@@ -259,18 +298,24 @@ const BankAccountsPage: React.FC = () => {
 
       {/* Account Cards */}
       {filteredAccounts.length === 0 && !loading ? (
-        <div className="bg-card rounded-lg border border-line p-8 text-center text-xs text-ink-subtle">
+        <div className="bg-card rounded-lg border border-line p-8 text-center text-xs text-ink-subtle shrink-0">
           {filterType === "cash" ? "No cash accounts found." : filterType === "bank" ? "No bank accounts found." : "No bank or cash accounts found."} Click "Add Account" to create one.
         </div>
       ) : filteredAccounts.length === 0 ? (
         null
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2">
-          {filteredAccounts.map((acc) => (
+          {filteredAccounts.map((acc, idx) => (
             <div
               key={acc.id}
-              onClick={() => navigate(`/accounts/bank-accounts/${acc.id}`)}
-              className="bg-card rounded-lg border border-line p-3 hover:border-blue-500/50 transition-all cursor-pointer group"
+              data-bank-card={idx}
+              onClick={() => {
+                setSelectedCardIdx(idx);
+                navigate(`/accounts/bank-accounts/${acc.id}`);
+              }}
+              className={`bg-card rounded-lg border p-3 hover:border-blue-500/50 transition-all cursor-pointer group ${
+                selectedCardIdx === idx ? "border-blue-500 ring-1 ring-blue-500/40" : "border-line"
+              }`}
             >
               <div className="flex items-start justify-between mb-2 gap-2">
                 <div className="min-w-0">

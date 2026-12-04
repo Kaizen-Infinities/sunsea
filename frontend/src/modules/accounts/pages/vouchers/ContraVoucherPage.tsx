@@ -6,6 +6,7 @@ import { toast } from "react-toastify";
 import { voucherService, displayVoucherNo, type Voucher } from "../../../../services/voucherService";
 import { useListCache, invalidateCache } from "../../../../hooks/useListCache";
 import { usePageShortcuts } from "../../../../hooks/usePageShortcuts";
+import { useFormKeyboardNav } from "../../../../hooks/useFormKeyboardNav";
 import DatePickerCalendar from "../../../../components/ui/DatePickerCalendar/DatePickerCalendar";
 import { formatAmount } from "../../../../utils/pricingUtils";
 
@@ -59,8 +60,16 @@ const ContraVoucherPage: React.FC = () => {
   // Modal nav stack — Esc walks: table → panel → navigate away.
   const panelOpenRef = useRef(panelOpen);
   const pendingRef = useRef(pending);
+  const filterPanelRef = useRef<HTMLDivElement>(null);
+  const handleFilterPanelKeyDown = useFormKeyboardNav(filterPanelRef);
   useEffect(() => { panelOpenRef.current = panelOpen; }, [panelOpen]);
   useEffect(() => { pendingRef.current = pending; }, [pending]);
+  useEffect(() => {
+    if (!panelOpen) return;
+    requestAnimationFrame(() => {
+      filterPanelRef.current?.querySelector<HTMLElement>("[data-nav]:not([disabled])")?.focus();
+    });
+  }, [panelOpen]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "F2" && panelOpenRef.current) {
@@ -275,9 +284,15 @@ const ContraVoucherPage: React.FC = () => {
             <div className="bg-rose-600/90 text-white text-[13px] font-bold uppercase tracking-wide text-center py-1 border-b border-line">
               List of Contra Vouchers
             </div>
-            <div className="p-4 space-y-2.5 text-[13px]">
+            <div
+              ref={filterPanelRef}
+              onKeyDown={handleFilterPanelKeyDown}
+              className="p-4 space-y-2.5 text-[13px]"
+            >
               <FilterRow label="Voucher Series">
                 <select
+                  autoFocus
+                  data-nav
                   value={pending.voucherSeries}
                   onChange={(e) => setPending({ ...pending, voucherSeries: e.target.value })}
                   className="w-full px-2 py-1 border border-line bg-card rounded text-[13px] text-ink focus:ring-1 focus:ring-rose-500/40 focus:border-rose-500 focus:outline-none"
@@ -305,6 +320,7 @@ const ContraVoucherPage: React.FC = () => {
 
               <FilterRow label="Account shown by">
                 <select
+                  data-nav
                   value={pending.accountShownBy}
                   onChange={(e) =>
                     setPending({ ...pending, accountShownBy: e.target.value as "Name" | "Alias" | "Code" })
@@ -326,6 +342,7 @@ const ContraVoucherPage: React.FC = () => {
               <div className="pt-2 flex justify-center">
                 <button
                   type="button"
+                  data-nav
                   onClick={() => {
                     setApplied(pending);
                     setPanelOpen(false);
@@ -348,9 +365,9 @@ const ContraVoucherPage: React.FC = () => {
 
   // ────── Contra Register (list) — one row per item ──────
   return (
-    <div data-escape-guarded className="p-3 space-y-2 w-full max-w-7xl">
+    <div data-escape-guarded className="w-full flex-1 flex flex-col min-h-0 p-3 sm:p-5">
       {/* Header bar */}
-      <div className="bg-card rounded-md border border-line px-3 py-1.5 flex flex-wrap items-center gap-2 shadow-sm">
+      <div className="bg-card rounded-md border border-line px-3 py-1.5 flex flex-wrap items-center gap-2 shadow-sm shrink-0">
         <h1 className="text-[13px] font-bold text-ink flex items-center gap-2 mr-2">
           <FaExchangeAlt className="text-rose-500 text-[13px]" /> List of Contra Vouchers
           {refreshing && <FaSync className="animate-spin text-rose-500 text-[13px]" />}
@@ -398,8 +415,7 @@ const ContraVoucherPage: React.FC = () => {
 
       {/* Spreadsheet-style table */}
       <div
-        className="bg-card border border-line rounded-md overflow-hidden shadow-sm flex flex-col"
-        style={{ height: "calc(100vh - 240px)" }}
+        className="w-full flex-1 flex flex-col bg-card border border-line rounded-md overflow-hidden shadow-sm min-h-0"
       >
         {flatRows.length === 0 ? (
           <div className="p-8 text-center text-xs text-ink-subtle">
@@ -537,7 +553,7 @@ const ContraVoucherPage: React.FC = () => {
         )}
 
         {/* Busy-style status bar */}
-        <div className="border-t border-line bg-card-2/60 px-3 py-1 flex items-center justify-between text-[13px] font-mono text-ink-subtle">
+        <div className="border-t border-line bg-card-2/60 px-3 py-1 flex items-center justify-between text-[13px] font-mono text-ink-subtle shrink-0">
           <div className="flex gap-4">
             <span>
               Entry No: <b className="text-ink">{vouchers.length > 0 ? 1 : 0} / {vouchers.length}</b>

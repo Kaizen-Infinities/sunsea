@@ -1,9 +1,8 @@
 import { formatDate } from "../../../../utils/dateUtils";
-import React, { useState, useCallback, useEffect, useMemo, useRef } from "react";
+import React, { useState, useCallback, useMemo, useRef } from "react";
 import { FaPlus, FaSort, FaArrowUp, FaArrowDown } from "react-icons/fa";
 import { useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
-import { useSelector } from "react-redux";
 import { usePageShortcuts } from "../../../../hooks/usePageShortcuts";
 import { useTableKeyboardNav } from "../../../../hooks/useTableKeyboardNav";
 
@@ -17,18 +16,17 @@ import ViewButton from "../../../../components/ui/viewbutton/ViewButton";
 import DeleteButton from "../../../../components/ui/DeleteButton/DeleteButton";
 import EditButton from "../../../../components/ui/EditButton/EditButton";
 import StatusBadge from "../../../../components/ui/StatusBadge/Badge";
-import { useListCache } from "../../../../hooks/useListCache";
+import { useInfiniteList } from "../../../../hooks/useInfiniteList";
 import { usePermission } from "../../../../hooks/usePermission";
 
 
-const ITEMS_PER_PAGE = 15;
 type SortOrder = "default" | "asc" | "desc";
 const SORT_STORAGE_KEY = "sunsea_grn_invoice_sort";
 
-// ─── Formatting helpers ─────────────────────────────────────────────────
+// â”€â”€â”€ Formatting helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 const formatMoney = (val: string | number | null | undefined) => {
     const n = Number(val ?? 0);
-    return `₹${n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    return `â‚¹${n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 };
 
 
@@ -72,7 +70,6 @@ const InvoiceList: React.FC = () => {
     const navigate = useNavigate();
     const { can } = usePermission();
     const [searchTerm, setSearchTerm] = useState("");
-    const [currentPage, setCurrentPage] = useState(1);
 
     const tableRef = useRef<HTMLDivElement>(null);
     const [sortOrder, setSortOrder] = useState<SortOrder>(() => {
@@ -89,13 +86,10 @@ const InvoiceList: React.FC = () => {
             try { localStorage.setItem(SORT_STORAGE_KEY, next); } catch (_) {}
             return next;
         });
-        setCurrentPage(1);
     }, []);
 
     const [showDeleteModal, setShowDeleteModal] = useState(false);
     const [itemToDelete, setItemToDelete] = useState<string | null>(null);
-
-    const cacheKey = `grnInvoices:list:${sortOrder}`;
 
     const fetchInvoicesForExport = useCallback(async () => {
         const response = await grnInvoiceService.fetchAll({
@@ -108,20 +102,23 @@ const InvoiceList: React.FC = () => {
         return Array.isArray(list) ? list : [];
     }, [sortOrder]);
 
-    const fetcher = useCallback(async (_signal: AbortSignal) => {
-        const response = await grnInvoiceService.fetchAll({
-            pageSize: 10000,
-            sortBy: (sortOrder === "asc" || sortOrder === "desc") ? "supplier" : undefined,
-            sortOrder: (sortOrder === "asc" || sortOrder === "desc") ? sortOrder : undefined,
-        });
-        const list = response?.data || (Array.isArray(response) ? response : []);
-        return { data: list, total: response?.total || list.length };
-    }, [sortOrder]);
-
-    const { data: allInvoices, loading, refresh } = useListCache<any>({
-        cacheKey,
+    const { items: data, total, loading, loadingMore, hasMore, loadMore, refresh } = useInfiniteList({
+        fetcher: useCallback((page: number, pageSize: number) =>
+            grnInvoiceService.fetchAll({
+                page,
+                pageSize,
+                search: searchTerm || undefined,
+                sortBy: (sortOrder === "asc" || sortOrder === "desc") ? "supplier" : undefined,
+                sortOrder: (sortOrder === "asc" || sortOrder === "desc") ? sortOrder : undefined,
+            }).then((response: any) => {
+                const list = response?.data || (Array.isArray(response) ? response : []);
+                return { data: Array.isArray(list) ? list : [], total: response?.total || list.length };
+            }),
+            [searchTerm, sortOrder]
+        ),
+        resetKey: `${searchTerm}:${sortOrder}`,
         socketModule: "grnInvoice",
-        fetcher,
+        enabled: can("invoice.view"),
     });
 
     usePageShortcuts({
@@ -131,26 +128,8 @@ const InvoiceList: React.FC = () => {
         onNew: () => { if (can("invoice.create")) navigate("/invoice/create"); },
     });
 
-    const filteredData = useMemo(() => {
-        if (!searchTerm) return allInvoices;
-        const term = searchTerm.toLowerCase();
-        return allInvoices.filter((item: any) =>
-            item.grnNumber?.toLowerCase().includes(term) ||
-            item.invoiceNo?.toLowerCase().includes(term) ||
-            item.supplier?.legalName?.toLowerCase().includes(term)
-        );
-    }, [allInvoices, searchTerm]);
-
-    const sortedData = filteredData;
-
-    const data = sortedData.slice(
-        (currentPage - 1) * ITEMS_PER_PAGE,
-        currentPage * ITEMS_PER_PAGE
-    );
-
     const handleSearch = (e: React.ChangeEvent<HTMLInputElement>) => {
         setSearchTerm(e.target.value);
-        setCurrentPage(1);
     };
 
     const handleDeleteClick = (id: string) => {
@@ -168,12 +147,10 @@ const InvoiceList: React.FC = () => {
             setItemToDelete(null);
             refresh();
         } catch (error: any) {
-            console.error("❌ Delete error:", error);
+            console.error("âŒ Delete error:", error);
             toast.error(error?.response?.data?.message || "Failed to delete invoice");
         }
     };
-
-    const totalPages = Math.ceil(sortedData.length / ITEMS_PER_PAGE);
 
     // CSV Export Configuration
     const { csvColumns, csvFilename } = useMemo(() => {
@@ -183,7 +160,7 @@ const InvoiceList: React.FC = () => {
             { header: "GRN Date", accessor: (item: any) => formatDate(item.grnDate) },
             { header: "Supplier", accessor: (item: any) => item.supplier?.displayName || item.supplier?.legalName || "" },
             { header: "Net Amount", accessor: (item: any) => getInvoiceDisplayTotal(item).toFixed(2) },
-            { header: "Payment Status", accessor: (item: any) => item.paymentStatus || "—" },
+            { header: "Payment Status", accessor: (item: any) => item.paymentStatus || "N/A" },
         ];
         return {
             csvColumns: columns,
@@ -199,10 +176,10 @@ const InvoiceList: React.FC = () => {
     });
 
     return (
-        <div>
-            <div className="max-w-[1024px] xl:mr-auto bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
+        <div className="w-full">
+            <div className="w-full bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
                 {/* Page Header */}
-                <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 p-6 border-b border-line">
+                <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 p-3 border-b border-line shrink-0">
                     <div>
                         <h2 className="text-2xl font-bold text-ink">Bill & Invoice List</h2>
                     </div>
@@ -232,24 +209,23 @@ const InvoiceList: React.FC = () => {
                 </div>
 
                 {/* Table */}
-                <div ref={tableRef} tabIndex={0} data-table-nav className="outline-none">
+                <div ref={tableRef} tabIndex={0} data-table-nav className="outline-none flex-1 min-h-0 flex flex-col">
                 <DataTable
                     data={data}
                     rowKey={(item) => item.id}
                     loading={loading}
                     emptyMessage="No invoices found."
-                    pagination={{
-                        currentPage,
-                        totalPages,
-                        onPageChange: (page) => setCurrentPage(page),
-                    }}
+                    onLoadMore={loadMore}
+                    loadingMore={loadingMore}
+                    hasMore={hasMore}
                     rowClassName={(_, i) => i === focusedIndex ? "bg-primary/8" : ""}
                     onRowClick={(row, i) => { setFocusedIndex(i); tableRef.current?.focus({ preventScroll: true }); }}
+                    className="border-0 rounded-none shadow-none"
                     columns={[
                         {
                             header: "#",
                             width: "60px",
-                            render: (_item, index) => (currentPage - 1) * ITEMS_PER_PAGE + index + 1,
+                            render: (_item, index) => index + 1,
                         },
                         { header: "GRN NO", accessor: "grnNumber" },
                         { header: "INVOICE NO", accessor: "invoiceNo" },
@@ -260,7 +236,7 @@ const InvoiceList: React.FC = () => {
                                 <button
                                     type="button"
                                     onClick={(e) => { e.stopPropagation(); toggleSortOrder(); }}
-                                    title={`Sort by Supplier: ${sortOrder === "default" ? "Default" : sortOrder === "asc" ? "A → Z" : "Z → A"} (F6)`}
+                                    title={`Sort by Supplier: ${sortOrder === "default" ? "Default" : sortOrder === "asc" ? "A â†’ Z" : "Z â†’ A"} (F6)`}
                                     className="flex items-center gap-1.5 cursor-pointer select-none group/sort bg-transparent border-none p-0 text-inherit font-inherit uppercase tracking-[1.5px] outline-none hover:opacity-90 transition-opacity"
                                 >
                                     <span className={sortOrder !== "default" ? "text-primary font-black" : "group-hover/sort:text-ink transition-colors"}>
@@ -319,3 +295,4 @@ const InvoiceList: React.FC = () => {
 };
 
 export default InvoiceList;
+

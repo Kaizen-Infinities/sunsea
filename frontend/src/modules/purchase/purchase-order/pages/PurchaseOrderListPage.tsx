@@ -21,7 +21,7 @@ import PurchaseOrderViewModal from "../components/PurchaseOrderViewModal";
 import { usePermission } from "../../../../hooks/usePermission";
 import { purchaseOrderService } from "../../../../services/purchaseOrderService";
 import type { PurchaseOrder, PurchaseOrderStatus } from "../../../../features/purchaseOrder/types";
-import { useListCache } from "../../../../hooks/useListCache";
+import { useInfiniteList } from "../../../../hooks/useInfiniteList";
 import DataTable from "../../../../components/ui/table/DataTable";
 import SearchInput from "../../../../components/ui/SearchInput/SearchInput";
 import StatusBadge from "../../../../components/ui/StatusBadge/Badge";
@@ -30,7 +30,6 @@ import TextInput from "../../../../components/form/TextInput/TextInput";
 import SelectInput from "../../../../components/form/SelectInput/SelectInput";
 import { FiClipboard } from "react-icons/fi";
 
-const ITEMS_PER_PAGE = 15;
 const SORT_STORAGE_KEY = "sunsea_po_sort_supplier";
 type SortOrder = "default" | "asc" | "desc";
 
@@ -60,13 +59,12 @@ const PurchaseOrderListPage: React.FC = () => {
       try { localStorage.setItem(SORT_STORAGE_KEY, next); } catch (_) {}
       return next;
     });
-    setCurrentPage(1);
   }, []);
 
   const [showViewModal, setShowViewModal] = useState(false);
   const [selectedPO, setSelectedPO] = useState<PurchaseOrder | null>(null);
-  const [currentPage, setCurrentPage] = useState(1);
   const [searchTerm, setSearchTerm] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<PurchaseOrderStatus | "">("");
   const [draftStatusFilter, setDraftStatusFilter] = useState<PurchaseOrderStatus | "">("");
   const [fromDate, setFromDate] = useState("");
@@ -85,7 +83,37 @@ const PurchaseOrderListPage: React.FC = () => {
   const [recipientPhone, setRecipientPhone] = useState("");
   const [sendingWhatsapp, setSendingWhatsapp] = useState(false);
 
-  const cacheKey = `purchaseOrders:list:${sortOrder}`;
+  // Debounce search
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(searchTerm), 300);
+    return () => clearTimeout(timer);
+  }, [searchTerm]);
+
+  const fetcher = useCallback(async (page: number, pageSize: number) => {
+    const response = await purchaseOrderService.fetchAll({
+      page,
+      pageSize,
+      search: debouncedSearch || undefined,
+      status: statusFilter || undefined,
+      fromDate: fromDate || undefined,
+      toDate: toDate || undefined,
+      sortBy: (sortOrder === "asc" || sortOrder === "desc") ? "supplier" : undefined,
+      sortOrder: (sortOrder === "asc" || sortOrder === "desc") ? sortOrder : undefined,
+    });
+    const list = Array.isArray(response?.data) ? response.data : (Array.isArray(response) ? response : []);
+    return { data: list, total: response?.total || list.length };
+  }, [debouncedSearch, statusFilter, fromDate, toDate, sortOrder]);
+
+  const resetKey = `${debouncedSearch}:${statusFilter}:${fromDate}:${toDate}:${sortOrder}`;
+
+  const { items: purchaseOrders, loading, loadingMore, hasMore, loadMore, refresh } = useInfiniteList<any>({
+    fetcher,
+    resetKey,
+    socketModule: "purchaseOrder",
+  });
+
+  const hasActiveFilters = !!(statusFilter || fromDate || toDate);
+  const activeFilterCount = [statusFilter, fromDate, toDate].filter(Boolean).length;
 
   const fetchPOsForExport = useCallback(async () => {
     const response = await purchaseOrderService.fetchAll({
@@ -97,51 +125,12 @@ const PurchaseOrderListPage: React.FC = () => {
     return Array.isArray(response?.data) ? response.data : (Array.isArray(response) ? response : []);
   }, [sortOrder]);
 
-  const fetcher = useCallback(async (_signal: AbortSignal) => {
-    const response = await purchaseOrderService.fetchAll({
-      pageSize: 10000,
-      sortBy: (sortOrder === "asc" || sortOrder === "desc") ? "supplier" : undefined,
-      sortOrder: (sortOrder === "asc" || sortOrder === "desc") ? sortOrder : undefined,
-    });
-    const list = Array.isArray(response?.data) ? response.data : (Array.isArray(response) ? response : []);
-    return { data: list, total: response?.total || list.length };
-  }, [sortOrder]);
-
-  const { data: allPurchaseOrders, loading, refresh } = useListCache<any>({
-    cacheKey,
-    socketModule: "purchaseOrder",
-    fetcher,
-  });
-
-  const purchaseOrders = useMemo(() => {
-    return allPurchaseOrders.filter((po: any) => {
-      const matchesSearch = !searchTerm ||
-        po.orderNo?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        po.supplier?.legalName?.toLowerCase().includes(searchTerm.toLowerCase());
-      const matchesStatus = !statusFilter || po.status === statusFilter;
-      const matchesFrom = !fromDate || (po.orderDate && po.orderDate >= fromDate);
-      const matchesTo = !toDate || (po.orderDate && po.orderDate <= toDate);
-      return matchesSearch && matchesStatus && matchesFrom && matchesTo;
-    });
-  }, [allPurchaseOrders, searchTerm, statusFilter, fromDate, toDate]);
-
-  const sortedPOs = purchaseOrders;
-
-  const totalPages = Math.ceil(sortedPOs.length / ITEMS_PER_PAGE);
-  const paginatedPOs = sortedPOs.slice(
-    (currentPage - 1) * ITEMS_PER_PAGE,
-    currentPage * ITEMS_PER_PAGE
-  );
-
-  const hasActiveFilters = !!(statusFilter || fromDate || toDate);
-  const activeFilterCount = [statusFilter, fromDate, toDate].filter(Boolean).length;
-
   const tableRef = useRef<HTMLDivElement>(null);
   const { focusedIndex, setFocusedIndex } = useTableKeyboardNav({
-    count: paginatedPOs.length,
-    onEnter: (i) => { const item = paginatedPOs[i]; if (item) handleView(item as PurchaseOrder); },
+    count: purchaseOrders.length,
+    onEnter: (i) => { const item = purchaseOrders[i]; if (item) handleView(item as PurchaseOrder); },
     onEdit: (i) => {
-      const item = paginatedPOs[i];
+      const item = purchaseOrders[i];
       if (item && item.status !== "COMPLETED" && item.status !== "CANCELLED" && !item.hasGrnInvoice) handleEdit(item as PurchaseOrder);
     },
     containerRef: tableRef,
@@ -153,14 +142,13 @@ const PurchaseOrderListPage: React.FC = () => {
     onSort: () => toggleSortOrder(),
     onDelete: () => {
       if (!canDelete) return;
-      const focused = paginatedPOs[focusedIndex];
+      const focused = purchaseOrders[focusedIndex];
       if (focused && focused.status === "DRAFT") triggerDelete(focused.id);
     },
   });
 
   const handleSearch = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     setSearchTerm(e.target.value);
-    setCurrentPage(1);
     setPoToDelete(null);
   }, []);
 
@@ -189,7 +177,7 @@ const PurchaseOrderListPage: React.FC = () => {
       }
       const emailSubject = `Purchase Order Invoice - ${emailPo.poNumber}`;
       const emailMessage = `Dear ${emailPo.supplier?.supplierName || "Supplier"},\n\nPlease find the attached Purchase Order invoice for your reference.\n\nBest regards,\n${company?.companyName || "Company"}`;
-      
+
       await purchaseOrderService.emailPoInvoice(emailPo.id, {
         to: recipientEmail,
         subject: emailSubject,
@@ -211,7 +199,7 @@ const PurchaseOrderListPage: React.FC = () => {
       setSendingWhatsapp(true);
       const fullItem = await purchaseOrderService.fetchById(item.id);
       setWhatsappPo(fullItem);
-      
+
       let rPhone = "";
       if (fullItem.supplier?.mobile) {
         if (Array.isArray(fullItem.supplier.mobile) && fullItem.supplier.mobile.length > 0) {
@@ -236,7 +224,7 @@ const PurchaseOrderListPage: React.FC = () => {
     try {
       const formattedPhone = recipientPhone.replace(/^\+/, "");
       const whatsappMessage = `Dear ${whatsappPo.supplier?.supplierName || "Supplier"},\n\nPlease find the attached Purchase Order ${whatsappPo.poNumber} for your reference.\n\nBest regards,\n${company?.companyName || "Company"}`;
-      
+
       await purchaseOrderService.whatsappPO(whatsappPo.id, {
         to: formattedPhone,
         message: whatsappMessage
@@ -256,7 +244,6 @@ const PurchaseOrderListPage: React.FC = () => {
     setStatusFilter(draftStatusFilter);
     setFromDate(draftFromDate);
     setToDate(draftToDate);
-    setCurrentPage(1);
   }, [draftStatusFilter, draftFromDate, draftToDate]);
 
   const handleClearFilters = useCallback(() => {
@@ -266,7 +253,6 @@ const PurchaseOrderListPage: React.FC = () => {
     setStatusFilter("");
     setFromDate("");
     setToDate("");
-    setCurrentPage(1);
   }, []);
 
   const handleOpenFilter = useCallback(() => {
@@ -323,10 +309,10 @@ const PurchaseOrderListPage: React.FC = () => {
   }, []);
 
   return (
-    <div className="w-full">
-      <div className="max-w-[1200px] xl:mr-auto bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
+    <div className="w-full p-4 sm:p-5">
+      <div className="w-full bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
         {/* Page Header */}
-        <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 p-6 border-b border-line">
+        <div className="shrink-0 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 p-6 border-b border-line">
           <div>
             <h2 className="text-2xl font-bold text-ink">Purchase Orders Management</h2>
           </div>
@@ -400,25 +386,24 @@ const PurchaseOrderListPage: React.FC = () => {
         </div >
 
         {/* Table */}
-        <div ref={tableRef} tabIndex={0} data-table-nav className="outline-none">
+        <div ref={tableRef} tabIndex={0} data-table-nav className="flex-1 min-h-0 flex flex-col outline-none">
         <DataTable
-          data={paginatedPOs}
+          className="border-0 rounded-none shadow-none"
+          data={purchaseOrders}
           rowKey={(item) => item.id}
           loading={loading}
           emptyMessage="No purchase orders found."
           rowClassName={(_, i) => i === focusedIndex ? "bg-primary/8" : ""}
           onRowClick={(item, i) => { setFocusedIndex(i); handleView(item as PurchaseOrder); }}
-          pagination={{
-            currentPage,
-            totalPages,
-            onPageChange: (page) => setCurrentPage(page),
-          }}
+          onLoadMore={loadMore}
+          loadingMore={loadingMore}
+          hasMore={hasMore}
           columns={
             [
               {
                 header: "#",
                 width: "60px",
-                render: (_item, index) => (currentPage - 1) * ITEMS_PER_PAGE + index + 1,
+                render: (_item, index) => index + 1,
               },
               {
                 header: "PO NUMBER",
@@ -475,15 +460,15 @@ const PurchaseOrderListPage: React.FC = () => {
                           onClick={() => navigate(`/po-invoice/${item.id}`)}
                         />
                         {canSendWhatsappEmail && (
-                          <EmailButton 
-                            onClick={() => handleOpenEmailModal(item)} 
-                            disabled={sendingEmail && emailPo?.id === item.id} 
+                          <EmailButton
+                            onClick={() => handleOpenEmailModal(item)}
+                            disabled={sendingEmail && emailPo?.id === item.id}
                           />
                         )}
                         {canSendWhatsappEmail && (
-                          <WhatsappButton 
-                            onClick={() => handleOpenWhatsappModal(item)} 
-                            disabled={sendingWhatsapp && whatsappPo?.id === item.id} 
+                          <WhatsappButton
+                            onClick={() => handleOpenWhatsappModal(item)}
+                            disabled={sendingWhatsapp && whatsappPo?.id === item.id}
                           />
                         )}
                       </>
@@ -552,7 +537,7 @@ const PurchaseOrderListPage: React.FC = () => {
 
                           if (phones.length > 1) {
                               return (
-                                  <select 
+                                  <select
                                       className="w-full px-3 py-2 border border-line rounded-lg text-sm bg-card"
                                       value={recipientPhone}
                                       onChange={(e) => setRecipientPhone(e.target.value)}

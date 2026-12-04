@@ -380,9 +380,9 @@ const AmountPayablePage: React.FC = () => {
   return (
     // `data-escape-guarded` opts out of the global Esc→back shortcut so
     // our own handler owns the local modal-stack nav.
-    <div data-escape-guarded className="p-2 font-sans text-ink" style={{ minHeight: "calc(100vh - 100px)" }}>
+    <div data-escape-guarded className="w-full flex-1 flex flex-col min-h-0 p-2 sm:p-5 font-sans text-ink">
       {!showOptionsDialog && (
-        <div className="bg-card rounded border border-line px-3 py-1.5 mb-2 flex items-center gap-3">
+        <div className="bg-card rounded border border-line px-3 py-1.5 mb-2 flex items-center gap-3 shrink-0">
           <h3 className="text-sm font-bold text-ink flex items-center gap-2 mr-2">
             <FaTruck className="text-red-500 text-sm" /> Amount Payable
           </h3>
@@ -506,10 +506,9 @@ const AmountPayablePage: React.FC = () => {
           )}
           {data && (
             <div
-              className="bg-card border border-line rounded-md overflow-hidden shadow-sm flex flex-col"
-              style={{ height: "calc(100vh - 200px)" }}
+              className="w-full flex-1 flex flex-col bg-card border border-line rounded-md overflow-hidden shadow-sm min-h-0"
             >
-              <div className="px-3 py-1 border-b border-line text-[13px] text-ink-muted shrink-0 flex items-center justify-between">
+              <div className="px-3 py-1 border-b border-line text-[13px] text-ink-muted shrink-0 flex items-center justify-between flex-wrap">
                 <span>As On : <b className="text-ink">{displayDate(asOnDate)}</b></span>
                 <span className="text-ink font-semibold">
                   {options.showOverdueOnly ? "Overdue Only" : "All Payables"}

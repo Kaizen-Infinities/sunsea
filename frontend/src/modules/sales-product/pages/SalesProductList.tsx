@@ -7,7 +7,7 @@ import { toast } from "react-toastify";
 
 import { salesProductService } from "../../../services/salesProductService";
 import { usePermission } from "../../../hooks/usePermission";
-import { useListCache } from "../../../hooks/useListCache";
+import { useInfiniteList } from "../../../hooks/useInfiniteList";
 
 import EditButton from "../../../components/ui/EditButton/EditButton";
 import DeleteButton from "../../../components/ui/DeleteButton/DeleteButton";
@@ -20,8 +20,6 @@ import FilterPopover from "../../../components/ui/FilterPopover/FilterPopover";
 import StatusBadge from "../../../components/ui/StatusBadge/Badge";
 import ExportCSVButton from "../../../components/ui/ExportCSVButton/ExportCSVButton";
 
-const ITEMS_PER_PAGE = 15;
-
 type SortOrder = "default" | "asc" | "desc";
 const SALESPRODUCT_SORT_KEY = "sunsea_salesproduct_sort_name";
 
@@ -33,7 +31,6 @@ const SalesProductList: React.FC = () => {
     const [debouncedSearch, setDebouncedSearch] = useState("");
     const [activeFilter, setActiveFilter] = useState("");
     const [draftActiveFilter, setDraftActiveFilter] = useState("");
-    const [currentPage, setCurrentPage] = useState(1);
 
     useEffect(() => {
         const timer = setTimeout(() => {
@@ -60,7 +57,6 @@ const SalesProductList: React.FC = () => {
             try { localStorage.setItem(SALESPRODUCT_SORT_KEY, next); } catch (_) {}
             return next;
         });
-        setCurrentPage(1);
     }, []);
 
     const activeFilterCount = [
@@ -71,36 +67,33 @@ const SalesProductList: React.FC = () => {
 
     const handleApplyFilters = useCallback(() => {
         setActiveFilter(draftActiveFilter);
-        setCurrentPage(1);
     }, [draftActiveFilter]);
 
     const handleClearFilters = useCallback(() => {
         setDraftActiveFilter("");
         setActiveFilter("");
-        setCurrentPage(1);
     }, []);
 
-    const fetcher = useCallback(async (_signal: AbortSignal) => {
-        const params: any = {
-            page: currentPage,
-            limit: ITEMS_PER_PAGE,
-            search: debouncedSearch || undefined,
-            isActive: activeFilter === "" ? undefined : activeFilter === "true",
-        };
-        if (sortOrder === "asc" || sortOrder === "desc") {
-            params.sortBy = "salesProductName";
-            params.sortOrder = sortOrder;
-        }
-        const res = await salesProductService.fetchAll(params);
-        const list = Array.isArray(res) ? res : res?.salesProducts || [];
-        const totalCount = res?.total ?? list.length;
-        return { data: list, total: totalCount };
-    }, [currentPage, debouncedSearch, activeFilter, sortOrder]);
-
-    const { data: salesProducts, total, loading, refresh } = useListCache<any>({
-        cacheKey: `salesProducts:list:${currentPage}:${ITEMS_PER_PAGE}:${debouncedSearch}:${activeFilter}:${sortOrder}`,
+    const { items: salesProducts, total, loading, loadingMore, hasMore, loadMore, refresh } = useInfiniteList<any>({
+        fetcher: useCallback((page: number, pageSize: number) => {
+            const params: any = {
+                page,
+                limit: pageSize,
+                search: debouncedSearch || undefined,
+                isActive: activeFilter === "" ? undefined : activeFilter === "true",
+            };
+            if (sortOrder === "asc" || sortOrder === "desc") {
+                params.sortBy = "salesProductName";
+                params.sortOrder = sortOrder;
+            }
+            return salesProductService.fetchAll(params).then((res) => {
+                const list = Array.isArray(res) ? res : res?.salesProducts || [];
+                const totalCount = res?.total ?? list.length;
+                return { data: list, total: totalCount };
+            });
+        }, [debouncedSearch, activeFilter, sortOrder]),
+        resetKey: `${debouncedSearch}:${activeFilter}:${sortOrder}`,
         socketModule: "salesProduct",
-        fetcher,
     });
 
     usePageShortcuts({
@@ -112,18 +105,7 @@ const SalesProductList: React.FC = () => {
 
     const handleSearch = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
         setSearchTerm(e.target.value);
-        setCurrentPage(1);
     }, []);
-
-    const totalPages = Math.max(1, Math.ceil((total || 0) / ITEMS_PER_PAGE));
-    const safeCurrentPage = Math.min(currentPage, totalPages);
-    const startIndex = (safeCurrentPage - 1) * ITEMS_PER_PAGE;
-
-    useEffect(() => {
-        if (currentPage > totalPages) {
-            setCurrentPage(totalPages);
-        }
-    }, [currentPage, totalPages]);
 
     const handleOpenAdd = useCallback(() => navigate("/sales-products/create"), [navigate]);
     const handleOpenEdit = useCallback((item: any) => {
@@ -186,7 +168,7 @@ const SalesProductList: React.FC = () => {
                             return `${name} (${c.quantity ?? 1})`;
                         })
                         .filter(Boolean)
-                        .join("; ") || "—",
+                        .join("; ") || "N/A",
             },
             { header: "Status", accessor: (item: any) => (item.isActive ? "ACTIVE" : "INACTIVE") },
         ];
@@ -201,7 +183,7 @@ const SalesProductList: React.FC = () => {
             header: "#",
             width: "60px",
             align: "center",
-            render: (_, index) => startIndex + index + 1,
+            render: (_, index) => index + 1,
         },
         {
             header: "SALES PRODUCT",
@@ -209,7 +191,7 @@ const SalesProductList: React.FC = () => {
                 <button
                     type="button"
                     onClick={(e) => { e.stopPropagation(); toggleSortOrder(); }}
-                    title={`Sort Alphabetically (F6) — ${sortOrder === "default" ? "Default" : sortOrder === "asc" ? "A to Z" : "Z to A"}`}
+                    title={`Sort Alphabetically (F6) N/A ${sortOrder === "default" ? "Default" : sortOrder === "asc" ? "A to Z" : "Z to A"}`}
                     className="flex items-center gap-1.5 cursor-pointer select-none group/sort bg-transparent border-none p-0 text-inherit font-inherit uppercase tracking-[1.5px] outline-none hover:opacity-90 transition-opacity"
                 >
                     <span className={sortOrder !== "default" ? "text-primary font-black" : "group-hover/sort:text-ink transition-colors"}>SALES PRODUCT</span>
@@ -252,7 +234,7 @@ const SalesProductList: React.FC = () => {
             },
         },
         // {
-        //     header: "RATE (₹)",
+        //     header: "RATE (â‚¹)",
         //     align: "right",
         //     render: (item) => item.rate != null ? Number(item.rate).toFixed(2) : "-",
         // },
@@ -274,9 +256,9 @@ const SalesProductList: React.FC = () => {
     ];
 
     return (
-        <div>
-            <div className="max-w-[1200px] xl:mr-auto bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
-                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 px-3.5 sm:px-6 py-3 sm:py-4 border-b border-line">
+        <div className="w-full flex-1 flex flex-col min-h-0 ">
+            <div className="w-full bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 px-3.5 sm:px-6 py-3 sm:py-4 border-b border-line shrink-0">
                     <div className="flex items-center justify-between gap-2.5 w-full lg:w-auto">
                         <h2 className="text-sm min-[992px]:text-base font-bold text-ink flex items-center gap-2">
                             Sales Product
@@ -365,7 +347,7 @@ const SalesProductList: React.FC = () => {
 
                 {/* Active filter chips */}
                 {hasActiveFilters && (
-                    <div className="flex items-center gap-2 px-6 py-2.5 border-b border-line flex-wrap">
+                    <div className="flex items-center gap-2 px-6 py-2.5 border-b border-line flex-wrap shrink-0">
                         <span className="text-xs text-ink-subtle">Active filters:</span>
 
                         {activeFilter !== "" && (
@@ -373,15 +355,16 @@ const SalesProductList: React.FC = () => {
                                 Status: {activeFilter === "true" ? "Active" : "Inactive"}
                                 <FaTimes
                                     className="cursor-pointer hover:text-indigo-200 ml-0.5"
-                                    onClick={() => { setActiveFilter(""); setDraftActiveFilter(""); setCurrentPage(1); }}
+                                    onClick={() => { setActiveFilter(""); setDraftActiveFilter(""); }}
                                 />
                             </span>
                         )}
                     </div>
                 )}
 
-                <div ref={tableRef} tabIndex={0} data-table-nav className="outline-none">
+                <div ref={tableRef} tabIndex={0} data-table-nav className="flex-1 min-h-0 flex flex-col outline-none">
                     <DataTable
+                        className="border-0 rounded-none shadow-none"
                         columns={columns}
                         data={salesProducts}
                         rowKey={(row) => row.id}
@@ -389,11 +372,9 @@ const SalesProductList: React.FC = () => {
                         emptyMessage="No sales products found."
                         rowClassName={(_, i) => i === focusedIndex ? "bg-primary/8" : ""}
                         onRowClick={(_, i) => setFocusedIndex(i)}
-                        pagination={totalPages > 1 ? {
-                            currentPage: safeCurrentPage,
-                            totalPages,
-                            onPageChange: setCurrentPage,
-                        } : undefined}
+                        onLoadMore={loadMore}
+                        loadingMore={loadingMore}
+                        hasMore={hasMore}
                     />
                 </div>
             </div>
@@ -413,3 +394,4 @@ const SalesProductList: React.FC = () => {
 };
 
 export default SalesProductList;
+
