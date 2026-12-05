@@ -41,8 +41,6 @@ const JournalEntryEditPage: React.FC = () => {
   const location = useLocation();
   const { id: routeId } = useParams<{ id: string }>();
 
-  // F2 = save + auto-focus Date on mount (centralised via useFormShortcuts).
-  useFormShortcuts({ autoFocusField: "date" });
   const id = routeId ? parseInt(routeId, 10) : NaN;
 
   // Zero-loading: router state -> detail cache -> SWR fetch.
@@ -144,6 +142,7 @@ const JournalEntryEditPage: React.FC = () => {
       if ((el as HTMLInputElement).select) (el as HTMLInputElement).select();
     }
   };
+  useFormShortcuts({ autoFocusField: "date", gridDeleteRow: { setRows, makeEmptyRow, cellFields: CELL_FIELDS, focusCell } });
 
   const addRow = () => {
     setRows((prev) => [...prev, makeEmptyRow(prev.length)]);
