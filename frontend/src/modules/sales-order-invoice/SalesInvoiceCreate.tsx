@@ -3,8 +3,11 @@ import { formatAmountOnBlur } from "../../utils/pricingUtils";
 import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useFormShortcuts } from "../../hooks/useFormShortcuts";
 import { FKEY_EVENTS } from "../../hooks/useGlobalShortcuts";
+import { setCurrentLedgerContext } from "../../hooks/useCurrentLedgerContext";
+import { accountService } from "../../services/accountService";
 import { useFormKeyboardNav } from "../../hooks/useFormKeyboardNav";
 import { useDirtyNavGuard, discardAndLeave } from "../../hooks/useDirtyNavGuard";
+import { useFormDraft } from "../../hooks/useFormDraft";
 import { useNavigate, useParams, useLocation } from "react-router-dom";
 import { FaSave, FaExclamationTriangle, FaCheck, FaArrowLeft, FaUndo, FaPrint, FaDownload, FaTimes } from "react-icons/fa";
 import { toast } from "react-toastify";
@@ -65,6 +68,25 @@ interface ItemOption {
   defaultRate: number;
   gstRate: number;
   gradeRates: Record<string, number> | null;
+}
+
+interface SalesInvoiceDraft {
+  customerId: string;
+  selectedSalesOrderId: string;
+  invoiceDate: string;
+  dueDate: string;
+  notes: string;
+  lines: InvoiceLineItem[];
+  chargeRows: ChargeRow[];
+  sundryRows: SundryRow[];
+  discountType: string;
+  discountValue: string;
+  numberOfBundle: string;
+  dcNo: string;
+  selectedTransport: any;
+  billingAddress: { line1: string; city: string; state: string; pincode: string };
+  selectedShippingIdx: number;
+  excludedComponents: Record<string, string[]>; // Sets serialized as arrays
 }
 
 const fmtSundry = (rows: any[]): SundryRow[] =>
@@ -280,6 +302,34 @@ const SalesInvoiceForm: React.FC = () => {
   const [showPrintModal, setShowPrintModal] = useState(false);
   const [generatingPdf, setGeneratingPdf] = useState(false);
   const [f2Saved, setF2Saved] = useState(false);
+
+  const draftSnapshot = useMemo<SalesInvoiceDraft>(() => ({
+    customerId,
+    selectedSalesOrderId,
+    invoiceDate,
+    dueDate,
+    notes,
+    lines,
+    chargeRows,
+    sundryRows,
+    discountType,
+    discountValue,
+    numberOfBundle,
+    dcNo,
+    selectedTransport,
+    billingAddress,
+    selectedShippingIdx,
+    excludedComponents: Object.fromEntries(
+      Object.entries(excludedComponents).map(([k, v]) => [k, Array.from(v as Set<string>)])
+    ),
+  }), [customerId, selectedSalesOrderId, invoiceDate, dueDate, notes, lines, chargeRows, sundryRows, discountType, discountValue, numberOfBundle, dcNo, selectedTransport, billingAddress, selectedShippingIdx, excludedComponents]);
+
+  const { pendingDraft, markRestored, clearDraft } = useFormDraft<SalesInvoiceDraft>({
+    storageKey: "sunsea:sales-invoice:create-draft",
+    enabled: !isEditMode,
+    snapshot: draftSnapshot,
+    skipRestore: Boolean(preselectedOrderId),
+  });
 
   const formRef = useRef<HTMLFormElement>(null);
   const handleFormKeyDown = useFormKeyboardNav(formRef);
@@ -642,10 +692,59 @@ const SalesInvoiceForm: React.FC = () => {
               if (mapped.length > 0) setLines(mapped);
               setChargeRows(parseChargeRowsFromNarration((fullOrder as any).narration));
             })
-            .catch(() => { });
+            .catch(() => { })
+            .finally(() => markRestored());
+        } else if (pendingDraft) {
+          const d = pendingDraft;
+          setCustomerId(d.customerId || "");
+          setSelectedSalesOrderId(d.selectedSalesOrderId || "");
+          setInvoiceDate(d.invoiceDate || invoiceDate);
+          setDueDate(d.dueDate || "");
+          setNotes(d.notes || "");
+          if (Array.isArray(d.lines) && d.lines.length) setLines(d.lines);
+          if (Array.isArray(d.chargeRows)) setChargeRows(d.chargeRows);
+          if (Array.isArray(d.sundryRows)) setSundryRows(d.sundryRows);
+          setDiscountType(d.discountType || discountType);
+          setDiscountValue(d.discountValue || discountValue);
+          setNumberOfBundle(d.numberOfBundle || "");
+          setDcNo(d.dcNo || "");
+          if (d.selectedTransport) setSelectedTransport(d.selectedTransport);
+          if (d.billingAddress) setBillingAddress(d.billingAddress);
+          if (typeof d.selectedShippingIdx === "number") setSelectedShippingIdx(d.selectedShippingIdx);
+          if (d.excludedComponents) {
+            setExcludedComponents(
+              Object.fromEntries(Object.entries(d.excludedComponents).map(([k, v]) => [k, new Set(v as string[])])) as Record<string, Set<string>>
+            );
+          }
+          // Re-derive address/transport option lists for the restored customer so dropdowns populate.
+          // Mirrors the customer onChange handler (~line 2598-2623).
+          const restoredCust = customersArray.find((c: any) => String(c.id) === String(d.customerId));
+          if (restoredCust) {
+            const addresses = restoredCust.addresses || [];
+            const transports = restoredCust.transports || [];
+            setCustomerAddresses(addresses);
+            setCustomerTransports(transports);
+            // Only override transport from draft if the draft had one; otherwise keep draft-restored value
+            if (!d.selectedTransport && transports.length === 1) {
+              setSelectedTransport(transports[0]);
+            }
+            // Only override billing address from draft if the draft had none
+            if (!d.billingAddress || (!d.billingAddress.line1 && !d.billingAddress.city)) {
+              const defaultAddr = addresses[0]?.address || {};
+              setBillingAddress({
+                line1: defaultAddr.addressLine1 || "",
+                city: defaultAddr.city || "",
+                state: defaultAddr.state || "",
+                pincode: defaultAddr.pincode || "",
+              });
+            }
+          }
+          markRestored();
+        } else {
+          markRestored();
         }
       })
-      .catch(() => toast.error("Failed to load customers/items"))
+      .catch(() => { toast.error("Failed to load customers/items"); markRestored(); })
       .finally(() => setLoading(false));
   }, []);
 
@@ -655,6 +754,44 @@ const SalesInvoiceForm: React.FC = () => {
       setPreviewInvoiceNo(calculateInvoiceNumber(invoiceDate, invoiceSettings, allOrders));
     }
   }, [id, invoiceDate, invoiceSettings, allOrders]);
+
+  // Expose the selected customer's ledger to the global Ctrl+L shortcut so it
+  // deep-links straight to that customer's statement (Standard / One Account).
+  useEffect(() => {
+    let cancelled = false;
+    const cust = customersRaw.find((c: any) => String(c.id) === String(customerId));
+    if (!customerId || !cust) {
+      setCurrentLedgerContext(null);
+      return;
+    }
+    const directId = (cust as any).accountLedger?.id ?? (cust as any).ledgerId ?? null;
+    if (directId) {
+      setCurrentLedgerContext(Number(directId));
+      return;
+    }
+    // Fallback (works even before the backend include ships): resolve the
+    // AccountLedger id by its exact code convention CUST-<customerCode>.
+    const code = (cust as any).customerCode;
+    if (!code) { setCurrentLedgerContext(null); return; }
+    const expectedCode = `CUST-${code}`;
+    accountService.fetchLedgers({ search: expectedCode, limit: 10 } as any)
+      .then((res: any) => {
+        if (cancelled) return;
+        const list: any[] = Array.isArray(res?.ledgers) ? res.ledgers : [];
+        // Exact match only — never guess with list[0], which could belong to a
+        // different customer (e.g. CUST-001 also matches CUST-0012 in a search,
+        // or customerId may be absent from the list response).
+        const match = list.find(
+          (l: any) => l.code === expectedCode || (l.customerId && String(l.customerId) === String(customerId))
+        );
+        setCurrentLedgerContext(match?.id ? Number(match.id) : null);
+      })
+      .catch(() => { if (!cancelled) setCurrentLedgerContext(null); });
+    return () => { cancelled = true; };
+  }, [customerId, customersRaw]);
+
+  // Clear the register when leaving the page.
+  useEffect(() => () => setCurrentLedgerContext(null), []);
 
   const loadCustomerOrders = useCallback((custId?: string) => {
     if (!custId) {
@@ -1336,7 +1473,9 @@ const SalesInvoiceForm: React.FC = () => {
           if (created?.invoiceNo) setPreviewInvoiceNo(created.invoiceNo);
           f2SavedRef.current = true;
           setF2Saved(true);
+          clearDraft();
         } else {
+          clearDraft();
           handleClear();
         }
       }
@@ -1421,6 +1560,7 @@ const SalesInvoiceForm: React.FC = () => {
 
   const handleClear = useCallback(() => {
     if (isEditMode) return;
+    clearDraft();
     f2MovedToSundryRef.current = false;
     f2SavedRef.current = false;
     setF2Saved(false);
@@ -1449,7 +1589,7 @@ const SalesInvoiceForm: React.FC = () => {
       setPreviewInvoiceNo(calculateInvoiceNumber(todayStr, invoiceSettings, allOrders));
     }
     setTimeout(() => focusFirstField(), 100);
-  }, [isEditMode, invoiceSettings, allOrders, focusFirstField]);
+  }, [isEditMode, invoiceSettings, allOrders, focusFirstField, clearDraft]);
 
   const focusBillSundryTable = useCallback(() => {
     const st = sundryTableRef.current;

@@ -280,7 +280,7 @@ export const SalesReturnPage: React.FC = () => {
       { header: "Return Date", accessor: (item: any) => item.returnDate ? formatDate(item.returnDate) : "" },
       { header: "Customer", accessor: (item: any) => item.customer?.firmName || item.customer?.displayName || "" },
       { header: "Invoice No", accessor: (item: any) => item.salesInvoice?.invoiceNo || (item.salesInvoiceId ? `INV #${item.salesInvoiceId}` : "") },
-      { header: "Grand Total (â‚¹)", accessor: (item: any) => item.grandTotal != null ? Number(item.grandTotal).toFixed(2) : "0.00" },
+      { header: "Grand Total (₹)", accessor: (item: any) => item.grandTotal != null ? Number(item.grandTotal).toFixed(2) : "0.00" },
       { header: "Reason", accessor: (item: any) => item.reason || "" },
       { header: "Status", accessor: (item: any) => item.status || "" },
     ];
@@ -378,10 +378,10 @@ export const SalesReturnPage: React.FC = () => {
       align: "center",
     },
     {
-      header: "GRAND TOTAL (â‚¹)",
+      header: "GRAND TOTAL (₹)",
       render: (item) => (
         <span className="font-mono font-semibold text-indigo-500 whitespace-nowrap">
-          â‚¹{formatAmount(Number(item.grandTotal))}
+          ₹{formatAmount(Number(item.grandTotal))}
         </span>
       ),
       align: "right",
@@ -583,7 +583,7 @@ export const SalesReturnPage: React.FC = () => {
               {
                 label: "Grand Total",
                 value: selectedViewReturn
-                  ? `â‚¹${formatAmount(Number(selectedViewReturn.grandTotal))}`
+                  ? `₹${formatAmount(Number(selectedViewReturn.grandTotal))}`
                   : "N/A",
               },
             ],
@@ -603,9 +603,9 @@ export const SalesReturnPage: React.FC = () => {
                         <th className="px-3 py-1.5">Product / Item</th>
                         <th className="px-3 py-1.5 text-center">Qty</th>
                         <th className="px-3 py-1.5 text-center">Weight / UOM</th>
-                        <th className="px-3 py-1.5 text-right">Unit Price (â‚¹)</th>
+                        <th className="px-3 py-1.5 text-right">Unit Price (₹)</th>
                         <th className="px-3 py-1.5 text-right">Tax Rate</th>
-                        <th className="px-3 py-1.5 text-right">Line Total (â‚¹)</th>
+                        <th className="px-3 py-1.5 text-right">Line Total (₹)</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-line-soft">
@@ -624,13 +624,13 @@ export const SalesReturnPage: React.FC = () => {
                                 : "N/A"}
                             </td>
                             <td className="px-3 py-1.5 text-right font-mono text-ink">
-                              â‚¹{Number(item.unitPrice).toFixed(2)}
+                              ₹{Number(item.unitPrice).toFixed(2)}
                             </td>
                             <td className="px-3 py-1.5 text-right font-mono text-ink-subtle">
                               {item.taxRate || 0}%
                             </td>
                             <td className="px-3 py-1.5 text-right font-mono font-semibold text-ink">
-                              â‚¹{Number(item.lineTotal).toFixed(2)}
+                              ₹{Number(item.lineTotal).toFixed(2)}
                             </td>
                           </tr>
                         ))

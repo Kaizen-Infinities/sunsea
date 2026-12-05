@@ -75,6 +75,7 @@ export interface Customer {
   createdBy?: string;
   createdUserName?: string | null;
   editHistory?: any[] | null;
+  accountLedger?: { id: number } | null;
 }
 
 export interface CreateCustomerDto {

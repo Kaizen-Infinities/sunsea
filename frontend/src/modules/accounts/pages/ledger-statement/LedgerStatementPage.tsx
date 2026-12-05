@@ -525,13 +525,22 @@ export const LedgerStatementPage: React.FC = () => {
       }
       e.preventDefault();
       setShowOptionsDialog(false);
+      // Deep-linked entry (e.g. Ctrl+L from an invoice supplies fmt + mode in the
+      // URL) means the Format/Mode pickers were never shown — so Esc should exit
+      // the page (back to where the operator came from) instead of surfacing a
+      // Mode picker they never saw. Manual flows (bare URL at mount) still walk
+      // back step-by-step.
+      if (urlSeed.fmtRaw && urlSeed.modeRaw && !isMerged) {
+        navigate(-1);
+        return;
+      }
       if (isMerged) setShowMergedDialog(true);
       else if (format === "t-format") setShowFormatDialog(true);
       else setShowModeDialog(true);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [showOptionsDialog, isMerged, format, viewMode, selectedStep]);
+  }, [showOptionsDialog, isMerged, format, viewMode, selectedStep, navigate]);
 
   // Merged Ledger dialog — currently 1 option (Account Group).
   useEffect(() => {

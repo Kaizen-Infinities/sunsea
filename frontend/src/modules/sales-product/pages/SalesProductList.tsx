@@ -234,7 +234,7 @@ const SalesProductList: React.FC = () => {
             },
         },
         // {
-        //     header: "RATE (â‚¹)",
+        //     header: "RATE (₹)",
         //     align: "right",
         //     render: (item) => item.rate != null ? Number(item.rate).toFixed(2) : "-",
         // },

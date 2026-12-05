@@ -483,7 +483,7 @@ const AllSalesOrderList: React.FC = () => {
             ]);
 
             // Group items by sales product (e.g. "Arasan Bucket") instead of
-            // showing individual components (20L Bucket, Bucket Lid, â€¦)
+            // showing individual components (20L Bucket, Bucket Lid, …)
             const groupedItems = groupItemsBySalesProduct(
                 orderData.items || [],
                 Array.isArray(salesProducts) ? salesProducts : []

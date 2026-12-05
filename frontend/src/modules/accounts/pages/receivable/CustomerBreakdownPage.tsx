@@ -212,7 +212,7 @@ export const CustomerBreakdownPage: React.FC = () => {
       header: "INVOICE AMOUNT",
       render: (item: any) => (
         <div className="text-right font-mono font-semibold text-ink">
-          â‚¹ {formatAmount(item.amount)}
+          ₹ {formatAmount(item.amount)}
         </div>
       ),
     },
@@ -254,7 +254,7 @@ export const CustomerBreakdownPage: React.FC = () => {
       header: "AMOUNT RECEIVED",
       render: (item: any) => (
         <div className="text-right font-mono font-semibold text-emerald-600">
-          â‚¹ {formatAmount(item.amount)}
+          ₹ {formatAmount(item.amount)}
         </div>
       ),
     },
@@ -287,7 +287,7 @@ export const CustomerBreakdownPage: React.FC = () => {
       header: "DEBIT (DR)",
       render: (item: any) => (
         <div className="text-right font-mono text-ink-muted">
-          {item.debit > 0 ? `â‚¹ ${formatAmount(item.debit)}` : "-"}
+          {item.debit > 0 ? `₹ ${formatAmount(item.debit)}` : "-"}
         </div>
       ),
     },
@@ -295,7 +295,7 @@ export const CustomerBreakdownPage: React.FC = () => {
       header: "CREDIT (CR)",
       render: (item: any) => (
         <div className="text-right font-mono text-ink-muted">
-          {item.credit > 0 ? `â‚¹ ${formatAmount(item.credit)}` : "-"}
+          {item.credit > 0 ? `₹ ${formatAmount(item.credit)}` : "-"}
         </div>
       ),
     },
@@ -303,7 +303,7 @@ export const CustomerBreakdownPage: React.FC = () => {
       header: "RUNNING BALANCE",
       render: (item: any) => (
         <div className="text-right font-mono font-semibold text-blue-600">
-          â‚¹ {formatAmount(item.runningBalance)}
+          ₹ {formatAmount(item.runningBalance)}
         </div>
       ),
     },
@@ -427,7 +427,7 @@ export const CustomerBreakdownPage: React.FC = () => {
               <FaMoneyBillWave className="text-ink-muted text-xs" />
             </div>
             <div className="text-lg font-mono font-bold text-ink mt-1">
-              â‚¹ {formatAmount(customerDetail.summary.openingBalance)}
+              ₹ {formatAmount(customerDetail.summary.openingBalance)}
             </div>
             <div className="text-[13px] text-ink-subtle mt-0.5">Starting receivable</div>
           </div>
@@ -438,7 +438,7 @@ export const CustomerBreakdownPage: React.FC = () => {
               <FaUserFriends className="text-blue-600 text-xs" />
             </div>
             <div className="text-lg font-mono font-bold text-ink mt-1">
-              â‚¹ {formatAmount(customerDetail.summary.totalBilled)}
+              ₹ {formatAmount(customerDetail.summary.totalBilled)}
             </div>
             <div className="text-[13px] text-ink-subtle mt-0.5">Sales invoices</div>
           </div>
@@ -449,7 +449,7 @@ export const CustomerBreakdownPage: React.FC = () => {
               <FaCheckCircle className="text-emerald-600 text-xs" />
             </div>
             <div className="text-lg font-mono font-bold text-emerald-600 mt-1">
-              â‚¹ {formatAmount(customerDetail.summary.totalPaid)}
+              ₹ {formatAmount(customerDetail.summary.totalPaid)}
             </div>
             <div className="text-[13px] text-ink-subtle mt-0.5">Receipts settled</div>
           </div>
@@ -460,7 +460,7 @@ export const CustomerBreakdownPage: React.FC = () => {
               <FaMoneyBillWave className="text-rose-600 text-xs" />
             </div>
             <div className="text-lg font-mono font-bold text-rose-600 mt-1">
-              â‚¹ {formatAmount((customerDetail.summary.totalReturned || 0))}
+              ₹ {formatAmount((customerDetail.summary.totalReturned || 0))}
             </div>
             <div className="text-[13px] text-ink-subtle mt-0.5">Credit notes</div>
           </div>
@@ -471,7 +471,7 @@ export const CustomerBreakdownPage: React.FC = () => {
               <FaExclamationTriangle className="text-amber-600 text-xs" />
             </div>
             <div className="text-lg font-mono font-bold text-blue-600 mt-1">
-              â‚¹ {formatAmount(customerDetail.summary.closingBalance)}
+              ₹ {formatAmount(customerDetail.summary.closingBalance)}
             </div>
             <div className="text-[13px] text-ink-subtle mt-0.5">Net balance</div>
           </div>

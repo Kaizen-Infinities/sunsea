@@ -423,7 +423,7 @@ const SupplierList: React.FC = () => {
                                     }
 
                                     if (amt === 0 || !bType) {
-                                        return <span className="font-mono text-ink-muted">â‚¹0.00</span>;
+                                        return <span className="font-mono text-ink-muted">₹0.00</span>;
                                     }
 
                                     const formattedAmt = amt.toLocaleString("en-IN", {
@@ -434,13 +434,13 @@ const SupplierList: React.FC = () => {
                                     if (bType.toUpperCase() === "DR") {
                                         return (
                                             <span className="font-mono font-bold text-blue-400">
-                                                â‚¹{formattedAmt} Dr
+                                                ₹{formattedAmt} Dr
                                             </span>
                                         );
                                     } else {
                                         return (
                                             <span className="font-mono font-bold text-emerald-400">
-                                                â‚¹{formattedAmt} Cr
+                                                ₹{formattedAmt} Cr
                                             </span>
                                         );
                                     }

@@ -182,7 +182,7 @@ const EodStockList: React.FC = () => {
         ? `No ${parts.join(" ")} data recorded for ${formatDate(selectedDate)}.`
         : `No EOD data recorded for ${formatDate(selectedDate)}. The stock snapshot for this date was not captured.`;
     }
-    return parts.length ? `No ${parts.join(" ")} stock data found.` : "Loading live stock dataâ€¦";
+    return parts.length ? `No ${parts.join(" ")} stock data found.` : "Loading live stock data…";
   }, [categoryFilter, storeIdFilter, selectedDate, isFuture, isTodaySelected, getStoreName]);
 
   const csvColumns = [
@@ -210,7 +210,7 @@ const EodStockList: React.FC = () => {
           <FaBroadcastTower size={13} className="flex-shrink-0 text-blue-400" />
           <span>
             <span className="font-semibold">Live view</span> N/A
-            {" "}START QTY = day opening balance Â· EOD QTY = current live stock
+            {" "}START QTY = day opening balance · EOD QTY = current live stock
             <span className="ml-2 text-blue-400 text-xs">(auto-refreshes every 30 s)</span>
           </span>
         </div>
@@ -327,7 +327,7 @@ const EodStockList: React.FC = () => {
               <SearchInput
                 value={searchTerm}
                 onChange={(e) => { setSearchTerm(e.target.value); }}
-                placeholder="Search item code or nameâ€¦"
+                placeholder="Search item code or name…"
                 fullWidthOnMobileOnly={false}
               />
             </div>

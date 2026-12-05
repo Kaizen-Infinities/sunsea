@@ -216,7 +216,7 @@ export const SupplierBreakdownPage: React.FC = () => {
       header: "INVOICE AMOUNT",
       render: (item: any) => (
         <div className="text-right font-mono font-semibold text-ink">
-          â‚¹ {formatAmount(item.amount)}
+          ₹ {formatAmount(item.amount)}
         </div>
       ),
     },
@@ -258,7 +258,7 @@ export const SupplierBreakdownPage: React.FC = () => {
       header: "AMOUNT PAID",
       render: (item: any) => (
         <div className="text-right font-mono font-semibold text-emerald-600">
-          â‚¹ {formatAmount(item.amount)}
+          ₹ {formatAmount(item.amount)}
         </div>
       ),
     },
@@ -295,7 +295,7 @@ export const SupplierBreakdownPage: React.FC = () => {
       header: "DEBIT (DR)",
       render: (item: any) => (
         <div className="text-right font-mono text-ink-muted">
-          {item.debit > 0 ? `â‚¹ ${formatAmount(item.debit)}` : "-"}
+          {item.debit > 0 ? `₹ ${formatAmount(item.debit)}` : "-"}
         </div>
       ),
     },
@@ -303,7 +303,7 @@ export const SupplierBreakdownPage: React.FC = () => {
       header: "CREDIT (CR)",
       render: (item: any) => (
         <div className="text-right font-mono text-ink-muted">
-          {item.credit > 0 ? `â‚¹ ${formatAmount(item.credit)}` : "-"}
+          {item.credit > 0 ? `₹ ${formatAmount(item.credit)}` : "-"}
         </div>
       ),
     },
@@ -311,7 +311,7 @@ export const SupplierBreakdownPage: React.FC = () => {
       header: "RUNNING BALANCE",
       render: (item: any) => (
         <div className="text-right font-mono font-semibold text-orange-600">
-          â‚¹ {formatAmount(item.runningBalance)}
+          ₹ {formatAmount(item.runningBalance)}
         </div>
       ),
     },
@@ -435,7 +435,7 @@ export const SupplierBreakdownPage: React.FC = () => {
               <FaMoneyBillWave className="text-ink-muted text-xs" />
             </div>
             <div className="text-lg font-mono font-bold text-ink mt-1">
-              â‚¹ {formatAmount(supplierDetail.summary.openingBalance)}
+              ₹ {formatAmount(supplierDetail.summary.openingBalance)}
             </div>
             <div className="text-[13px] text-ink-subtle mt-0.5">Starting liability</div>
           </div>
@@ -446,7 +446,7 @@ export const SupplierBreakdownPage: React.FC = () => {
               <FaBuilding className="text-orange-600 text-xs" />
             </div>
             <div className="text-lg font-mono font-bold text-ink mt-1">
-              â‚¹ {formatAmount(supplierDetail.summary.totalBilled)}
+              ₹ {formatAmount(supplierDetail.summary.totalBilled)}
             </div>
             <div className="text-[13px] text-ink-subtle mt-0.5">GRN bills posted</div>
           </div>
@@ -457,7 +457,7 @@ export const SupplierBreakdownPage: React.FC = () => {
               <FaCheckCircle className="text-emerald-600 text-xs" />
             </div>
             <div className="text-lg font-mono font-bold text-emerald-600 mt-1">
-              â‚¹ {formatAmount(supplierDetail.summary.totalPaid)}
+              ₹ {formatAmount(supplierDetail.summary.totalPaid)}
             </div>
             <div className="text-[13px] text-ink-subtle mt-0.5">Payments settled</div>
           </div>
@@ -468,7 +468,7 @@ export const SupplierBreakdownPage: React.FC = () => {
               <FaExclamationTriangle className="text-amber-600 text-xs" />
             </div>
             <div className="text-lg font-mono font-bold text-orange-600 mt-1">
-              â‚¹ {formatAmount(supplierDetail.summary.closingBalance)}
+              ₹ {formatAmount(supplierDetail.summary.closingBalance)}
             </div>
             <div className="text-[13px] text-ink-subtle mt-0.5">Net balance due</div>
           </div>
