@@ -47,8 +47,6 @@ const ContraVoucherAddPage: React.FC = () => {
   const [mainNarration, setMainNarration] = useState("");
   const [rows, setRows] = useState<ContraRow[]>(() => buildEmptyRows());
 
-  useFormShortcuts({ autoFocusField: "date" });
-
   const ledgersFetcher = useCallback(async (_signal: AbortSignal) => {
     const res = await accountService.fetchLedgers({ limit: 1000 });
     const list = res.ledgers || [];
@@ -76,6 +74,7 @@ const ContraVoucherAddPage: React.FC = () => {
       if ((el as HTMLInputElement).select) (el as HTMLInputElement).select();
     }
   };
+  useFormShortcuts({ autoFocusField: "date", gridDeleteRow: { setRows, makeEmptyRow, cellFields: CELL_FIELDS, focusCell } });
 
   const addRow = () => {
     setRows((prev) => [...prev, makeEmptyRow(prev.length)]);

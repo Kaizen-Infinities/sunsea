@@ -50,9 +50,6 @@ const JournalEntryAddPage: React.FC = () => {
     Array.from({ length: INITIAL_ROW_COUNT }, (_, i) => makeEmptyRow(i))
   );
 
-  // F2 = save + auto-focus Date on mount (centralised via useFormShortcuts).
-  useFormShortcuts({ autoFocusField: "date" });
-
   // Busy quirk: Journal doesn't preview the next Vch No in the entry screen
   // (unlike Payment / Receipt). The number is assigned server-side on save.
 
@@ -84,6 +81,7 @@ const JournalEntryAddPage: React.FC = () => {
       if ((el as HTMLInputElement).select) (el as HTMLInputElement).select();
     }
   };
+  useFormShortcuts({ autoFocusField: "date", gridDeleteRow: { setRows, makeEmptyRow, cellFields: CELL_FIELDS, focusCell } });
 
   const addRow = () => {
     setRows((prev) => [...prev, makeEmptyRow(prev.length)]);

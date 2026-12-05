@@ -43,9 +43,6 @@ const PaymentVoucherEditPage: React.FC = () => {
   const { id: routeId } = useParams<{ id: string }>();
   const id = routeId ? parseInt(routeId, 10) : NaN;
 
-  // F2 = save + auto-focus Date on mount (centralised via useFormShortcuts).
-  useFormShortcuts({ autoFocusField: "date" });
-
   // Zero-loading strategy (three layers, fastest → slowest):
   //   1. Router-state preload from list-page navigate() — instant
   //   2. useDetailCache hit (memory → sessionStorage) — instant on second visit
@@ -150,6 +147,7 @@ const PaymentVoucherEditPage: React.FC = () => {
       if (el.select) el.select();
     }
   };
+  useFormShortcuts({ autoFocusField: "date", gridDeleteRow: { setRows, makeEmptyRow, cellFields: CELL_FIELDS, focusCell } });
 
   const addRow = () => {
     setRows((prev) => [...prev, makeEmptyRow()]);
