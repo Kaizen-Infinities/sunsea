@@ -524,7 +524,7 @@ const RawMaterialList: React.FC = () => {
                                             : "N/A",
                                     },
                                     {
-                                        label: "Rate (â‚¹)",
+                                        label: "Rate (₹)",
                                         value: selectedItem.rate != null
                                             ? String(selectedItem.rate)
                                             : selectedItem.unitPrice != null

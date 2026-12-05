@@ -390,7 +390,7 @@ const ProductList: React.FC = () => {
                 accessor: (item: any) =>
                     item.weightPerPiece != null ? `${item.weightPerPiece} ${item.weightUom || "g"}` : "N/A",
             },
-            { header: "Rate (â‚¹)", accessor: (item: any) => item.rate != null ? item.rate : "N/A" },
+            { header: "Rate (₹)", accessor: (item: any) => item.rate != null ? item.rate : "N/A" },
             { header: "Status", accessor: (item: any) => (item.isActive ? "ACTIVE" : "INACTIVE") },
         ];
         return {
@@ -441,10 +441,10 @@ const ProductList: React.FC = () => {
             align: "center"
         },
         {
-            header: "Rate (â‚¹)",
+            header: "Rate (₹)",
             render: (product) => (
                 <span className="font-semibold text-ink">
-                    {product.rate != null ? `â‚¹${product.rate}` : "-"}
+                    {product.rate != null ? `₹${product.rate}` : "-"}
                 </span>
             )
         },
@@ -649,11 +649,11 @@ const ProductList: React.FC = () => {
                                         return weight !== "" ? `${weight} ${weightUom}` : "N/A";
                                     })()
                                 },
-                                { label: "Rate (â‚¹)", value: selectedProduct.rate != null ? `â‚¹${selectedProduct.rate}` : "N/A" },
+                                { label: "Rate (₹)", value: selectedProduct.rate != null ? `₹${selectedProduct.rate}` : "N/A" },
                                 ...(selectedProduct.gradeRates && typeof selectedProduct.gradeRates === "object" && Object.keys(selectedProduct.gradeRates).length > 0
                                     ? Object.entries(selectedProduct.gradeRates as Record<string, number>).map(([grade, rate]) => ({
-                                        label: `Grade ${grade} Rate (â‚¹)`,
-                                        value: `â‚¹${rate}`,
+                                        label: `Grade ${grade} Rate (₹)`,
+                                        value: `₹${rate}`,
                                     }))
                                     : []),
                                 {

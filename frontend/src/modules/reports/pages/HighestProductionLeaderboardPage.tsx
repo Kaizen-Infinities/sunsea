@@ -330,7 +330,7 @@ const HighestProductionLeaderboardPage: React.FC = () => {
                   : startDate && endDate && startDate === endDate
                   ? `Single Day (${formatDate(startDate)})`
                   : startDate && endDate
-                  ? `${formatDate(startDate)} â€“ ${formatDate(endDate)}`
+                  ? `${formatDate(startDate)} – ${formatDate(endDate)}`
                   : startDate
                   ? `From ${formatDate(startDate)}`
                   : `Until ${formatDate(endDate)}`}

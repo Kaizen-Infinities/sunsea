@@ -609,7 +609,7 @@ const QuotationList: React.FC = () => {
     };
 
     const formatCurrency = (amount: number) =>
-        `â‚¹${(amount ?? 0).toLocaleString("en-IN", { minimumFractionDigits: 2 })}`;
+        `₹${(amount ?? 0).toLocaleString("en-IN", { minimumFractionDigits: 2 })}`;
 
     // â”€â”€â”€ Render â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
