@@ -53,10 +53,6 @@ const PaymentVoucherAddPage: React.FC = () => {
   const [mainNarration, setMainNarration] = useState("");
   const [nextVoucherNo, setNextVoucherNo] = useState<string>("");
 
-  // F2 = save + auto-focus Date on mount. Centralised in the hook so
-  // future first-field tweaks live in ONE place instead of per-page copies.
-  useFormShortcuts({ autoFocusField: "date" });
-
   // Fetch the next sequential voucher number so it can be shown Busy-style
   // ("Vch No. 5"). We re-fetch after a save happens (see handleSubmit) so
   // the operator sees the next number ready for another entry.
@@ -141,6 +137,7 @@ const PaymentVoucherAddPage: React.FC = () => {
       if (el.select) el.select();
     }
   };
+  useFormShortcuts({ autoFocusField: "date", gridDeleteRow: { setRows, makeEmptyRow, cellFields: CELL_FIELDS, focusCell } });
 
   const addRow = () => {
     setRows((prev) => [...prev, makeEmptyRow()]);

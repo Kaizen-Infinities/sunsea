@@ -463,7 +463,7 @@ const ProductionOrderList: React.FC = () => {
                     return (
                         <span className="text-ink-muted text-xs">
                             {item.weekStart && item.weekEnd
-                                ? `${formatDate(item.weekStart)} â€“ ${formatDate(item.weekEnd)}`
+                                ? `${formatDate(item.weekStart)} – ${formatDate(item.weekEnd)}`
                                 : "N/A"}
                         </span>
                     );

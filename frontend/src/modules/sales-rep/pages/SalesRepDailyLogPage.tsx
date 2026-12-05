@@ -472,6 +472,24 @@ export const SalesRepDailyLogPage: React.FC = () => {
       return;
     }
 
+    const emptyDataRowIdx = entries.findIndex(
+      (row) =>
+        row.customerId &&
+        row.customerId.trim() &&
+        !row.id &&
+        Number(row.collectedAmount || 0) <= 0 &&
+        !row.promisedDate?.trim() &&
+        !row.referenceNo?.trim() &&
+        !row.remarks?.trim()
+    );
+    if (emptyDataRowIdx !== -1) {
+      const r = entries[emptyDataRowIdx];
+      toast.error(
+        `Row ${emptyDataRowIdx + 1}${r.customerName ? ` (${r.customerName})` : ""}: Please enter Collected Amount, Promised Date, or Remarks`
+      );
+      return;
+    }
+
     setIsSubmitting(true);
     try {
       const payload = {

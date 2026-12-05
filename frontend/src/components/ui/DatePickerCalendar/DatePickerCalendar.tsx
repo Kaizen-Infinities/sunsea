@@ -25,6 +25,8 @@ export interface DatePickerCalendarProps {
   required?: boolean;
   error?: string;
   disabled?: boolean;
+  /** Borderless inline mode for spreadsheet/table cells */
+  inline?: boolean;
   /** Custom predicate to disable specific dates */
   isDateDisabled?: (date: Date) => boolean;
   /** Explicit array of disabled dates (YYYY-MM-DD strings or Date objects) */
@@ -316,6 +318,7 @@ export default function DatePickerCalendar({
   required = false,
   error,
   disabled = false,
+  inline = false,
   isDateDisabled,
   disabledDates,
   horizontal = false,
@@ -627,7 +630,7 @@ export default function DatePickerCalendar({
       )}
 
       <div className={horizontal ? "flex-1 min-w-0 flex flex-col" : ""}>
-      <div ref={triggerRef} className="relative">
+      <div ref={triggerRef} className="relative" data-dropdown-open={open ? "true" : undefined}>
         {/* Editable text input trigger — Busy-style keyboard entry.
            Operator can:
              • Focus + type "8" / "08" / "8/12" / "08122026" → smart-parse
@@ -640,6 +643,7 @@ export default function DatePickerCalendar({
            No calendar auto-opens on focus, matching Busy's "type first, click
            only if you need the visual picker" workflow. */}
         <input
+          aria-expanded={open}
           ref={inputRef}
           type="text"
           name={name}
@@ -784,7 +788,12 @@ export default function DatePickerCalendar({
               setOpen(false);
             }
           }}
-          className={`w-full h-10 pl-4 pr-9 rounded-md border text-sm font-semibold transition-all duration-250 outline-none text-left
+          className={
+            inline
+              ? `w-full h-full pl-1 pr-7 bg-transparent border-none text-[13px] font-medium outline-none text-left ${
+                  disabled ? "cursor-not-allowed text-ink-subtle opacity-70" : "text-ink"
+                }`
+              : `w-full h-10 pl-4 pr-9 rounded-md border text-sm font-semibold transition-all duration-250 outline-none text-left
             ${error
               ? "border-red-500 bg-card-2 focus:border-red-500 focus:ring-4 focus:ring-red-500/15 text-ink"
               : open
@@ -792,7 +801,8 @@ export default function DatePickerCalendar({
                 : "border-line-soft bg-card-2 hover:border-line-soft/80 focus:border-primary focus:ring-4 focus:ring-primary/15 text-ink"
             }
             ${disabled ? "bg-card-2/50 cursor-not-allowed text-ink-subtle opacity-70" : ""}
-          `}
+          `
+          }
           autoComplete="off"
         />
         <button

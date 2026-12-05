@@ -21,6 +21,7 @@ const sundryRowSchema = z.object({
 export const createSalesReturnSchema = z.object({
   customerId: z.string().uuid(),
   salesInvoiceId: z.string().uuid().optional().nullable(),
+  storeId: z.string().max(20).optional().nullable(),
   returnDate: z.string().optional().nullable(),
   orgInvNo: z.string().max(50).optional().nullable(),
   orgInvDate: z.string().optional().nullable(),

@@ -110,6 +110,7 @@ model Employee {
   dailyPlanOperators         DailyPlanOperator[]
   shiftRecordOperators       ProductShiftRecordOperator[]
   salesRep                   SalesRep?
+  telecaller                 Telecaller?
 
   @@index([departmentId])
   @@index([roleId])
@@ -375,6 +376,9 @@ model Customer {
   salesReturns          SalesReturn[]
   salesRepAllocations   SalesRepCustomer[]
   salesRepDailyEntries  SalesRepDailyEntry[]
+  telecallerAllocations TelecallerCustomer[]
+  telecallerCallLogs    TelecallerCallLog[]
+  telecallerFollowUps   TelecallerFollowUp[]
 
   @@unique([companyId, customerCode])
   @@index([companyId, status], map: "idx_cust_company_status")
@@ -425,6 +429,11 @@ model Company {
   salesReps          SalesRep[]
   salesRepCustomers  SalesRepCustomer[]
   salesRepDailyEntries SalesRepDailyEntry[]
+  telecallers          Telecaller[]
+  telecallerCustomers  TelecallerCustomer[]
+  telecallerCallLogs   TelecallerCallLog[]
+  telecallerFollowUps  TelecallerFollowUp[]
+  stockJournals        StockJournal[]
   expenses           Expense[]
   invoiceSetting InvoiceSetting?
   whatsappConfig WhatsappConfig?
@@ -633,6 +642,7 @@ model Product {
   shiftRecords              ProductShiftRecord[]
   capacityHistories         ProductCapacityHistory[]
   usedInSalesProducts       SalesProductComponent[]
+  stockJournalItems         StockJournalItem[]
 
   @@index([uomId])
   @@index([productName])
@@ -659,6 +669,7 @@ model SalesProduct {
   components     SalesProductComponent[]
   stocks         SalesProductStock[]
   salesOrderItems SalesOrderItem[]
+  stockJournalItems StockJournalItem[]
 
   @@index([salesProductName])
   @@map("sales_products")
@@ -805,7 +816,9 @@ model Store {
   rawMaterialTransactions   RawMaterialTransaction[]
   rawMaterials              RawMaterial[]              @relation("StoreToRawMaterial")
   salesInvoices             SalesInvoice[]
+  salesReturns              SalesReturn[]
   StockAdjustmentItem       StockAdjustmentItem[]
+  stockJournalItems         StockJournalItem[]
   storeLocations            StoreLocation[]
   businessPlace             BusinessPlace?             @relation(fields: [businessPlaceId], references: [id])
   incharge                  Employee?                  @relation(fields: [inchargeId], references: [id])
@@ -867,6 +880,7 @@ model RawMaterial {
   purchaseReturnItems     PurchaseReturnItem[]
   store                   Store?                   @relation("StoreToRawMaterial", fields: [storeId], references: [storeId])
   StockAdjustmentItem     StockAdjustmentItem[]
+  stockJournalItems       StockJournalItem[]
   category                Category?                @relation(fields: [categoryId], references: [id])
 
   @@index([storeId])
@@ -2107,6 +2121,7 @@ model SalesReturn {
   returnDate     DateTime          @db.Date
   customerId     String            @db.Uuid
   salesInvoiceId String?           @db.Uuid
+  storeId        String?           @map("store_id") @db.VarChar(20)
   reason         String?           @db.VarChar(255)
   orgInvNo       String?           @db.VarChar(50)
   orgInvDate     DateTime?         @db.Date
@@ -2126,11 +2141,13 @@ model SalesReturn {
   updatedAt      DateTime          @updatedAt
   customer       Customer          @relation(fields: [customerId], references: [id])
   salesInvoice   SalesInvoice?     @relation(fields: [salesInvoiceId], references: [id])
+  store          Store?            @relation(fields: [storeId], references: [storeId])
   items          SalesReturnItem[]
 
   @@index([customerId])
   @@index([companyId])
   @@index([salesInvoiceId])
+  @@index([storeId])
   @@map("sales_returns")
 }
 
@@ -2522,6 +2539,195 @@ model SalesRepDailyEntry {
   @@index([companyId, salesRepId, entryDate])
   @@index([promisedDate])
   @@map("sales_rep_daily_entries")
+}
+
+// ─── Telecaller Management Module ─────────────────────────────────────────────
+
+enum TelecallerCallStatus {
+  ANSWERED
+  NOT_ANSWERED
+  BUSY
+  SWITCHED_OFF
+  INVALID_NUMBER
+  CALL_DISCONNECTED
+}
+
+enum FollowUpStatus {
+  PENDING
+  COMPLETED
+  CANCELLED
+}
+
+model Telecaller {
+  id              String               @id @default(uuid()) @db.Uuid
+  companyId       String               @db.Uuid
+  telecallerCode  String               @unique @db.VarChar(30)
+  employeeId      BigInt               @unique
+  status          String               @default("Active") @db.VarChar(20)
+  remarks         String?              @db.Text
+  createdBy       String?
+  updatedBy       String?
+  createdAt       DateTime             @default(now()) @db.Timestamptz(6)
+  updatedAt       DateTime             @updatedAt @db.Timestamptz(6)
+
+  company            Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee           Employee             @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  allocatedCustomers TelecallerCustomer[]
+  callLogs           TelecallerCallLog[]
+  followUps          TelecallerFollowUp[]
+
+  @@index([companyId, status])
+  @@index([employeeId])
+  @@map("telecallers")
+}
+
+model TelecallerCustomer {
+  id            String     @id @default(uuid()) @db.Uuid
+  telecallerId  String     @db.Uuid
+  customerId    String     @db.Uuid
+  companyId     String     @db.Uuid
+  allocatedDate DateTime   @default(now()) @db.Timestamptz(6)
+  status        String     @default("Active") @db.VarChar(20)
+  createdAt     DateTime   @default(now()) @db.Timestamptz(6)
+  updatedAt     DateTime   @updatedAt @db.Timestamptz(6)
+
+  telecaller Telecaller @relation(fields: [telecallerId], references: [id], onDelete: Cascade)
+  customer   Customer   @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  company    Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([telecallerId, customerId])
+  @@index([telecallerId])
+  @@index([customerId])
+  @@index([companyId])
+  @@map("telecaller_customers")
+}
+
+model TelecallerCallLog {
+  id              String               @id @default(uuid()) @db.Uuid
+  companyId       String               @db.Uuid
+  telecallerId    String               @db.Uuid
+  customerId      String               @db.Uuid
+  calledAt        DateTime             @default(now()) @db.Timestamptz(6)
+  callStatus      TelecallerCallStatus
+  callPurpose     String               @db.VarChar(150)
+  callOutcome     String?              @db.VarChar(150)
+  callNotes       String?              @db.Text
+  durationSeconds Int?
+  createdBy       String?
+  updatedBy       String?
+  editHistory     Json?                @map("edit_history")
+  createdAt       DateTime             @default(now()) @db.Timestamptz(6)
+  updatedAt       DateTime             @updatedAt @db.Timestamptz(6)
+
+  company             Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  telecaller          Telecaller           @relation(fields: [telecallerId], references: [id], onDelete: Cascade)
+  customer            Customer             @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  triggeredFollowUps  TelecallerFollowUp[] @relation("TriggeredFollowUp")
+  resolvedFollowUps   TelecallerFollowUp[] @relation("ResolvedFollowUp")
+
+  @@index([companyId, telecallerId, calledAt])
+  @@index([customerId, calledAt])
+  @@index([callStatus])
+  @@map("telecaller_call_logs")
+}
+
+model TelecallerFollowUp {
+  id                  String         @id @default(uuid()) @db.Uuid
+  companyId           String         @db.Uuid
+  telecallerId        String         @db.Uuid
+  customerId          String         @db.Uuid
+  callLogId           String?        @db.Uuid
+  resolvedByCallLogId String?        @db.Uuid
+  scheduledAt         DateTime       @db.Timestamptz(6)
+  notes               String?        @db.Text
+  status              FollowUpStatus @default(PENDING)
+  completedAt         DateTime?      @db.Timestamptz(6)
+  createdBy           String?
+  updatedBy           String?
+  createdAt           DateTime       @default(now()) @db.Timestamptz(6)
+  updatedAt           DateTime       @updatedAt @db.Timestamptz(6)
+
+  company           Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  telecaller        Telecaller         @relation(fields: [telecallerId], references: [id], onDelete: Cascade)
+  customer          Customer           @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  callLog           TelecallerCallLog? @relation("TriggeredFollowUp", fields: [callLogId], references: [id], onDelete: SetNull)
+  resolvedByCallLog TelecallerCallLog? @relation("ResolvedFollowUp", fields: [resolvedByCallLogId], references: [id], onDelete: SetNull)
+
+  @@index([companyId, telecallerId, scheduledAt])
+  @@index([status, scheduledAt])
+  @@map("telecaller_follow_ups")
+}
+
+enum StockJournalType {
+  TRANSFER
+  CONVERSION
+  CONSUMPTION
+  ADJUSTMENT
+}
+
+enum StockJournalStatus {
+  DRAFT
+  POSTED
+  CANCELLED
+}
+
+enum StockJournalSide {
+  SOURCE
+  DESTINATION
+}
+
+enum StockJournalItemType {
+  RAW_MATERIAL
+  FINISHED_GOOD
+  SALES_PRODUCT
+}
+
+model StockJournal {
+  id          String             @id @default(uuid()) @db.Uuid
+  companyId   String             @db.Uuid
+  journalNo   String             @unique @db.VarChar(40)
+  journalDate DateTime           @db.Date
+  journalType StockJournalType   @default(TRANSFER)
+  status      StockJournalStatus @default(DRAFT)
+  narration   String?            @db.Text
+  createdBy   String?
+  updatedBy   String?
+  editHistory Json?
+  createdAt   DateTime           @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime           @updatedAt @db.Timestamptz(6)
+
+  company Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  items   StockJournalItem[]
+
+  @@index([companyId, journalDate])
+  @@index([status])
+  @@map("stock_journals")
+}
+
+model StockJournalItem {
+  id             String               @id @default(uuid()) @db.Uuid
+  stockJournalId String               @db.Uuid
+  side           StockJournalSide
+  itemType       StockJournalItemType
+  rawMaterialId  String?              @db.VarChar(20)
+  productItemId  BigInt?
+  salesProductId BigInt?
+  storeId        String               @db.VarChar(20)
+  quantity       Decimal              @db.Decimal(14, 3)
+  rate           Decimal              @default(0) @db.Decimal(14, 2)
+  amount         Decimal              @default(0) @db.Decimal(14, 2)
+  uom            String?              @db.VarChar(30)
+  batchNo        String?              @db.VarChar(40)
+  remarks        String?              @db.VarChar(255)
+
+  stockJournal StockJournal  @relation(fields: [stockJournalId], references: [id], onDelete: Cascade)
+  rawMaterial  RawMaterial?  @relation(fields: [rawMaterialId], references: [rawMaterialId])
+  product      Product?      @relation(fields: [productItemId], references: [id])
+  salesProduct SalesProduct? @relation(fields: [salesProductId], references: [id])
+  store        Store         @relation(fields: [storeId], references: [storeId])
+
+  @@index([stockJournalId])
+  @@map("stock_journal_items")
 }
 
 

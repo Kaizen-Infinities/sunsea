@@ -184,6 +184,7 @@ class CustomerService {
             where: { status: "Active" },
             select: { salesRepId: true },
           },
+          accountLedger: { select: { id: true } },
         },
       }),
       prisma.customer.count({ where: whereClause }),
@@ -282,6 +283,7 @@ class CustomerService {
         addresses: true,
         customerType: true,
         customerGrade: true,
+        accountLedger: { select: { id: true } },
       }
     });
 

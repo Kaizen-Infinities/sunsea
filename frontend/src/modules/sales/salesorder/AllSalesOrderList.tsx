@@ -37,16 +37,26 @@ import { useCustomerTypes } from "../../../hooks/useCustomerTypes";
 
 function groupItemsBySalesProduct(orderItems: any[], salesProducts: any[]) {
     if (!salesProducts || salesProducts.length === 0) {
-        return orderItems.map((oi) => ({
-            id: oi.id || oi.productId,
-            product: {
-                productName: oi.product?.productName || `Product #${oi.productId}`,
-                productCode: oi.product?.productCode,
-            },
-            quantity: Number(oi.quantity || 0),
-            unit: oi.unit || "Pcs.",
-            remarks: oi.remarks || "",
-        }));
+        return orderItems.map((oi) => {
+            const quantity = Number(oi.quantity || 0);
+            const unitPrice = Number(oi.quotationUnitPrice ?? oi.unitPrice ?? oi.rate ?? 0);
+            const amount = oi.amount !== undefined && oi.amount !== null && oi.amount !== ""
+                ? Number(oi.amount)
+                : quantity * unitPrice;
+            return {
+                id: oi.id || oi.productId,
+                product: {
+                    productName: oi.product?.productName || `Product #${oi.productId}`,
+                    productCode: oi.product?.productCode,
+                },
+                quantity,
+                unit: oi.unit || "Pcs.",
+                rate: unitPrice,
+                unitPrice,
+                amount,
+                remarks: oi.remarks || "",
+            };
+        });
     }
 
     const result: any[] = [];
@@ -85,6 +95,15 @@ function groupItemsBySalesProduct(orderItems: any[], salesProducts: any[]) {
             1
         );
 
+        const totalPrice = items.reduce((sum: number, oi: any) => {
+            const oiPrice = Number(oi.quotationUnitPrice ?? oi.unitPrice ?? oi.rate ?? 0);
+            const oiAmt = oi.amount !== undefined && oi.amount !== null && oi.amount !== ""
+                ? Number(oi.amount)
+                : oiPrice * Number(oi.quantity || 0);
+            return sum + (isNaN(oiAmt) ? 0 : oiAmt);
+        }, 0);
+        const unitPrice = calcQty > 0 ? totalPrice / calcQty : 0;
+
         result.push({
             id: `sp-${sp.id}`,
             product: {
@@ -93,6 +112,9 @@ function groupItemsBySalesProduct(orderItems: any[], salesProducts: any[]) {
             },
             quantity: calcQty,
             unit: "Pcs.",
+            rate: unitPrice,
+            unitPrice,
+            amount: totalPrice,
             remarks: "",
         });
     });
@@ -125,6 +147,15 @@ function groupItemsBySalesProduct(orderItems: any[], salesProducts: any[]) {
             1
         );
 
+        const totalPrice = matchingItems.reduce((sum: number, oi: any) => {
+            const oiPrice = Number(oi.quotationUnitPrice ?? oi.unitPrice ?? oi.rate ?? 0);
+            const oiAmt = oi.amount !== undefined && oi.amount !== null && oi.amount !== ""
+                ? Number(oi.amount)
+                : oiPrice * Number(oi.quantity || 0);
+            return sum + (isNaN(oiAmt) ? 0 : oiAmt);
+        }, 0);
+        const unitPrice = calcQty > 0 ? totalPrice / calcQty : 0;
+
         result.push({
             id: `sp-${sp.id}`,
             product: {
@@ -133,6 +164,9 @@ function groupItemsBySalesProduct(orderItems: any[], salesProducts: any[]) {
             },
             quantity: calcQty,
             unit: "Pcs.",
+            rate: unitPrice,
+            unitPrice,
+            amount: totalPrice,
             remarks: "",
         });
     });
@@ -141,14 +175,22 @@ function groupItemsBySalesProduct(orderItems: any[], salesProducts: any[]) {
     orderItems
         .filter((oi) => !processedIds.has(oi.id || oi.productId))
         .forEach((oi) => {
+            const quantity = Number(oi.quantity || 0);
+            const unitPrice = Number(oi.quotationUnitPrice ?? oi.unitPrice ?? oi.rate ?? 0);
+            const amount = oi.amount !== undefined && oi.amount !== null && oi.amount !== ""
+                ? Number(oi.amount)
+                : quantity * unitPrice;
             result.push({
                 id: oi.id || oi.productId,
                 product: {
                     productName: oi.product?.productName || `Product #${oi.productId}`,
                     productCode: oi.product?.productCode,
                 },
-                quantity: Number(oi.quantity || 0),
+                quantity,
                 unit: oi.unit || "Pcs.",
+                rate: unitPrice,
+                unitPrice,
+                amount,
                 remarks: oi.remarks || "",
             });
         });
@@ -483,7 +525,7 @@ const AllSalesOrderList: React.FC = () => {
             ]);
 
             // Group items by sales product (e.g. "Arasan Bucket") instead of
-            // showing individual components (20L Bucket, Bucket Lid, â€¦)
+            // showing individual components (20L Bucket, Bucket Lid, …)
             const groupedItems = groupItemsBySalesProduct(
                 orderData.items || [],
                 Array.isArray(salesProducts) ? salesProducts : []

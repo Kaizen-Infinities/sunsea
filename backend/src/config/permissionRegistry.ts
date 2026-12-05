@@ -82,6 +82,13 @@ export const PERMISSION_REGISTRY: ModulePermission[] = [
   { module: "sales-rep-reminders", actions: ["view","create","edit","delete"],          description: "Follow-up Reminders" },
   { module: "sales-returns",     actions: ["view","create","edit","delete","export"], description: "Sales Returns" },
 
+  // ── Telecaller Management ───────────────────────────────────────────────────
+  { module: "telecallers",          actions: ["view","create","edit","delete","export"], description: "Telecallers (Master & Allocation)" },
+  { module: "telecaller-calls",     actions: ["view","create","edit","export"],           description: "Telecaller Call Logs & History" },
+  { module: "telecaller-followups", actions: ["view","create","edit"],                     description: "Telecaller Follow-up Reminders" },
+  { module: "telecaller-dashboard", actions: ["view"],                                       description: "Telecaller Analytics Dashboard" },
+  { module: "telecaller-reports",   actions: ["view","export"],                             description: "Telecaller Reports & Export" },
+
   // ── Production ──────────────────────────────────────────────────────
   { module: "production_orders",      actions: ["view","create","edit","delete","export"], description: "Production Orders" },
 { module: "daily-machine-planning", actions: ["view","create","edit","delete","export"], description: "Daily Planning" },
@@ -99,6 +106,8 @@ export const PERMISSION_REGISTRY: ModulePermission[] = [
   { module: "finished_goods_transactions",actions: ["view","create","edit","delete","export"], description: "FG Transactions" },
   { module: "wastage-stock",              actions: ["view","create","edit","delete","export"], description: "Wastage Stock" },
   { module: "stock-adjustments",          actions: ["view","create","edit","delete","export"], description: "Stock Adjustments" },
+  { module: "stock-journal",              actions: ["view","create","edit","delete","export"], description: "Stock Journal" },
+  { module: "stock-ledger",               actions: ["view","export"], description: "Stock Ledger" },
   { module: "eod-stock",                  actions: ["view","create","edit","export"],          description: "EOD Stock" },
 
   // ── Store ──────────────────────────────────────────────────────────────────

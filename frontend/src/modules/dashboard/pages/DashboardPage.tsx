@@ -35,6 +35,7 @@ import SalesPurchaseTrendChart from "../components/SalesPurchaseTrendChart";
 import { SalesPersonLiveMap } from "../components/SalesPersonLiveMap";
 import { InventoryStockIntelligence } from "../components/InventoryStockIntelligence";
 import { DashboardDailyReminders } from "../components/DashboardDailyReminders";
+import { DashboardTelecallerReminders } from "../components/DashboardTelecallerReminders";
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "../../../components/ui/chart";
 import { usePermission } from "../../../hooks/usePermission";
 
@@ -129,6 +130,7 @@ const DashboardPage: React.FC = () => {
   const showSalesMap = isSuperAdmin || can("dash-sales-map.view");
   const showInventory = isSuperAdmin || can("dash-inventory.view");
   const showReminders = isSuperAdmin || can("dash-alerts.view") || can("sales-reps.view") || can("dash-overview.view");
+  const showTelecallerReminders = isSuperAdmin || can("telecaller-calls.view") || can("telecaller-followups.view") || can("dash-alerts.view");
 
   // ─────────────────────────────────────────────────────────────
   //  DASHBOARD SUMMARY — cache-first (no full-page Loading spinner)
@@ -1520,11 +1522,22 @@ const DashboardPage: React.FC = () => {
         {/* ══════════════════════════════════════════════════════
            ROW 3.5  –  Customer Overdue & Follow-up Intelligence (Reminders, Purchase Overdue & Payment Overdue)
            ══════════════════════════════════════════════════════ */}
-        {((accountsSummary && (showPurchaseOverdue || showPaymentOverdue)) || showReminders) && (
+        {((accountsSummary && (showPurchaseOverdue || showPaymentOverdue)) || showReminders || showTelecallerReminders) && (
           <div className="space-y-4 mb-4 sm:mb-6">
-            {/* Daily Reminders & Follow-ups Table Widget (Placed above Purchase Overdue) */}
-            {showReminders && (
-              <DashboardDailyReminders />
+            {/* Daily Reminders & Telecalling Reminders (6 + 6 Responsive Grid) */}
+            {(showReminders || showTelecallerReminders) && (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 sm:gap-4">
+                {showReminders && (
+                  <div className={showTelecallerReminders ? "lg:col-span-6" : "lg:col-span-12"}>
+                    <DashboardDailyReminders />
+                  </div>
+                )}
+                {showTelecallerReminders && (
+                  <div className={showReminders ? "lg:col-span-6" : "lg:col-span-12"}>
+                    <DashboardTelecallerReminders />
+                  </div>
+                )}
+              </div>
             )}
 
             {/* Purchase Overdue (Left) + Payment Overdue (Right) */}
@@ -1990,7 +2003,7 @@ const DashboardPage: React.FC = () => {
         )}
 
         {/* ── Fallback when all dashboard widgets are disabled for current role ── */}
-        {!showOverview && !showTrend && !showTasks && !showRecentSales && !showAlerts && !showRecentTransactions && !showTopProducts && !showPurchaseOverdue && !showPaymentOverdue && !showCustomerReport && !showSalesMap && !showInventory && !showReminders && (
+        {!showOverview && !showTrend && !showTasks && !showRecentSales && !showAlerts && !showRecentTransactions && !showTopProducts && !showPurchaseOverdue && !showPaymentOverdue && !showCustomerReport && !showSalesMap && !showInventory && !showReminders && !showTelecallerReminders && (
           <div className="flex flex-col items-center justify-center py-20 text-center text-ink-muted bg-card border border-line-soft rounded-2xl p-8">
             <LuLayoutDashboard size={48} className="mb-3 opacity-30 text-ink-subtle" />
             <h3 className="text-base font-bold text-ink">No Dashboard Widgets Assigned</h3>

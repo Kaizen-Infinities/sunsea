@@ -50,9 +50,6 @@ const ExpenseAddPage: React.FC = () => {
   const [nextExpenseNo, setNextExpenseNo] = useState<string>("");
   const [submitting, setSubmitting] = useState(false);
 
-  // F2 = save + auto-focus Date on mount (centralised via useFormShortcuts).
-  useFormShortcuts({ autoFocusField: "date" });
-
   // Show operator the next auto-generated Expense No so they know what will
   // save (Busy convention — Vch No visible before Save).
   useEffect(() => {
@@ -89,6 +86,12 @@ const ExpenseAddPage: React.FC = () => {
       if ((el as HTMLInputElement).select) (el as HTMLInputElement).select();
     }
   };
+
+  // F2 save + auto-focus Date on mount, and F9 deletes the focused grid row.
+  useFormShortcuts({
+    autoFocusField: "date",
+    gridDeleteRow: { setRows, makeEmptyRow, cellFields: CELL_FIELDS, focusCell },
+  });
 
   const addRow = () => setRows((prev) => [...prev, makeEmptyRow()]);
   const updateRow = (id: number, field: keyof ExpenseRow, value: string) => {

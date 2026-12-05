@@ -454,7 +454,7 @@ export const PurchaseReturnPage: React.FC = () => {
           item.grnInvoice?.invoiceNo || (item.grnInvoiceId ? `GRN #${item.grnInvoiceId}` : ""),
       },
       {
-        header: "Grand Total (â‚¹)",
+        header: "Grand Total (₹)",
         accessor: (item: any) => Number(item.grandTotal ?? 0).toFixed(2),
       },
       { header: "Reason", accessor: (item: any) => item.reason || "" },
@@ -541,10 +541,10 @@ export const PurchaseReturnPage: React.FC = () => {
       align: "center",
     },
     {
-      header: "GRAND TOTAL (â‚¹)",
+      header: "GRAND TOTAL (₹)",
       render: (item) => (
         <span className="font-mono font-semibold text-indigo-500 whitespace-nowrap">
-          â‚¹{formatAmount(Number(item.grandTotal))}
+          ₹{formatAmount(Number(item.grandTotal))}
         </span>
       ),
       align: "right",
@@ -754,8 +754,8 @@ export const PurchaseReturnPage: React.FC = () => {
                             <th className="px-2 py-1.5">Raw Material</th>
                             <th className="px-2 py-1.5 w-16 text-center">UOM</th>
                             <th className="px-2 py-1.5 w-20 text-center">Qty</th>
-                            <th className="px-2 py-1.5 w-24 text-right">Price (â‚¹)</th>
-                            <th className="px-2 py-1.5 w-24 text-right">Total (â‚¹)</th>
+                            <th className="px-2 py-1.5 w-24 text-right">Price (₹)</th>
+                            <th className="px-2 py-1.5 w-24 text-right">Total (₹)</th>
                             <th className="px-2 py-1.5 w-8"></th>
                           </tr>
                         </thead>
@@ -791,7 +791,7 @@ export const PurchaseReturnPage: React.FC = () => {
                                 <td className="px-2 py-1">
                                   <input type="number" min="0" step="0.01" value={row.unitPrice || ""} disabled={row.isGrnLinked} onChange={(e) => handleRowPriceChange(idx, parseFloat(e.target.value) || 0)} onBlur={formatAmountOnBlur((val) => handleRowPriceChange(idx, parseFloat(val)))} className="w-full px-1 border border-line rounded text-right font-mono bg-card text-ink focus:outline-none focus:border-primary disabled:opacity-60" />
                                 </td>
-                                <td className="px-2 py-1 text-right font-mono font-semibold text-ink text-[13px]">â‚¹{lineTot.toFixed(2)}</td>
+                                <td className="px-2 py-1 text-right font-mono font-semibold text-ink text-[13px]">₹{lineTot.toFixed(2)}</td>
                                 <td className="px-2 py-1 text-center">
                                   <button type="button" onClick={() => handleRemoveRow(idx)} className="p-0.5 text-rose-500 hover:text-rose-600 rounded transition cursor-pointer"><FaTrash className="w-2.5 h-2.5" /></button>
                                 </td>
@@ -802,7 +802,7 @@ export const PurchaseReturnPage: React.FC = () => {
                         <tfoot className="border-t-2 border-line bg-card-2">
                           <tr>
                             <td colSpan={5} className="px-2 py-1.5 text-right text-[13px] font-bold text-ink uppercase tracking-wide">Grand Total:</td>
-                            <td className="px-2 py-1.5 text-right font-bold text-sm text-primary font-mono">â‚¹{grandTotal.toFixed(2)}</td>
+                            <td className="px-2 py-1.5 text-right font-bold text-sm text-primary font-mono">₹{grandTotal.toFixed(2)}</td>
                             <td></td>
                           </tr>
                         </tfoot>
@@ -859,7 +859,7 @@ export const PurchaseReturnPage: React.FC = () => {
               {
                 label: "Grand Total",
                 value: selectedViewReturn
-                  ? `â‚¹${formatAmount(Number(selectedViewReturn.grandTotal))}`
+                  ? `₹${formatAmount(Number(selectedViewReturn.grandTotal))}`
                   : "N/A",
               },
             ],
@@ -879,8 +879,8 @@ export const PurchaseReturnPage: React.FC = () => {
                         <th className="px-3 py-1.5">Material ID</th>
                         <th className="px-3 py-1.5">Material Name</th>
                         <th className="px-3 py-1.5 text-center">Returned Qty</th>
-                        <th className="px-3 py-1.5 text-right">Unit Price (â‚¹)</th>
-                        <th className="px-3 py-1.5 text-right">Line Total (â‚¹)</th>
+                        <th className="px-3 py-1.5 text-right">Unit Price (₹)</th>
+                        <th className="px-3 py-1.5 text-right">Line Total (₹)</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-line-soft">
@@ -897,10 +897,10 @@ export const PurchaseReturnPage: React.FC = () => {
                               {item.quantity}
                             </td>
                             <td className="px-3 py-1.5 text-right font-mono text-ink">
-                              â‚¹{Number(item.unitPrice).toFixed(2)}
+                              ₹{Number(item.unitPrice).toFixed(2)}
                             </td>
                             <td className="px-3 py-1.5 text-right font-mono font-semibold text-ink">
-                              â‚¹{(Number(item.lineTotal) || Number(item.quantity) * Number(item.unitPrice)).toFixed(2)}
+                              ₹{(Number(item.lineTotal) || Number(item.quantity) * Number(item.unitPrice)).toFixed(2)}
                             </td>
                           </tr>
                         ))

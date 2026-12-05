@@ -52,9 +52,6 @@ const ReceiptVoucherAddPage: React.FC = () => {
     Array.from({ length: INITIAL_ROW_COUNT }, makeEmptyRow)
   );
 
-  // F2 = save + auto-focus Date on mount (centralised via useFormShortcuts).
-  useFormShortcuts({ autoFocusField: "date" });
-
   // Peek next Vch No so the operator sees "R-5" waiting for them
   useEffect(() => {
     let cancelled = false;
@@ -129,6 +126,7 @@ const ReceiptVoucherAddPage: React.FC = () => {
       if (el.select) el.select();
     }
   };
+  useFormShortcuts({ autoFocusField: "date", gridDeleteRow: { setRows, makeEmptyRow, cellFields: CELL_FIELDS, focusCell } });
 
   const addRow = () => {
     setRows((prev) => [...prev, makeEmptyRow()]);

@@ -32,6 +32,8 @@ import salesOrderRoutes from "../modules/sales-order/sales-order.routes";
 import billOfMaterialRoutes from "../modules/bill-of-material/billOfMaterial.routes";
 import salesProductRoutes from "../modules/sales-product/salesProduct.routes";
 import stockAdjustmentRoutes from "../modules/stock-adjustment/stock-adjustment.routes";
+import stockJournalRoutes from "../modules/stock-journal/stock-journal.routes";
+import stockLedgerRoutes from "../modules/stock-ledger/stock-ledger.routes";
 import purchaseOrderRoutes from "../modules/purchase-order/purchase-order.routes";
 import supplierMaterialPriceRoutes from "../modules/supplier-material-price/supplier-material-price.routes";
 import productionWastageRoutes from "../modules/production-wastage/production-wastage.routes";
@@ -55,6 +57,7 @@ import dashboardRoutes from "../modules/dashboard/dashboard.routes";
 import categoryRoutes from "../modules/category/category.routes";
 import auditRoutes from "../modules/audit/audit.routes";
 import salesRepRoutes from "../modules/sales-rep/sales-rep.routes";
+import telecallerRoutes from "../modules/telecaller/telecaller.routes";
 
 const router = Router();
 
@@ -99,6 +102,8 @@ router.use("/bill-of-materials", billOfMaterialRoutes);
 router.use("/sales-products", salesProductRoutes);
 router.use("/sales-orders", salesOrderRoutes);
 router.use("/stock-adjustments", stockAdjustmentRoutes);
+router.use("/stock-journals", stockJournalRoutes);
+router.use("/stock-ledger", stockLedgerRoutes);
 router.use("/production-wastages", productionWastageRoutes);
 router.use("/whatsapp", whatsappRoutes);
 router.use("/invoice-settings", invoiceSettingsRoutes);
@@ -120,6 +125,7 @@ router.use("/dashboard", dashboardRoutes);
 router.use("/categories", categoryRoutes);
 router.use("/audit-logs", auditRoutes);
 router.use("/sales-reps", salesRepRoutes);
+router.use("/telecallers", telecallerRoutes);
 
 router.get("/", (req, res) => {
     res.status(200).json({

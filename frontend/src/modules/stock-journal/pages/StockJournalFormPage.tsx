@@ -1,0 +1,558 @@
+import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
+import { useNavigate, useParams } from "react-router-dom";
+import { toast } from "react-toastify";
+import { FaSave, FaCheckCircle } from "react-icons/fa";
+import BackButton from "../../../components/ui/BackButton/BackButton";
+import CustomButton from "../../../components/ui/Button/Button";
+import TextInput from "../../../components/form/TextInput/TextInput";
+import SelectInput from "../../../components/form/SelectInput/SelectInput";
+import DatePickerCalendar from "../../../components/ui/DatePickerCalendar/DatePickerCalendar";
+import AutocompleteInput, { type AutocompleteOption } from "../../../components/form/AutocompleteInput/AutocompleteInput";
+import BusyItemsTable, { type BusyColumn } from "../../../components/form/OrderItemsTable/BusyItemsTable";
+import CommonLoader from "../../../components/ui/Loader/CommonLoader";
+import RecordAuditInfo, { type AuditData } from "../../../components/ui/RecordAuditInfo/RecordAuditInfo";
+import StatusBadge from "../../../components/ui/StatusBadge/Badge";
+import { useFormShortcuts } from "../../../hooks/useFormShortcuts";
+import { useFormKeyboardNav } from "../../../hooks/useFormKeyboardNav";
+import { stockJournalService } from "../../../services/stockJournalService";
+import { storeService } from "../../../services/storeService";
+import { rawMaterialService } from "../../../services/rawMaterialService";
+import { productService } from "../../../services/productService";
+import { salesProductService } from "../../../services/salesProductService";
+import {
+  STOCK_JOURNAL_TYPES,
+  STOCK_JOURNAL_ITEM_TYPES,
+  type StockJournalItemType,
+  type StockJournalType,
+  type StockJournalStatus,
+} from "../../../types/stockJournal.types";
+
+interface JournalSheetRow {
+  itemType: StockJournalItemType;
+  itemId: string;
+  storeId: string;
+  quantity: string;
+  uom: string;
+  rate: string;
+  remarks: string;
+}
+
+function getTodayYMD(): string {
+  const d = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+function createEmptyRow(defaultStoreId = ""): JournalSheetRow {
+  return {
+    itemType: "RAW_MATERIAL",
+    itemId: "",
+    storeId: defaultStoreId,
+    quantity: "",
+    uom: "",
+    rate: "0",
+    remarks: "",
+  };
+}
+
+export const StockJournalFormPage: React.FC = () => {
+  const navigate = useNavigate();
+  const { id } = useParams<{ id?: string }>();
+  const isEdit = Boolean(id);
+  const formRef = useRef<HTMLDivElement>(null);
+  const handleFormKeyDown = useFormKeyboardNav(formRef);
+
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+
+  const [journalNo, setJournalNo] = useState("");
+  const [journalDate, setJournalDate] = useState(getTodayYMD());
+  const [journalType, setJournalType] = useState<StockJournalType>("TRANSFER");
+  const [status, setStatus] = useState<StockJournalStatus>("DRAFT");
+  const [narration, setNarration] = useState("");
+  const [auditData, setAuditData] = useState<AuditData | null>(null);
+
+  const [stores, setStores] = useState<any[]>([]);
+  const [rawMaterials, setRawMaterials] = useState<any[]>([]);
+  const [products, setProducts] = useState<any[]>([]);
+  const [salesProducts, setSalesProducts] = useState<any[]>([]);
+
+  const [sourceRows, setSourceRows] = useState<JournalSheetRow[]>([createEmptyRow()]);
+  const [destRows, setDestRows] = useState<JournalSheetRow[]>([createEmptyRow()]);
+
+  const isReadOnly = isEdit && status !== "DRAFT";
+
+  useEffect(() => {
+    const load = async () => {
+      setLoading(true);
+      try {
+        const [stRes, rmRes, prRes, spRes] = await Promise.all([
+          storeService.fetchAll({ limit: 200 }).catch(() => ({ data: [] })),
+          rawMaterialService.fetchAll({ limit: 500 }).catch(() => ({ data: [] })),
+          productService.fetchAll({ limit: 500 }).catch(() => ({ data: [] })),
+          salesProductService.fetchAll({ limit: 500 }).catch(() => ({ data: [] })),
+        ]);
+        const stList = Array.isArray(stRes) ? stRes : stRes?.stores || stRes?.data || [];
+        const rmList = Array.isArray(rmRes) ? rmRes : rmRes?.rawMaterials || rmRes?.data || [];
+        const prList = Array.isArray(prRes) ? prRes : prRes?.products || prRes?.data || [];
+        const spList = Array.isArray(spRes) ? spRes : spRes?.salesProducts || spRes?.data || [];
+
+        setStores(stList);
+        setRawMaterials(rmList);
+        setProducts(prList);
+        setSalesProducts(spList);
+
+        const defStore = stList[0]?.storeId || "";
+
+        if (isEdit && id) {
+          const j = await stockJournalService.getById(id);
+          setJournalNo(j.journalNo);
+          setJournalDate(String(j.journalDate).slice(0, 10));
+          setJournalType(j.journalType);
+          setStatus(j.status);
+          setNarration(j.narration || "");
+          setAuditData({
+            createdBy: j.createdByName || j.createdBy || undefined,
+            createdAt: j.createdAt,
+            editHistory: j.editHistory || [],
+          });
+
+          const mapRow = (it: any): JournalSheetRow => ({
+            itemType: it.itemType,
+            itemId:
+              it.itemType === "RAW_MATERIAL"
+                ? it.rawMaterialId || ""
+                : it.itemType === "FINISHED_GOOD"
+                  ? String(it.productItemId || "")
+                  : String(it.salesProductId || ""),
+            storeId: it.storeId || defStore,
+            quantity: String(it.quantity || ""),
+            uom: it.uom || "",
+            rate: String(it.rate || 0),
+            remarks: it.remarks || "",
+          });
+
+          const src = (j.items || []).filter((i) => i.side === "SOURCE").map(mapRow);
+          const dst = (j.items || []).filter((i) => i.side === "DESTINATION").map(mapRow);
+          setSourceRows(src.length > 0 ? src : [createEmptyRow(defStore)]);
+          setDestRows(dst.length > 0 ? dst : [createEmptyRow(defStore)]);
+        } else {
+          const nextNo = await stockJournalService.getNextNumber().catch(() => "");
+          setJournalNo(nextNo);
+          setSourceRows([createEmptyRow(defStore)]);
+          setDestRows([createEmptyRow(defStore)]);
+        }
+      } catch {
+        toast.error("Failed to load stock journal data");
+      } finally {
+        setLoading(false);
+      }
+    };
+    load();
+  }, [id, isEdit]);
+
+  const storeOptions = useMemo(
+    () => stores.map((s) => ({ value: s.storeId, label: `${s.storeName} (${s.storeId})` })),
+    [stores]
+  );
+
+  const getItemOptions = useCallback(
+    (itemType: StockJournalItemType): AutocompleteOption[] => {
+      if (itemType === "RAW_MATERIAL") {
+        return rawMaterials.map((r) => ({
+          value: r.rawMaterialId,
+          label: `${r.materialName} (${r.rawMaterialId})`,
+          subLabel: `Stock: ${Number(r.onHandQty || 0)} ${r.baseUom}`,
+        }));
+      }
+      if (itemType === "FINISHED_GOOD") {
+        return products.map((p) => ({
+          value: String(p.id),
+          label: `${p.productName} (${p.productCode})`,
+          subLabel: `Rate: ₹${Number(p.rate || 0)}`,
+        }));
+      }
+      return salesProducts.map((sp) => ({
+        value: String(sp.id),
+        label: `${sp.salesProductName} (${sp.salesProductCode})`,
+        subLabel: `Rate: ₹${Number(sp.rate || 0)}`,
+      }));
+    },
+    [rawMaterials, products, salesProducts]
+  );
+
+  const resolveItemDefaults = useCallback(
+    (itemType: StockJournalItemType, itemId: string) => {
+      if (itemType === "RAW_MATERIAL") {
+        const rm = rawMaterials.find((r) => r.rawMaterialId === itemId);
+        return { uom: rm?.baseUom || "KG", rate: String(Number(rm?.rate || 0)) };
+      }
+      if (itemType === "FINISHED_GOOD") {
+        const pr = products.find((p) => String(p.id) === itemId);
+        return { uom: "PCS", rate: String(Number(pr?.rate || 0)) };
+      }
+      const sp = salesProducts.find((s) => String(s.id) === itemId);
+      return { uom: "PCS", rate: String(Number(sp?.rate || 0)) };
+    },
+    [rawMaterials, products, salesProducts]
+  );
+
+  const buildColumns = useCallback(
+    (sideLabel: string): BusyColumn<JournalSheetRow>[] => [
+      {
+        key: "itemType",
+        header: "Item Type",
+        width: "145px",
+        render: (row, _idx, update) => (
+          <select
+            value={row.itemType}
+            disabled={isReadOnly}
+            onChange={(e) =>
+              update({
+                itemType: e.target.value as StockJournalItemType,
+                itemId: "",
+                uom: "",
+                rate: "0",
+              })
+            }
+            className="w-full bg-transparent text-[13px] text-ink outline-none border-none cursor-pointer h-full"
+          >
+            {STOCK_JOURNAL_ITEM_TYPES.map((opt) => (
+              <option key={opt.value} value={opt.value} className="bg-card text-ink">
+                {opt.label}
+              </option>
+            ))}
+          </select>
+        ),
+      },
+      {
+        key: "itemId",
+        header: "Item",
+        width: "240px",
+        render: (row, idx, update) => (
+          <AutocompleteInput
+            inline
+            name={`${sideLabel}.${idx}.itemId`}
+            value={row.itemId}
+            options={getItemOptions(row.itemType)}
+            placeholder="Type to search item..."
+            disabled={isReadOnly}
+            onChange={(val) => {
+              const defs = resolveItemDefaults(row.itemType, val);
+              update({ itemId: val, uom: defs.uom, rate: defs.rate });
+            }}
+          />
+        ),
+      },
+      {
+        key: "storeId",
+        header: sideLabel === "src" ? "From Store" : "To Store",
+        width: "190px",
+        render: (row, _idx, update) => (
+          <select
+            value={row.storeId}
+            disabled={isReadOnly}
+            onChange={(e) => update({ storeId: e.target.value })}
+            className="w-full bg-transparent text-[13px] text-ink outline-none border-none cursor-pointer h-full"
+          >
+            {storeOptions.map((opt) => (
+              <option key={opt.value} value={opt.value} className="bg-card text-ink">
+                {opt.label}
+              </option>
+            ))}
+          </select>
+        ),
+      },
+      {
+        key: "quantity",
+        header: "Qty",
+        width: "90px",
+        align: "right",
+        render: (row, _idx, update) => (
+          <input
+            type="number"
+            min="0"
+            step="any"
+            disabled={isReadOnly}
+            value={row.quantity}
+            onChange={(e) => update({ quantity: e.target.value })}
+            placeholder="0"
+            className="w-full bg-transparent text-right text-[13px] font-mono text-ink outline-none border-none p-0 h-full"
+          />
+        ),
+      },
+      {
+        key: "uom",
+        header: "UOM",
+        width: "70px",
+        align: "center",
+        render: (row, _idx, update) => (
+          <input
+            type="text"
+            disabled={isReadOnly}
+            value={row.uom}
+            onChange={(e) => update({ uom: e.target.value })}
+            placeholder="PCS"
+            className="w-full bg-transparent text-center text-[12px] font-mono text-ink-subtle outline-none border-none p-0 h-full"
+          />
+        ),
+      },
+      {
+        key: "rate",
+        header: "Rate (₹)",
+        width: "95px",
+        align: "right",
+        render: (row, _idx, update) => (
+          <input
+            type="number"
+            min="0"
+            step="any"
+            disabled={isReadOnly}
+            value={row.rate}
+            onChange={(e) => update({ rate: e.target.value })}
+            placeholder="0.00"
+            className="w-full bg-transparent text-right text-[13px] font-mono text-ink outline-none border-none p-0 h-full"
+          />
+        ),
+      },
+      {
+        key: "amount",
+        header: "Amount (₹)",
+        width: "110px",
+        align: "right",
+        editable: false,
+        render: (row) => {
+          const amt = (Number(row.quantity) || 0) * (Number(row.rate) || 0);
+          return (
+            <span className="font-mono text-[13px] font-semibold text-ink">
+              {amt.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            </span>
+          );
+        },
+      },
+      {
+        key: "remarks",
+        header: "Remarks",
+        width: "160px",
+        render: (row, _idx, update) => (
+          <input
+            type="text"
+            disabled={isReadOnly}
+            value={row.remarks}
+            onChange={(e) => update({ remarks: e.target.value })}
+            placeholder="Notes..."
+            className="w-full bg-transparent text-[13px] text-ink outline-none border-none p-0 h-full"
+          />
+        ),
+      },
+    ],
+    [getItemOptions, resolveItemDefaults, storeOptions, isReadOnly]
+  );
+
+  const sourceColumns = useMemo(() => buildColumns("src"), [buildColumns]);
+  const destColumns = useMemo(() => buildColumns("dst"), [buildColumns]);
+
+  const toPayloadItems = (rows: JournalSheetRow[], side: "SOURCE" | "DESTINATION") =>
+    rows
+      .filter((r) => r.itemId && Number(r.quantity) > 0 && r.storeId)
+      .map((r) => ({
+        side,
+        itemType: r.itemType,
+        rawMaterialId: r.itemType === "RAW_MATERIAL" ? r.itemId : null,
+        productItemId: r.itemType === "FINISHED_GOOD" ? r.itemId : null,
+        salesProductId: r.itemType === "SALES_PRODUCT" ? r.itemId : null,
+        storeId: r.storeId,
+        quantity: Number(r.quantity),
+        rate: Number(r.rate) || 0,
+        uom: r.uom || null,
+        remarks: r.remarks || null,
+      }));
+
+  const handleSubmit = useCallback(
+    async (targetStatus: "DRAFT" | "POSTED") => {
+      if (saving || isReadOnly) return;
+      const items = [
+        ...toPayloadItems(sourceRows, "SOURCE"),
+        ...toPayloadItems(destRows, "DESTINATION"),
+      ];
+      if (items.length === 0) {
+        toast.warning("Please enter at least one valid item with Store and Quantity.");
+        return;
+      }
+
+      setSaving(true);
+      try {
+        const payload = {
+          journalNo,
+          journalDate,
+          journalType,
+          status: targetStatus,
+          narration: narration.trim() || null,
+          items,
+        };
+        if (isEdit && id) {
+          await stockJournalService.update(id, payload);
+          if (targetStatus === "POSTED") {
+            await stockJournalService.post(id);
+            toast.success("Stock Journal posted and stock updated");
+          } else {
+            toast.success("Stock Journal draft updated");
+          }
+        } else {
+          await stockJournalService.create(payload);
+          toast.success(
+            targetStatus === "POSTED"
+              ? "Stock Journal posted and stock updated"
+              : "Stock Journal saved as draft"
+          );
+        }
+        navigate("/inventory/stock-journal");
+      } catch (err: any) {
+        toast.error(err?.response?.data?.message || "Failed to save stock journal");
+      } finally {
+        setSaving(false);
+      }
+    },
+    [saving, isReadOnly, sourceRows, destRows, journalNo, journalDate, journalType, narration, isEdit, id, navigate]
+  );
+
+  useFormShortcuts({
+    onSave: () => handleSubmit("POSTED"),
+  });
+
+  if (loading) {
+    return (
+      <div className="py-20">
+        <CommonLoader />
+      </div>
+    );
+  }
+
+  const calcTotals = (rows: JournalSheetRow[]) => ({
+    qty: rows.reduce((s, r) => s + (Number(r.quantity) || 0), 0),
+    amt: rows.reduce((s, r) => s + (Number(r.quantity) || 0) * (Number(r.rate) || 0), 0),
+  });
+  const srcTot = calcTotals(sourceRows);
+  const dstTot = calcTotals(destRows);
+  const defStore = stores[0]?.storeId || "";
+
+  return (
+    <div ref={formRef} onKeyDown={handleFormKeyDown} className="w-full p-4 sm:p-5 space-y-4">
+      <div className="w-full bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
+        {/* Header */}
+        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-b border-line">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2.5">
+              <h2 className="text-base font-bold text-ink">
+                {isEdit ? "Stock Journal" : "New Stock Journal"}
+              </h2>
+              {journalNo && <span className="text-xs font-semibold text-accent">*{journalNo}</span>}
+              {isEdit && <StatusBadge status={status} />}
+            </div>
+            {isEdit && auditData && (
+              <RecordAuditInfo auditData={auditData} title={`Stock Journal (${journalNo})`} />
+            )}
+          </div>
+          <BackButton to="/inventory/stock-journal" />
+        </div>
+
+        {/* Voucher Header Fields */}
+        <div className="grid grid-cols-1 gap-4 p-5 border-b border-line sm:grid-cols-2 lg:grid-cols-4 bg-card-2/30">
+          <TextInput
+            label="Journal No"
+            name="journalNo"
+            value={journalNo}
+            onChange={(e) => setJournalNo(e.target.value)}
+            disabled={isEdit}
+            required
+          />
+          <DatePickerCalendar
+            label="Journal Date *"
+            name="journalDate"
+            value={journalDate}
+            disabled={isReadOnly}
+            onChange={(e) => setJournalDate(e.target.value)}
+          />
+          <SelectInput
+            label="Journal Type *"
+            name="journalType"
+            value={journalType}
+            disabled={isReadOnly}
+            onChange={(e) => setJournalType(e.target.value as StockJournalType)}
+            options={STOCK_JOURNAL_TYPES}
+          />
+          <TextInput
+            label="Narration / Remarks"
+            name="narration"
+            value={narration}
+            disabled={isReadOnly}
+            onChange={(e) => setNarration(e.target.value)}
+            placeholder="Reason for transfer / conversion..."
+          />
+        </div>
+
+        {/* Source (Stock Out / Consumed) */}
+        <div className="p-5 space-y-2 border-b border-line">
+          <div className="flex items-center justify-between">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-rose-500">
+              Source — Stock Out / Consumed
+            </h3>
+            <span className="text-xs font-mono text-ink-subtle">
+              Qty: <strong>{srcTot.qty}</strong> • Value:{" "}
+              <strong>₹{srcTot.amt.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</strong>
+            </span>
+          </div>
+          <BusyItemsTable
+            columns={sourceColumns}
+            rows={sourceRows}
+            onChange={setSourceRows}
+            emptyRow={createEmptyRow(defStore)}
+            editable={!isReadOnly}
+          />
+        </div>
+
+        {/* Destination (Stock In / Generated) */}
+        <div className="p-5 space-y-2 border-b border-line">
+          <div className="flex items-center justify-between">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-emerald-500">
+              Destination — Stock In / Generated
+            </h3>
+            <span className="text-xs font-mono text-ink-subtle">
+              Qty: <strong>{dstTot.qty}</strong> • Value:{" "}
+              <strong>₹{dstTot.amt.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</strong>
+            </span>
+          </div>
+          <BusyItemsTable
+            columns={destColumns}
+            rows={destRows}
+            onChange={setDestRows}
+            emptyRow={createEmptyRow(defStore)}
+            editable={!isReadOnly}
+          />
+        </div>
+
+        {/* Footer Actions */}
+        {!isReadOnly && (
+          <div className="flex flex-wrap items-center justify-end gap-2.5 px-5 py-4 bg-card-2/20">
+            <CustomButton
+              variant="secondary"
+              icon={FaSave}
+              text={saving ? "Saving..." : "Save as Draft"}
+              disabled={saving}
+              onClick={() => handleSubmit("DRAFT")}
+            />
+            <CustomButton
+              variant="primary"
+              icon={FaCheckCircle}
+              text={saving ? "Posting..." : "Post Stock Journal"}
+              disabled={saving}
+              onClick={() => handleSubmit("POSTED")}
+            />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export default StockJournalFormPage;

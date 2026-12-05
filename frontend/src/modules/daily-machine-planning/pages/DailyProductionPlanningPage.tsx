@@ -7,7 +7,7 @@ import {
   FaPlus, FaStop, FaCalendarAlt,
   FaCheckCircle, FaChartBar, FaBoxOpen,
   FaEye, FaExclamationTriangle, FaSpinner,
-  FaEdit, FaClock,
+  FaEdit, FaClock, FaFlask,
 } from "react-icons/fa";
 
 import { useAppDispatch, useAppSelector } from "../../../hooks/reduxHooks";
@@ -26,6 +26,7 @@ import { usePermission } from "../../../hooks/usePermission";
 import { usePageShortcuts } from "../../../hooks/usePageShortcuts";
 import { useFormShortcuts } from "../../../hooks/useFormShortcuts";
 import DailyRawMaterialIssueModal from "../components/DailyRawMaterialIssueModal";
+import RawMaterialUsedModal from "../components/RawMaterialUsedModal";
 import EditButton from "../../../components/ui/EditButton/EditButton";
 import DeleteButton from "../../../components/ui/DeleteButton/DeleteButton";
 import DailyProductionBoard, {
@@ -108,6 +109,7 @@ const DailyProductionPlanningPage: React.FC = () => {
   const [rawMaterialsMap,          setRawMaterialsMap]          = useState<Map<string, any>>(new Map());
   const [showDailyRmIssueModal,    setShowDailyRmIssueModal]    = useState(false);
   const [dailyRmIssueDate,         setDailyRmIssueDate]         = useState<string>("");
+  const [showRmUsedModal,          setShowRmUsedModal]          = useState(false);
   const [rmIssuedDates,            setRmIssuedDates]            = useState<Set<string>>(new Set());
   const [contextMenu,              setContextMenu]              = useState<{ x: number; y: number; plan: any } | null>(null);
 
@@ -633,6 +635,12 @@ const DailyProductionPlanningPage: React.FC = () => {
                       }}
                     />
                   )}
+                  <CustomButton
+                    text="Raw Material Used"
+                    icon={FaFlask}
+                    variant="secondary"
+                    onClick={() => setShowRmUsedModal(true)}
+                  />
                   {can("daily-machine-planning.edit") && (
                     <EditButton
                       onClick={handleEditWeek}
@@ -848,6 +856,14 @@ const DailyProductionPlanningPage: React.FC = () => {
           onHide={() => setShowDailyRmIssueModal(false)}
           defaultDate={dailyRmIssueDate}
           onSuccess={() => { loadDailyPlans(); fetchRmIssuedDates(boardWeek); }}
+        />
+
+        <RawMaterialUsedModal
+          show={showRmUsedModal}
+          onHide={() => setShowRmUsedModal(false)}
+          defaultDate={selectedDay !== "ALL" && dayDates[selectedDay] ? dayDates[selectedDay] : undefined}
+          weekStart={boardWeek}
+          weekEnd={addDays(boardWeek, 5)}
         />
 
         {/* ── Week Selection Modal (Add New Plan) ─────────── */}

@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { SHORTCUTS } from "../config/shortcuts";
 import { usePermission } from "./usePermission";
+import { getCurrentLedgerContext } from "./useCurrentLedgerContext";
 
 // ── Custom event names fired by F-keys ───────────────────────────────────────
 // Any component can listen:  window.addEventListener('fkey-save', handler)
@@ -147,7 +148,16 @@ export function useGlobalShortcuts({
         e.preventDefault();
         e.stopPropagation();
         flash("Ctrl+L");
-        navigate("/accounts/ledger-statement");
+        const ledgerId = getCurrentLedgerContext();
+        navigate(
+          ledgerId
+            // step=options → land on the One-Account options form with the
+            // customer pre-filled (Standard + One Account auto-selected), so the
+            // operator reviews dates/flags and presses OK/F2 to load — instead
+            // of jumping straight to the statement.
+            ? `/accounts/ledger-statement?fmt=std&mode=one&acc=${ledgerId}&step=options`
+            : "/accounts/ledger-statement"
+        );
         return;
       }
 

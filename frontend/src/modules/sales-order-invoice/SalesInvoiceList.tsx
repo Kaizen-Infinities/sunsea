@@ -193,7 +193,7 @@ const SalesInvoiceList: React.FC = () => {
 
 
     const formatCurrency = (amount: any) =>
-        `â‚¹${Number(amount ?? 0).toLocaleString("en-IN", { minimumFractionDigits: 2 })}`;
+        `₹${Number(amount ?? 0).toLocaleString("en-IN", { minimumFractionDigits: 2 })}`;
 
     const getCustomerContactOptions = (customer: any, kind: "email" | "phone") => {
         const list: Array<{ label: string; value: string }> = [];

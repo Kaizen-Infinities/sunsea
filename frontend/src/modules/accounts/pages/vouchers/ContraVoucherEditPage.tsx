@@ -43,8 +43,6 @@ const ContraVoucherEditPage: React.FC = () => {
   const { id: routeId } = useParams<{ id: string }>();
   const id = routeId ? parseInt(routeId, 10) : NaN;
 
-  useFormShortcuts({ autoFocusField: "date" });
-
   const preloaded = (location.state as { voucher?: Voucher } | null)?.voucher || null;
   const cacheKey = `voucher-${id}`;
 
@@ -146,6 +144,7 @@ const ContraVoucherEditPage: React.FC = () => {
       if ((el as HTMLInputElement).select) (el as HTMLInputElement).select();
     }
   };
+  useFormShortcuts({ autoFocusField: "date", gridDeleteRow: { setRows, makeEmptyRow, cellFields: CELL_FIELDS, focusCell } });
 
   const addRow = () => {
     setRows((prev) => [...prev, makeEmptyRow(prev.length)]);
