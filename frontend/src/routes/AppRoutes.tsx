@@ -68,6 +68,15 @@ const SalesRepFormPage = lazy(() => import("../modules/sales-rep/pages/SalesRepF
 const SalesRepDailyLogPage = lazy(() => import("../modules/sales-rep/pages/SalesRepDailyLogPage"));
 const SalesRepRemindersPage = lazy(() => import("../modules/sales-rep/pages/SalesRepRemindersPage"));
 
+const TelecallerDashboardPage = lazy(() => import("../modules/telecaller/pages/TelecallerDashboardPage"));
+const TelecallerListPage = lazy(() => import("../modules/telecaller/pages/TelecallerListPage"));
+const TelecallerFormPage = lazy(() => import("../modules/telecaller/pages/TelecallerFormPage"));
+const TelecallerWorkspacePage = lazy(() => import("../modules/telecaller/pages/TelecallerWorkspacePage"));
+const TelecallerCallCreatePage = lazy(() => import("../modules/telecaller/pages/TelecallerCallCreatePage"));
+const TelecallerCallHistoryPage = lazy(() => import("../modules/telecaller/pages/TelecallerCallHistoryPage"));
+const TelecallerFollowUpsPage = lazy(() => import("../modules/telecaller/pages/TelecallerFollowUpsPage"));
+const TelecallerReportsPage = lazy(() => import("../modules/telecaller/pages/TelecallerReportsPage"));
+
 const ShiftList = lazy(() => import("../modules/shifts/pages/ShiftList"));
 const ShiftForm = lazy(() => import("../modules/shifts/pages/ShiftForm"));
 
@@ -378,6 +387,33 @@ const AppRoutes = () => {
               <Route element={<ProtectedRoute permission="sales-rep-reminders.view" />}>
                 <Route path="/sales-reps/reminders" element={<SalesRepRemindersPage />} />
                 <Route path="/sales-reps/:id/reminders" element={<SalesRepRemindersPage />} />
+              </Route>
+
+              {/* ---------- Telecaller Management ---------- */}
+              <Route element={<ProtectedRoute permission="telecaller-dashboard.view" />}>
+                <Route path="/telecallers/dashboard" element={<TelecallerDashboardPage />} />
+              </Route>
+              <Route element={<ProtectedRoute permission="telecallers.view" />}>
+                <Route path="/telecallers" element={<TelecallerListPage />} />
+              </Route>
+              <Route element={<ProtectedRoute permission="telecallers.create" />}>
+                <Route path="/telecallers/create" element={<TelecallerFormPage />} />
+              </Route>
+              <Route element={<ProtectedRoute permission="telecallers.edit" />}>
+                <Route path="/telecallers/edit/:id" element={<TelecallerFormPage />} />
+              </Route>
+              <Route element={<ProtectedRoute permission="telecaller-calls.view" />}>
+                <Route path="/telecallers/workspace" element={<TelecallerWorkspacePage />} />
+                <Route path="/telecallers/call-history" element={<TelecallerCallHistoryPage />} />
+              </Route>
+              <Route element={<ProtectedRoute permission="telecaller-calls.create" />}>
+                <Route path="/telecallers/calls/create" element={<TelecallerCallCreatePage />} />
+              </Route>
+              <Route element={<ProtectedRoute permission="telecaller-followups.view" />}>
+                <Route path="/telecallers/follow-ups" element={<TelecallerFollowUpsPage />} />
+              </Route>
+              <Route element={<ProtectedRoute permission="telecaller-reports.view" />}>
+                <Route path="/telecallers/reports" element={<TelecallerReportsPage />} />
               </Route>
 
               <Route element={<ProtectedRoute permission="shifts.view" />}>

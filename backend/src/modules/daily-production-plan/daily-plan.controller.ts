@@ -88,6 +88,18 @@ class DailyPlanController {
     return res.status(200).json(new ApiResponse("Raw materials issued successfully", result));
   });
 
+  getRawMaterialUsed = asyncHandler(async (req: Request, res: Response) => {
+    const { date, startDate, endDate, machineId, shiftId } = req.query;
+    const result = await dailyPlanService.getRawMaterialUsed({
+      date: date ? String(date) : undefined,
+      startDate: startDate ? String(startDate) : undefined,
+      endDate: endDate ? String(endDate) : undefined,
+      machineId: machineId ? String(machineId) : undefined,
+      shiftId: shiftId ? String(shiftId) : undefined,
+    });
+    return res.status(200).json(new ApiResponse("Raw material usage calculated successfully", result));
+  });
+
   getWeekProducts = asyncHandler(async (req: Request, res: Response) => {
     const { machineId, weekStart } = req.query;
     if (!machineId || !weekStart || typeof weekStart !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(weekStart)) {

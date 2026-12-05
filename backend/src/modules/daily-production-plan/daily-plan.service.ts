@@ -2044,6 +2044,214 @@ class DailyPlanService {
       samplePlans,
     };
   }
+
+  // ── Calculate Raw Material Used & Wastage from Hourly Production Entries + BOM ──
+  async getRawMaterialUsed(params: { date?: string; startDate?: string; endDate?: string; machineId?: string; shiftId?: string }) {
+    const startStr = params.date || params.startDate || new Date().toISOString().split("T")[0];
+    const endStr = params.date || params.endDate || startStr;
+
+    const [sy, sm, sd] = startStr.split("-").map(Number);
+    const [ey, em, ed] = endStr.split("-").map(Number);
+    const start = new Date(Date.UTC(sy, sm - 1, sd, 0, 0, 0, 0));
+    const end = new Date(Date.UTC(ey, em - 1, ed, 23, 59, 59, 999));
+
+    const [hourlyRows, issuedTxns] = await Promise.all([
+      prisma.hourlyProduction.findMany({
+        where: {
+          productionDate: { gte: start, lte: end },
+          ...(params.machineId ? { machineId: params.machineId } : {}),
+          ...(params.shiftId ? { shiftId: params.shiftId } : {}),
+        },
+        include: {
+          machine: { select: { machineId: true, machineName: true } },
+          productionOrder: {
+            select: {
+              productionOrderId: true,
+              weightPerPieceUsed: true,
+              productItem: {
+                select: {
+                  productCode: true,
+                  productName: true,
+                  weightPerPiece: true,
+                  weightUom: true,
+                  billOfMaterials: {
+                    include: {
+                      rawMaterial: {
+                        select: { rawMaterialId: true, materialName: true, baseUom: true },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        orderBy: [{ productionDate: "asc" }, { createdAt: "asc" }],
+      }),
+      prisma.rawMaterialTransaction.findMany({
+        where: {
+          txnType: { in: ["STOCK_ADJUSTMENT_OUT", "RAW_MATERIAL_ISSUE"] },
+          txnDateTime: { gte: start, lte: end },
+        },
+        select: { rawMaterialId: true, qty: true },
+      }),
+    ]);
+
+    const issuedMap = new Map<string, number>();
+    for (const tx of issuedTxns) {
+      issuedMap.set(
+        tx.rawMaterialId,
+        (issuedMap.get(tx.rawMaterialId) || 0) + Number(tx.qty || 0)
+      );
+    }
+
+    const rmMap = new Map<
+      string,
+      {
+        rawMaterialId: string;
+        materialName: string;
+        uom: string;
+        issuedQty: number;
+        usedForGoodQty: number;
+        wastageQty: number;
+        totalUsedQty: number;
+      }
+    >();
+
+    // Weight unit → kg converter (same logic used elsewhere in this service)
+    const toKg = (w: number, uom?: string | null): number => {
+      if (!w || isNaN(w)) return 0;
+      const u = (uom || "g").trim().toLowerCase();
+      if (u === "g" || u === "gram" || u === "grams" || u === "gm") return w / 1000;
+      if (u === "kg" || u === "kgs" || u === "kilogram") return w;
+      if (u === "t" || u === "ton" || u === "tonne") return w * 1000;
+      return w > 50 ? w / 1000 : w; // heuristic: >50 likely grams
+    };
+
+    let totalProduced = 0;
+    let totalGoodPieces = 0;
+    let totalRejectedPieces = 0;
+    let totalScrapQty = 0;
+    let totalRmUsedForGood = 0;
+    let totalRmWastage = 0;
+
+    const entries = hourlyRows.map((hp) => {
+      const produced = Number(hp.totalQtyProduced || 0);
+      const rejected = Number(hp.totalRejectQty || 0);
+      const scrap = Number(hp.totalScrapQty || 0);
+      const good = Math.max(0, produced - rejected);
+      const wastePieces = rejected + scrap;
+
+      totalProduced += produced;
+      totalGoodPieces += good;
+      totalRejectedPieces += rejected;
+      totalScrapQty += scrap;
+
+      const product = hp.productionOrder?.productItem;
+      const bomLines = product?.billOfMaterials || [];
+
+      // Per-piece weight in kg (from production order, fallback to product master)
+      const rawWeight = Number(hp.productionOrder?.weightPerPieceUsed || product?.weightPerPiece || 0);
+      const weightUom = (product?.weightUom || "g").trim();
+      const weightInKg = toKg(rawWeight, weightUom);
+
+      let entryRmGood = 0;
+      let entryRmWaste = 0;
+
+      const rmBreakdown = bomLines.map((b) => {
+        const rawUom = (b.uom || b.rawMaterial?.baseUom || "kg").split(",")[0].trim();
+        const cleanUom = rawUom || "kg";
+
+        // Calculate per-unit kg consumption:
+        // 1) If requiredQuantity > 0 → use it directly (convert to kg if needed)
+        // 2) If percentage > 0 and weightPerPiece known → weight × pct / 100
+        let perUnitKg = 0;
+        const reqQty = Number(b.requiredQuantity || 0);
+        const pct = Number(b.percentage || 0);
+
+        if (reqQty > 0) {
+          const bUom = cleanUom.toLowerCase();
+          perUnitKg = (bUom === "g" || bUom === "gm" || bUom === "gram") ? reqQty / 1000 : reqQty;
+        } else if (pct > 0 && weightInKg > 0) {
+          perUnitKg = (weightInKg * pct) / 100;
+        }
+
+        const rmGood  = Math.round(good        * perUnitKg * 1000) / 1000;
+        const rmWaste = Math.round(wastePieces  * perUnitKg * 1000) / 1000;
+        const rmTotal = Math.round((rmGood + rmWaste)      * 1000) / 1000;
+
+        entryRmGood  += rmGood;
+        entryRmWaste += rmWaste;
+        totalRmUsedForGood += rmGood;
+        totalRmWastage     += rmWaste;
+
+        const displayUom = "kg"; // RM stock is always tracked in kg
+        const existing = rmMap.get(b.rawMaterialId) || {
+          rawMaterialId: b.rawMaterialId,
+          materialName: b.rawMaterial?.materialName || b.rawMaterialId,
+          uom: displayUom,
+          issuedQty: issuedMap.get(b.rawMaterialId) || 0,
+          usedForGoodQty: 0,
+          wastageQty: 0,
+          totalUsedQty: 0,
+        };
+        existing.usedForGoodQty = Math.round((existing.usedForGoodQty + rmGood) * 1000) / 1000;
+        existing.wastageQty     = Math.round((existing.wastageQty     + rmWaste) * 1000) / 1000;
+        existing.totalUsedQty   = Math.round((existing.totalUsedQty   + rmTotal) * 1000) / 1000;
+        rmMap.set(b.rawMaterialId, existing);
+
+        return {
+          rawMaterialId: b.rawMaterialId,
+          materialName:  existing.materialName,
+          uom:           displayUom,
+          perUnitKg,
+          usedForGoodQty: rmGood,
+          wastageQty:     rmWaste,
+          totalUsedQty:   rmTotal,
+        };
+      });
+
+      return {
+        hourlyProductionId: String(hp.hourlyProductionId),
+        productionDate: hp.productionDate.toISOString().split("T")[0],
+        machineId: hp.machineId,
+        machineName: hp.machine?.machineName || hp.machineId,
+        shiftId: hp.shiftId,
+        productionOrderId: hp.productionOrderId,
+        productCode: product?.productCode || "",
+        productName: product?.productName || "—",
+        totalQtyProduced: produced,
+        goodQty: good,
+        rejectQty: rejected,
+        scrapQty: scrap,
+        rmUsedForGood: Math.round(entryRmGood * 1000) / 1000,
+        rmWastage: Math.round(entryRmWaste * 1000) / 1000,
+        rmTotalUsed: Math.round((entryRmGood + entryRmWaste) * 1000) / 1000,
+        rmBreakdown,
+      };
+    });
+
+    const rawMaterials = Array.from(rmMap.values()).map((r) => ({
+      ...r,
+      varianceQty: Math.round((r.issuedQty - r.totalUsedQty) * 1000) / 1000,
+    }));
+
+    return {
+      startDate: startStr,
+      endDate: endStr,
+      summary: {
+        totalProduced,
+        totalGoodPieces,
+        totalRejectedPieces,
+        totalScrapQty,
+        totalRmUsedForGood: Math.round(totalRmUsedForGood * 1000) / 1000,
+        totalRmWastage: Math.round(totalRmWastage * 1000) / 1000,
+        totalRmUsed: Math.round((totalRmUsedForGood + totalRmWastage) * 1000) / 1000,
+      },
+      rawMaterials,
+      entries,
+    };
+  }
 }
 
 export default new DailyPlanService();

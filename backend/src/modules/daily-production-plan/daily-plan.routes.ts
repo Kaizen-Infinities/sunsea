@@ -59,6 +59,13 @@ router.get(
   dailyPlanController.getRmRequirements
 );
 
+router.get(
+  "/rm-used",
+  authMiddleware,
+  requirePermission("daily-machine-planning.view"),
+  dailyPlanController.getRawMaterialUsed
+);
+
 router.post(
   "/issue-raw-materials",
   authMiddleware,

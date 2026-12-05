@@ -50,20 +50,16 @@ export function focusTargetElement(target: HTMLElement | null): boolean {
   return true;
 }
 
-/**
- * Advances keyboard focus from `fromEl` to the next visible, enabled form field
- * using `[data-nav]` / `[data-busy-first="true"]` order inside the nearest form/dialog,
- * falling back to standard tabbable elements when a form does not use `[data-nav]`.
- */
-export function focusNextFormField(fromEl: HTMLElement | null): boolean {
-  if (!fromEl) return false;
-
-  const container =
+function getFormContainer(fromEl: HTMLElement): HTMLElement {
+  return (
     (fromEl.closest("form") as HTMLElement | null) ||
     (fromEl.closest('[role="dialog"]') as HTMLElement | null) ||
-    document.body;
+    document.body
+  );
+}
 
-  const navFields = Array.from(
+function getNavFields(container: HTMLElement): HTMLElement[] {
+  return Array.from(
     container.querySelectorAll<HTMLElement>("[data-nav], [data-busy-first='true']")
   ).filter(
     (el) =>
@@ -75,6 +71,60 @@ export function focusNextFormField(fromEl: HTMLElement | null): boolean {
         el.getAttribute("data-busy-first") === "true" ||
         Boolean(el.closest("[data-busy-first='true']")))
   );
+}
+
+function getTabbableFields(container: HTMLElement): HTMLElement[] {
+  return Array.from(
+    container.querySelectorAll<HTMLElement>(
+      'input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]):not([tabindex="-1"]), [tabindex]:not([tabindex="-1"])'
+    )
+  ).filter((el) => {
+    if (el.getAttribute("tabindex") === "-1") return false;
+    if (el.offsetParent === null) return false;
+    const style = window.getComputedStyle(el);
+    return style.display !== "none" && style.visibility !== "hidden";
+  });
+}
+
+/**
+ * Returns true if pressing Backspace on `el` should move focus to the previous field
+ * (i.e. non-text control, read-only field, empty input, or caret at index 0 with no selection).
+ */
+export function shouldBackspaceMoveBackward(el: HTMLElement | null): boolean {
+  if (!el) return false;
+  if (el.isContentEditable) return false;
+
+  if (el instanceof HTMLTextAreaElement) {
+    if (el.readOnly) return true;
+    return el.value === "" || (el.selectionStart === 0 && el.selectionEnd === 0);
+  }
+
+  if (el instanceof HTMLInputElement) {
+    if (["button", "submit", "reset", "checkbox", "radio", "file"].includes(el.type)) {
+      return true;
+    }
+    if (el.readOnly) return true;
+    if (el.value === "") return true;
+    try {
+      return el.selectionStart === 0 && el.selectionEnd === 0;
+    } catch {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+/**
+ * Advances keyboard focus from `fromEl` to the next visible, enabled form field
+ * using `[data-nav]` / `[data-busy-first="true"]` order inside the nearest form/dialog,
+ * falling back to standard tabbable elements when a form does not use `[data-nav]`.
+ */
+export function focusNextFormField(fromEl: HTMLElement | null): boolean {
+  if (!fromEl) return false;
+
+  const container = getFormContainer(fromEl);
+  const navFields = getNavFields(container);
 
   const activeNav =
     (fromEl.closest("[data-nav]") as HTMLElement | null) ||
@@ -86,21 +136,40 @@ export function focusNextFormField(fromEl: HTMLElement | null): boolean {
     return focusTargetElement(navFields[navIdx + 1]);
   }
 
-  // Fallback for forms/modals/filter bars where sibling controls lack [data-nav]
-  const tabbables = Array.from(
-    container.querySelectorAll<HTMLElement>(
-      'input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]):not([tabindex="-1"]), [tabindex]:not([tabindex="-1"])'
-    )
-  ).filter((el) => {
-    if (el.getAttribute("tabindex") === "-1") return false;
-    if (el.offsetParent === null) return false;
-    const style = window.getComputedStyle(el);
-    return style.display !== "none" && style.visibility !== "hidden";
-  });
-
+  const tabbables = getTabbableFields(container);
   const tabIdx = tabbables.indexOf(fromEl);
   if (tabIdx !== -1 && tabIdx + 1 < tabbables.length) {
     return focusTargetElement(tabbables[tabIdx + 1]);
+  }
+
+  return false;
+}
+
+/**
+ * Moves keyboard focus backward from `fromEl` to the previous visible, enabled form field
+ * using `[data-nav]` / `[data-busy-first="true"]` order inside the nearest form/dialog,
+ * falling back to standard tabbable elements when a form does not use `[data-nav]`.
+ */
+export function focusPreviousFormField(fromEl: HTMLElement | null): boolean {
+  if (!fromEl) return false;
+
+  const container = getFormContainer(fromEl);
+  const navFields = getNavFields(container);
+
+  const activeNav =
+    (fromEl.closest("[data-nav]") as HTMLElement | null) ||
+    (fromEl.closest("[data-busy-first='true']") as HTMLElement | null) ||
+    fromEl;
+
+  const navIdx = navFields.indexOf(activeNav);
+  if (navIdx > 0) {
+    return focusTargetElement(navFields[navIdx - 1]);
+  }
+
+  const tabbables = getTabbableFields(container);
+  const tabIdx = tabbables.indexOf(fromEl);
+  if (tabIdx > 0) {
+    return focusTargetElement(tabbables[tabIdx - 1]);
   }
 
   return false;

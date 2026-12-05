@@ -21,6 +21,8 @@ interface MultiSelectProps {
     inline?: boolean;
     maxDisplayTags?: number;
     onEnterNavigate?: () => void;
+    openOnFocus?: boolean;
+    closeOnEnter?: boolean;
 }
 
 const MultiSelect: React.FC<MultiSelectProps> = ({
@@ -36,6 +38,8 @@ const MultiSelect: React.FC<MultiSelectProps> = ({
     inline = false,
     maxDisplayTags = 2,
     onEnterNavigate,
+    openOnFocus = true,
+    closeOnEnter = false,
 }) => {
     const [open, setOpen] = useState(false);
     const [search, setSearch] = useState("");
@@ -205,7 +209,7 @@ const MultiSelect: React.FC<MultiSelectProps> = ({
             if (e.key === "Enter") {
                 e.preventDefault();
                 e.stopPropagation();
-                if (value.length === 0 && !dismissedRef.current) {
+                if (!closeOnEnter && value.length === 0 && !dismissedRef.current) {
                     dismissedRef.current = false;
                     window.dispatchEvent(new CustomEvent("close-all-multiselects", { detail: name }));
                     setOpen(true);
@@ -240,7 +244,17 @@ const MultiSelect: React.FC<MultiSelectProps> = ({
             case "Enter":
                 e.preventDefault();
                 e.stopPropagation();
-                if (filteredOptions[highlightedIndex]) {
+                if (closeOnEnter) {
+                    if (search.trim() && filteredOptions[highlightedIndex]) {
+                        handleToggle(filteredOptions[highlightedIndex].value);
+                        setSearch("");
+                    }
+                    dismissedRef.current = true;
+                    setOpen(false);
+                    if (!search.trim() && onEnterNavigate) {
+                        onEnterNavigate();
+                    }
+                } else if (filteredOptions[highlightedIndex]) {
                     handleToggle(filteredOptions[highlightedIndex].value);
                     setSearch("");
                 }
@@ -396,7 +410,7 @@ const MultiSelect: React.FC<MultiSelectProps> = ({
                 }}
                 onFocus={() => {
                     dismissedRef.current = false;
-                    if (!open) {
+                    if (openOnFocus && !open) {
                         window.dispatchEvent(new CustomEvent("close-all-multiselects", { detail: name }));
                         setOpen(true);
                     }

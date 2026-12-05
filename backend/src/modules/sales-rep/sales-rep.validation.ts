@@ -50,7 +50,7 @@ export const dailyEntryItemSchema = z.object({
   promisedDate: z.string().optional().nullable(),
   remarks: z.string().trim().optional().nullable(),
   status: z
-    .enum(["COMPLETED", "PENDING_FOLLOWUP", "CANCELLED"])
+    .enum(["COMPLETED", "PENDING_FOLLOWUP", "CANCELLED", "RESOLVED", "PENDING"])
     .default("COMPLETED"),
 });
 
