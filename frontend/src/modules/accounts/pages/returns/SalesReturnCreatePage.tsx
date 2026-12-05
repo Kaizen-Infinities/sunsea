@@ -7,6 +7,7 @@ import { formatDate } from "../../../../utils/dateUtils";
 import { customerService } from "../../../../services/customerService";
 import { productService } from "../../../../services/productService";
 import { salesProductService } from "../../../../services/salesProductService";
+import { storeService } from "../../../../services/storeService";
 import { useAppSelector } from "../../../../hooks/reduxHooks";
 import { useFormShortcuts } from "../../../../hooks/useFormShortcuts";
 import { useFormKeyboardNav } from "../../../../hooks/useFormKeyboardNav";
@@ -150,6 +151,8 @@ export const SalesReturnCreatePage: React.FC = () => {
   // Form states
   const [customerId, setCustomerId] = useState<string>("");
   const [customers, setCustomers] = useState<any[]>([]);
+  const [storeId, setStoreId] = useState<string>("");
+  const [stores, setStores] = useState<any[]>([]);
   const [allProducts, setAllProducts] = useState<any[]>([]);
   const [salesProductsList, setSalesProductsList] = useState<any[]>([]);
   const [narration, setNarration] = useState<string>("");
@@ -185,21 +188,30 @@ export const SalesReturnCreatePage: React.FC = () => {
   const loadFormData = useCallback(async () => {
     setLoading(true);
     try {
-      const [cRes, pList, spList] = await Promise.all([
+      const [cRes, pList, spList, stRes] = await Promise.all([
         customerService.fetchAll({ page: 1, limit: 500 }),
         productService.fetchAll(),
         salesProductService.fetchAll(),
+        storeService.fetchAll({ isActive: true, limit: 100 }).catch(() => []),
       ]);
       const cList = Array.isArray(cRes) ? cRes : cRes?.customers || [];
       setCustomers(cList);
       setAllProducts(pList || []);
       setSalesProductsList(Array.isArray(spList) ? spList : []);
+      const sList = Array.isArray(stRes) ? stRes : stRes?.stores || [];
+      setStores(sList);
+      if (!id && sList.length > 0) {
+        const defaultFg =
+          sList.find((s: any) => s.storeId === "STR-FG" || s.storeCategory === "FINISHED_GOODS") || sList[0];
+        if (defaultFg?.storeId) setStoreId(defaultFg.storeId);
+      }
 
       // If edit mode, fetch the existing return
       if (id) {
         const ret = await returnService.fetchSalesReturnById(id);
         if (ret) {
           setCustomerId(ret.customerId);
+          if (ret.storeId) setStoreId(ret.storeId);
           setNarration(ret.narration || "");
           setOriginalReturnNo(ret.returnNo || "");
           if (ret.returnDate) setCrNoteDate(ret.returnDate.split("T")[0]);
@@ -996,6 +1008,7 @@ export const SalesReturnCreatePage: React.FC = () => {
 
     const payload = {
       customerId,
+      storeId: storeId || undefined,
       returnDate: crNoteDate,
       orgInvNo: orgInvNo || undefined,
       orgInvDate: orgInvDate || undefined,
@@ -1462,8 +1475,8 @@ export const SalesReturnCreatePage: React.FC = () => {
               </div>
             </div>
 
-            {/* Row 2: Cr. Note No. | Cr. Note Date | Org. Inv. No. | Org. Inv. Date */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+            {/* Row 2: Cr. Note No. | Cr. Note Date | Return To Store | Org. Inv. No. | Org. Inv. Date */}
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
               {/* Cr. Note No. — read-only display */}
               <div className="flex flex-col">
                 <span className="text-[11px] font-extrabold uppercase tracking-[0.5px] text-ink-muted mb-2">
@@ -1483,6 +1496,19 @@ export const SalesReturnCreatePage: React.FC = () => {
                 value={crNoteDate}
                 required
                 onChange={(e) => setCrNoteDate(e.target.value)}
+              />
+
+              <AutocompleteInput
+                label="Return To Store"
+                name="storeId"
+                value={storeId}
+                required
+                placeholder="Select store..."
+                options={stores.map((s: any): AutocompleteOption => ({
+                  value: s.storeId,
+                  label: `${s.storeName} (${s.storeId})`,
+                }))}
+                onChange={(val) => setStoreId(val)}
               />
 
               <TextInput

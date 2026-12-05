@@ -10,6 +10,7 @@ import DeleteButton from "../../../components/ui/DeleteButton/DeleteButton";
 import CommonConfirmModal from "../../../components/ui/CommonConfirmModal/CommonConfirmModal";
 import DataTable, { type DataTableColumn } from "../../../components/ui/table/DataTable";
 import { usePermission } from "../../../hooks/usePermission";
+import { useInfiniteList } from "../../../hooks/useInfiniteList";
 import { telecallerService } from "../../../services/telecallerService";
 import type { Telecaller } from "../../../types/telecaller.types";
 import TelecallerTabs from "../components/TelecallerTabs";
@@ -21,36 +22,34 @@ export const TelecallerListPage: React.FC = () => {
   const canEdit = can("telecallers.edit");
   const canDelete = can("telecallers.delete");
 
-  const [telecallers, setTelecallers] = useState<Telecaller[]>([]);
-  const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("all");
-  const [page, setPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
-  const [totalItems, setTotalItems] = useState(0);
 
   const [deleteTarget, setDeleteTarget] = useState<Telecaller | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [formModalOpen, setFormModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
 
-  const fetchTelecallers = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await telecallerService.getAll({ page, pageSize: 20, search, status });
-      setTelecallers(res.data || []);
-      setTotalPages(res.pagination?.totalPages || 1);
-      setTotalItems(res.pagination?.total || 0);
-    } catch {
-      toast.error("Failed to fetch telecallers");
-    } finally {
-      setLoading(false);
-    }
-  }, [page, search, status]);
+  const fetcher = useCallback(async (page: number, pageSize: number) => {
+    const res = await telecallerService.getAll({ page, pageSize, search, status });
+    return {
+      data: res.data || [],
+      total: res.pagination?.total ?? (res.data?.length || 0),
+    };
+  }, [search, status]);
 
-  useEffect(() => {
-    fetchTelecallers();
-  }, [fetchTelecallers]);
+  const {
+    items: telecallers,
+    total: totalItems,
+    loading,
+    loadingMore,
+    hasMore,
+    loadMore,
+    refresh: fetchTelecallers,
+  } = useInfiniteList({
+    fetcher,
+    resetKey: `${search}:${status}`,
+  });
 
   const handleDelete = async () => {
     if (!deleteTarget) return;
@@ -71,7 +70,7 @@ export const TelecallerListPage: React.FC = () => {
     {
       header: "#",
       width: "50px",
-      render: (_row, idx) => (page - 1) * 20 + idx + 1,
+      render: (_row, idx) => idx + 1,
     },
     {
       header: "CODE",
@@ -139,7 +138,6 @@ export const TelecallerListPage: React.FC = () => {
                   value={search}
                   onChange={(e) => {
                     setSearch(e.target.value);
-                    setPage(1);
                   }}
                   placeholder="Search telecaller code or name..."
                 />
@@ -151,7 +149,6 @@ export const TelecallerListPage: React.FC = () => {
                   noMargin
                   onChange={(e) => {
                     setStatus(e.target.value);
-                    setPage(1);
                   }}
                   options={[
                     { value: "all", label: "All Status" },
@@ -180,13 +177,9 @@ export const TelecallerListPage: React.FC = () => {
             rowKey={(r) => r.id}
             loading={loading}
             emptyMessage="No telecallers found."
-            pagination={{
-              currentPage: page,
-              totalPages,
-              totalItems,
-              pageSize: 20,
-              onPageChange: setPage,
-            }}
+            onLoadMore={loadMore}
+            loadingMore={loadingMore}
+            hasMore={hasMore}
           />
         </div>
 

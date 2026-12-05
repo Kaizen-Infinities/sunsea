@@ -1,5 +1,6 @@
 import { formatDate } from "../../utils/dateUtils";
 import { formatAmountOnBlur } from "../../utils/pricingUtils";
+import { checkCustomerCreditLimit } from "../../utils/creditLimitUtils";
 import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useFormShortcuts } from "../../hooks/useFormShortcuts";
 import { FKEY_EVENTS } from "../../hooks/useGlobalShortcuts";
@@ -1314,24 +1315,10 @@ const SalesInvoiceForm: React.FC = () => {
   // ---- Credit Limit Check ----
   const limitExceeded = useMemo(() => {
     const cust = customersRaw.find((c) => String(c.id) === customerId);
-    if (!cust) return false;
-    const creditLimit = Number(cust.creditLimit || 0);
-
-    const rawOpenBal = Number(cust.balanceAmount ?? cust.netBalance ?? cust.openingBalance ?? 0);
-    const rawBType = (cust.balanceType || cust.openingBalanceType || "").toString().toUpperCase();
-
-    // Convert to signed balance: Dr is positive, Cr is negative
-    let currentSignedBal = (rawBType.startsWith("C") ? -1 : 1) * rawOpenBal;
-
-    if (isEditMode) {
-      // Reverse current invoice amount from customer's current balance
-      currentSignedBal -= originalInvoiceAmount;
-    }
-
-    const newClosingBal = currentSignedBal + totals.grandTotal;
-    const exceededBy = newClosingBal - creditLimit;
-
-    return exceededBy > 0 ? { exceededBy, remainingAmount: creditLimit - currentSignedBal } : false;
+    return checkCustomerCreditLimit(cust, totals.grandTotal, {
+      isEditMode,
+      originalAmount: originalInvoiceAmount,
+    });
   }, [customersRaw, customerId, totals.grandTotal, isEditMode, originalInvoiceAmount]);
 
   // ---- Validation ----

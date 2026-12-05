@@ -8,6 +8,7 @@ import {
   FiCpu,
   FiPackage,
   FiUserCheck,
+  FiPhoneCall,
 } from "react-icons/fi";
 
 export const sidebarItems: SidebarItem[] = [
@@ -193,6 +194,7 @@ export const sidebarItems: SidebarItem[] = [
       { permission: "products.view", path: "/products" },
       { permission: "raw_material_stocks.view", path: "/stock" },
       { permission: "stock-adjustments.view", path: "/inventory/stock-adjustments" },
+      { permission: "stock-journal.view", path: "/inventory/stock-journal" },
       { permission: "eod-stock.view", path: "/inventory/eod-stock" },
     ],
     children: [
@@ -296,6 +298,14 @@ export const sidebarItems: SidebarItem[] = [
           { title: "List", path: "/inventory/stock-adjustments", permission: "stock-adjustments.view" },
         ],
       },
+      // ── 2b. Stock Journal ──
+      {
+        title: "Stock Journal",
+        children: [
+          { title: "Add", path: "/inventory/stock-journal/create", permission: "stock-journal.create" },
+          { title: "List", path: "/inventory/stock-journal", permission: "stock-journal.view" },
+        ],
+      },
       // ── 3. Stock Status ──
       {
         title: "Stock Status",
@@ -304,6 +314,7 @@ export const sidebarItems: SidebarItem[] = [
           { title: "Finished Goods Stock", path: "/finished-stock", permission: "finished_goods_stocks.view" },
           { title: "Wastage Stock", path: "/wastage-stock", permission: "wastage-stock.view" },
           { title: "EOD Stock", path: "/inventory/eod-stock", permission: "eod-stock.view" },
+          { title: "Stock Ledger", path: "/inventory/stock-ledger", permission: "stock-ledger.view" },
         ],
       },
     ],
@@ -315,10 +326,12 @@ export const sidebarItems: SidebarItem[] = [
       "/products",
       "/sales-products",
       "/inventory/stock-adjustments",
+      "/inventory/stock-journal",
       "/stock",
       "/finished-stock",
       "/wastage-stock",
       "/inventory/eod-stock",
+      "/inventory/stock-ledger",
     ],
     permissionAny: [
       "categories.view",
@@ -328,10 +341,12 @@ export const sidebarItems: SidebarItem[] = [
       "products.view",
       "sales_products.view",
       "stock-adjustments.view",
+      "stock-journal.view",
       "raw_material_stocks.view",
       "finished_goods_stocks.view",
       "wastage-stock.view",
       "eod-stock.view",
+      "stock-ledger.view",
     ],
   },
 
@@ -342,13 +357,12 @@ export const sidebarItems: SidebarItem[] = [
     path: "/sales-order",
     pathsByPermission: [
       { permission: "sales-orders.view", path: "/sales-order" },
-      // { permission: "quotations.view", path: "/quatation-order" },
+      { permission: "quotations.view", path: "/quatation-order" },
       { permission: "purchaseOrders.view", path: "/purchase-orders" },
       { permission: "vouchers.view", path: "/accounts/payment-voucher" },
     ],
     children: [
-      // ── 1. Sales Order ──
-      // ── 1. Sales Order ──
+      // ── 2. Sales Order ──
       {
         title: "Sales Order",
         children: [
@@ -432,7 +446,7 @@ export const sidebarItems: SidebarItem[] = [
           { title: "List", path: "/accounts/journal-entry", permission: "vouchers.view" },
         ],
       },
-      // ── 11. Contra Entry ──
+      // ── 12. Contra Entry ──
       {
         title: "Contra",
         children: [
@@ -441,30 +455,18 @@ export const sidebarItems: SidebarItem[] = [
           { title: "List", path: "/accounts/contra-entry", permission: "vouchers.view" },
         ],
       },
-      // ── 12. Telecaller Management ──
+      // ── 12. Quotations ──
       {
-        title: "Telecaller Management",
-        path: "/telecallers/workspace",
-        permissionAny: [
-          "telecaller-dashboard.view",
-          "telecaller-calls.view",
-          "telecaller-followups.view",
-          "telecallers.view",
-          "telecaller-reports.view",
+        title: "Quotations",
+        children: [
+          { title: "Add", path: "/quatation-order/create", permission: "quotations.create" },
+          { title: "List", path: "/quatation-order", permission: "quotations.view", badge: "Ctrl+Q" },
         ],
       },
-      // ── 12. Quotations ──
-      // {
-      //   title: "Quotations",
-      //   children: [
-      //     { title: "Add", path: "/quatation-order/create", permission: "quotations.create" },
-      //     { title: "List", path: "/quatation-order", permission: "quotations.view", badge: "Ctrl+Q" },
-      //   ],
-      // },
     ],
     activePaths: [
       "/sales-order",
-      // "/quatation-order",
+      "/quatation-order",
       "/sales-invoices",
       "/sales-returns",
       "/purchase-orders",
@@ -475,13 +477,12 @@ export const sidebarItems: SidebarItem[] = [
       "/accounts/journal-entry",
       "/accounts/contra-entry",
       "/expenses",
-      "/telecallers",
     ],
     permissionAny: [
       "sales-orders.view",
       "sales-orders.create",
-      // "quotations.view",
-      // "quotations.create",
+      "quotations.view",
+      "quotations.create",
       "sales-invoices.view",
       "sales-invoices.create",
       "sales-returns.view",
@@ -494,11 +495,6 @@ export const sidebarItems: SidebarItem[] = [
       "purchase-returns.create",
       "vouchers.view",
       "vouchers.create",
-      "telecaller-dashboard.view",
-      "telecaller-calls.view",
-      "telecaller-followups.view",
-      "telecallers.view",
-      "telecaller-reports.view",
     ],
   },
 
@@ -546,6 +542,49 @@ export const sidebarItems: SidebarItem[] = [
       "/sales-reps/edit",
       "/sales-reps/daily-log",
       "/sales-reps/reminders",
+    ],
+  },
+
+  // ── 5b. Telecaller Management (Top-Level Header Module) ──────────────────
+  {
+    title: "Telecaller",
+    icon: FiPhoneCall,
+    path: "/telecallers/workspace",
+    pathsByPermission: [
+      { permission: "telecaller-dashboard.view", path: "/telecallers/workspace" },
+      { permission: "telecallers.view", path: "/telecallers" },
+    ],
+    permissionAny: [
+      "telecaller-dashboard.view",
+      "telecaller-calls.view",
+      "telecaller-followups.view",
+      "telecallers.view",
+      "telecaller-reports.view",
+    ],
+    children: [
+      {
+        title: "Telecaller Workspace",
+        path: "/telecallers/workspace",
+        permissionAny: [
+          "telecaller-dashboard.view",
+          "telecaller-calls.view",
+          "telecaller-followups.view",
+          "telecallers.view",
+          "telecaller-reports.view",
+        ],
+      },
+      {
+        title: "Telecallers List",
+        path: "/telecallers",
+        permission: "telecallers.view",
+      },
+    ],
+    activePaths: [
+      "/telecallers",
+      "/telecallers/workspace",
+      "/telecallers/calls",
+      "/telecallers/followups",
+      "/telecallers/reports",
     ],
   },
 
@@ -600,6 +639,191 @@ export const sidebarItems: SidebarItem[] = [
 
 
 
+  // ── 6. Display (Financial Statements, Account Books, Outstanding & MIS) ───
+  {
+    title: "Display",
+    icon: FiBarChart2,
+    path: "/accounts/trial-balance",
+    pathsByPermission: [
+      // { permission: "company-settings.view", path: "/company/view" },
+      { permission: "accounts.view", path: "/accounts/trial-balance" },
+      { permission: "payable.view", path: "/accounts/payable" },
+      { permission: "receivable.view", path: "/accounts/receivable" },
+      { permission: "sales-reports.view", path: "/reports/sales" },
+    ],
+    children: [
+      // ── Company Profile ──
+      // {
+      //   title: "Company Profile",
+      //   path: "/company/view",
+      //   permission: "company-settings.view",
+      // },
+      // ── Final Results (Financial Statements) ──
+      {
+        title: "Final Results",
+        permission: "accounts.view",
+        children: [
+          { title: "Balance Sheet", path: "/accounts/balance-sheet", permission: "accounts.view", badge: "Alt+B" },
+          { title: "Profit & Loss", path: "/accounts/profit-loss", permission: "accounts.view" },
+          { title: "Trial Balance", path: "/accounts/trial-balance", permission: "accounts.view", badge: "Alt+Z" },
+        ],
+      },
+      // ── Account Books & Ledgers ──
+      {
+        title: "Account Books",
+        permissionAny: ["accounts.view", "chart-of-accounts.view"],
+        children: [
+          {
+            title: "Bank Accounts",
+            children: [
+              { title: "Add", path: "/accounts/bank-accounts?action=add", permission: "accounts.create" },
+              { title: "List", path: "/accounts/bank-accounts", permission: "accounts.view" },
+            ],
+          },
+          {
+            title: "Chart of Accounts",
+            path: "/accounts/chart-of-accounts",
+            permission: "chart-of-accounts.view",
+            badge: "Alt+N",
+          },
+          { title: "Day Book", path: "/accounts/day-book", permission: "accounts.view" },
+          { title: "Account-Wise Ledger", path: "/accounts/ledger-statement", permission: "accounts.view", badge: "Ctrl+L" },
+          { title: "Merged Accounts Ledger", path: "/accounts/ledger-statement/merged", permission: "accounts.view" },
+        ],
+      },
+      // ── Outstanding Analysis ──
+      {
+        title: "Outstanding Analysis",
+        permission: "payable.view",
+        children: [
+          { title: "Amount Payable (Outstanding)", path: "/accounts/payable", permission: "payable.view" },
+          { title: "Amount Receivable (Outstanding)", path: "/accounts/receivable", permission: "receivable.view", badge: "Alt+M" },
+        ],
+      },
+      // ── MIS Reports & Analysis ──
+      {
+        title: "MIS Reports",
+        permission: "sales-reports.view",
+        children: [
+          { title: "Sales Reports", path: "/reports/sales", permission: "sales-reports.view", badge: "Alt+S" },
+          { title: "Purchase Reports", path: "/reports/purchase", permission: "purchase-reports.view" },
+          { title: "Inventory Reports", path: "/reports/inventory", permission: "inventory-reports.view" },
+          { title: "Production Reports", path: "/reports/production", permission: "production-reports.view" },
+          { title: "Highest Production List", path: "/reports/highest-production", permission: "production-reports.view" },
+          // { title: "Audit Reports", path: "/reports/audit", permission: "audit-reports.view" },
+        ],
+      },
+    ],
+    activePaths: [
+      // "/company/view",
+      "/accounts/trial-balance",
+      "/accounts/profit-loss",
+      "/accounts/balance-sheet",
+      "/accounts/bank-accounts",
+      "/accounts/chart-of-accounts",
+      "/accounts/ledger-statement",
+      "/accounts/ledger-statement/merged",
+      "/accounts/payable",
+      "/accounts/receivable",
+      "/reports/sales",
+      "/reports/purchase",
+      "/reports/inventory",
+      "/reports/production",
+      "/reports/highest-production",
+      "/reports/audit",
+    ],
+    permissionAny: [
+      "company-settings.view",
+      "accounts.view",
+      "chart-of-accounts.view",
+      "payable.view",
+      "receivable.view",
+      "sales-reports.view",
+      "purchase-reports.view",
+      "inventory-reports.view",
+      "production-reports.view",
+      "audit-reports.view",
+    ],
+  },
+
+  // ── 7. Payroll ────────────────────────────────────────────────────────────
+  {
+    title: "Payroll",
+    icon: FiClock,
+    path: "/payroll",
+    pathsByPermission: [
+      { permission: "payroll.view", path: "/payroll" },
+      { permission: "payroll-run.view", path: "/payroll/run" },
+      { permission: "payroll-attendance.view", path: "/payroll/attendance" },
+      { permission: "payroll-bonus.view", path: "/payroll/bonus" },
+      { permission: "payroll-advance.view", path: "/payroll/advance" },
+      { permission: "payroll-settings.view", path: "/payroll/settings" },
+      { permission: "payroll-weekly-report.view", path: "/payroll/weekly-report" },
+      { permission: "payroll-monthly-report.view", path: "/payroll/monthly-report" },
+    ],
+    children: [
+      {
+        title: "Payroll Dashboard",
+        path: "/payroll",
+        permission: "payroll.view",
+      },
+      {
+        title: "Run Payroll",
+        path: "/payroll/run",
+        permission: "payroll-run.view",
+      },
+      {
+        title: "Attendance",
+        path: "/payroll/attendance",
+        permission: "payroll-attendance.view",
+      },
+      {
+        title: "Bonus Calculation",
+        path: "/payroll/bonus",
+        permission: "payroll-bonus.view",
+      },
+      {
+        title: "Salary Advances",
+        path: "/payroll/advance",
+        permission: "payroll-advance.view",
+      },
+      {
+        title: "Payroll Settings",
+        path: "/payroll/settings",
+        permission: "payroll-settings.view",
+      },
+      {
+        title: "Weekly Payroll Report",
+        path: "/payroll/weekly-report",
+        permission: "payroll-weekly-report.view",
+      },
+      {
+        title: "Monthly Payroll Report",
+        path: "/payroll/monthly-report",
+        permission: "payroll-monthly-report.view",
+      },
+    ],
+    activePaths: [
+      "/payroll",
+      "/payroll/run",
+      "/payroll/settings",
+      "/payroll/attendance",
+      "/payroll/advance",
+      "/payroll/bonus",
+      "/payroll/weekly-report",
+      "/payroll/monthly-report",
+    ],
+    permissionAny: [
+      "payroll.view",
+      "payroll-run.view",
+      "payroll-attendance.view",
+      "payroll-bonus.view",
+      "payroll-advance.view",
+      "payroll-settings.view",
+      "payroll-weekly-report.view",
+      "payroll-monthly-report.view",
+    ],
+  },
   // ── 3. Transactions (Busy ERP Style: Sales, Purchase, Vouchers, Production)
   // {
   //   title: "Transactions",
@@ -963,189 +1187,4 @@ export const sidebarItems: SidebarItem[] = [
   //   ],
   // },
 
-  // ── 6. Display (Financial Statements, Account Books, Outstanding & MIS) ───
-  {
-    title: "Display",
-    icon: FiBarChart2,
-    path: "/accounts/trial-balance",
-    pathsByPermission: [
-      // { permission: "company-settings.view", path: "/company/view" },
-      { permission: "accounts.view", path: "/accounts/trial-balance" },
-      { permission: "payable.view", path: "/accounts/payable" },
-      { permission: "receivable.view", path: "/accounts/receivable" },
-      { permission: "sales-reports.view", path: "/reports/sales" },
-    ],
-    children: [
-      // ── Company Profile ──
-      // {
-      //   title: "Company Profile",
-      //   path: "/company/view",
-      //   permission: "company-settings.view",
-      // },
-      // ── Final Results (Financial Statements) ──
-      {
-        title: "Final Results",
-        permission: "accounts.view",
-        children: [
-          { title: "Balance Sheet", path: "/accounts/balance-sheet", permission: "accounts.view", badge: "Alt+B" },
-          { title: "Profit & Loss", path: "/accounts/profit-loss", permission: "accounts.view" },
-          { title: "Trial Balance", path: "/accounts/trial-balance", permission: "accounts.view", badge: "Alt+Z" },
-        ],
-      },
-      // ── Account Books & Ledgers ──
-      {
-        title: "Account Books",
-        permissionAny: ["accounts.view", "chart-of-accounts.view"],
-        children: [
-          {
-            title: "Bank Accounts",
-            children: [
-              { title: "Add", path: "/accounts/bank-accounts?action=add", permission: "accounts.create" },
-              { title: "List", path: "/accounts/bank-accounts", permission: "accounts.view" },
-            ],
-          },
-          {
-            title: "Chart of Accounts",
-            path: "/accounts/chart-of-accounts",
-            permission: "chart-of-accounts.view",
-            badge: "Alt+N",
-          },
-          { title: "Day Book", path: "/accounts/day-book", permission: "accounts.view" },
-          { title: "Account-Wise Ledger", path: "/accounts/ledger-statement", permission: "accounts.view", badge: "Ctrl+L" },
-          { title: "Merged Accounts Ledger", path: "/accounts/ledger-statement/merged", permission: "accounts.view" },
-        ],
-      },
-      // ── Outstanding Analysis ──
-      {
-        title: "Outstanding Analysis",
-        permission: "payable.view",
-        children: [
-          { title: "Amount Payable (Outstanding)", path: "/accounts/payable", permission: "payable.view" },
-          { title: "Amount Receivable (Outstanding)", path: "/accounts/receivable", permission: "receivable.view", badge: "Alt+M" },
-        ],
-      },
-      // ── MIS Reports & Analysis ──
-      {
-        title: "MIS Reports",
-        permission: "sales-reports.view",
-        children: [
-          { title: "Sales Reports", path: "/reports/sales", permission: "sales-reports.view", badge: "Alt+S" },
-          { title: "Purchase Reports", path: "/reports/purchase", permission: "purchase-reports.view" },
-          { title: "Inventory Reports", path: "/reports/inventory", permission: "inventory-reports.view" },
-          { title: "Production Reports", path: "/reports/production", permission: "production-reports.view" },
-          { title: "Highest Production List", path: "/reports/highest-production", permission: "production-reports.view" },
-          // { title: "Audit Reports", path: "/reports/audit", permission: "audit-reports.view" },
-        ],
-      },
-    ],
-    activePaths: [
-      // "/company/view",
-      "/accounts/trial-balance",
-      "/accounts/profit-loss",
-      "/accounts/balance-sheet",
-      "/accounts/bank-accounts",
-      "/accounts/chart-of-accounts",
-      "/accounts/ledger-statement",
-      "/accounts/ledger-statement/merged",
-      "/accounts/payable",
-      "/accounts/receivable",
-      "/reports/sales",
-      "/reports/purchase",
-      "/reports/inventory",
-      "/reports/production",
-      "/reports/highest-production",
-      "/reports/audit",
-    ],
-    permissionAny: [
-      "company-settings.view",
-      "accounts.view",
-      "chart-of-accounts.view",
-      "payable.view",
-      "receivable.view",
-      "sales-reports.view",
-      "purchase-reports.view",
-      "inventory-reports.view",
-      "production-reports.view",
-      "audit-reports.view",
-    ],
-  },
-
-  // ── 7. Payroll ────────────────────────────────────────────────────────────
-  {
-    title: "Payroll",
-    icon: FiClock,
-    path: "/payroll",
-    pathsByPermission: [
-      { permission: "payroll.view", path: "/payroll" },
-      { permission: "payroll-run.view", path: "/payroll/run" },
-      { permission: "payroll-attendance.view", path: "/payroll/attendance" },
-      { permission: "payroll-bonus.view", path: "/payroll/bonus" },
-      { permission: "payroll-advance.view", path: "/payroll/advance" },
-      { permission: "payroll-settings.view", path: "/payroll/settings" },
-      { permission: "payroll-weekly-report.view", path: "/payroll/weekly-report" },
-      { permission: "payroll-monthly-report.view", path: "/payroll/monthly-report" },
-    ],
-    children: [
-      {
-        title: "Payroll Dashboard",
-        path: "/payroll",
-        permission: "payroll.view",
-      },
-      {
-        title: "Run Payroll",
-        path: "/payroll/run",
-        permission: "payroll-run.view",
-      },
-      {
-        title: "Attendance",
-        path: "/payroll/attendance",
-        permission: "payroll-attendance.view",
-      },
-      {
-        title: "Bonus Calculation",
-        path: "/payroll/bonus",
-        permission: "payroll-bonus.view",
-      },
-      {
-        title: "Salary Advances",
-        path: "/payroll/advance",
-        permission: "payroll-advance.view",
-      },
-      {
-        title: "Payroll Settings",
-        path: "/payroll/settings",
-        permission: "payroll-settings.view",
-      },
-      {
-        title: "Weekly Payroll Report",
-        path: "/payroll/weekly-report",
-        permission: "payroll-weekly-report.view",
-      },
-      {
-        title: "Monthly Payroll Report",
-        path: "/payroll/monthly-report",
-        permission: "payroll-monthly-report.view",
-      },
-    ],
-    activePaths: [
-      "/payroll",
-      "/payroll/run",
-      "/payroll/settings",
-      "/payroll/attendance",
-      "/payroll/advance",
-      "/payroll/bonus",
-      "/payroll/weekly-report",
-      "/payroll/monthly-report",
-    ],
-    permissionAny: [
-      "payroll.view",
-      "payroll-run.view",
-      "payroll-attendance.view",
-      "payroll-bonus.view",
-      "payroll-advance.view",
-      "payroll-settings.view",
-      "payroll-weekly-report.view",
-      "payroll-monthly-report.view",
-    ],
-  },
 ];

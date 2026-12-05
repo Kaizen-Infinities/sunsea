@@ -122,6 +122,9 @@ const FinishedStockEdit = lazy(() => import("../modules/finished-stock/pages/Fin
 const StockAdjustmentList = lazy(() => import("../modules/stock-adjustments/pages/StockAdjustmentList"));
 const StockAdjustmentForm = lazy(() => import("../modules/stock-adjustments/pages/StockAdjustmentForm"));
 const StockAdjustmentView = lazy(() => import("../modules/stock-adjustments/pages/StockAdjustmentView"));
+const StockJournalListPage = lazy(() => import("../modules/stock-journal/pages/StockJournalListPage"));
+const StockJournalFormPage = lazy(() => import("../modules/stock-journal/pages/StockJournalFormPage"));
+const StockLedgerPage = lazy(() => import("../modules/stock-ledger/pages/StockLedgerPage"));
 
 const EodStockList = lazy(() => import("../modules/Eodstock/pages/EodStockList"));
 
@@ -443,8 +446,14 @@ const AppRoutes = () => {
               <Route element={<ProtectedRoute permission="stock-adjustments.view" />}>
                 <Route path="/inventory/stock-adjustments" element={<StockAdjustmentList />} />
               </Route>
+              <Route element={<ProtectedRoute permission="stock-journal.view" />}>
+                <Route path="/inventory/stock-journal" element={<StockJournalListPage />} />
+              </Route>
               <Route element={<ProtectedRoute permission="eod-stock.view" />}>
                 <Route path="/inventory/eod-stock" element={<EodStockList />} />
+              </Route>
+              <Route element={<ProtectedRoute permission="stock-ledger.view" />}>
+                <Route path="/inventory/stock-ledger" element={<StockLedgerPage />} />
               </Route>
               <Route element={<ProtectedRoute permission="wastage-stock.view" />}>
                 <Route path="/wastage-stock" element={<WastageStockList />} />
@@ -644,6 +653,12 @@ const AppRoutes = () => {
             </Route>
             <Route element={<ProtectedRoute permission="stock-adjustments.edit" />}>
               <Route path="/inventory/stock-adjustments/edit/:id" element={<StockAdjustmentForm />} />
+            </Route>
+            <Route element={<ProtectedRoute permission="stock-journal.create" />}>
+              <Route path="/inventory/stock-journal/create" element={<StockJournalFormPage />} />
+            </Route>
+            <Route element={<ProtectedRoute permission="stock-journal.edit" />}>
+              <Route path="/inventory/stock-journal/edit/:id" element={<StockJournalFormPage />} />
             </Route>
             <Route element={<ProtectedRoute permission="wastage-stock.create" />}>
               <Route path="/wastage-stock/create" element={<WastageStockCreate />} />

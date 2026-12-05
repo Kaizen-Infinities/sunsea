@@ -21,6 +21,8 @@ export interface SalesReturn {
   returnDate: string;
   customerId: string;
   salesInvoiceId?: string | null;
+  storeId?: string | null;
+  store?: { storeId: string; storeName: string } | null;
   orgInvNo?: string | null;
   orgInvDate?: string | null;
   grRrNo?: string | null;
@@ -48,6 +50,7 @@ export interface SalesReturn {
 export interface CreateSalesReturnDto {
   customerId: string;
   salesInvoiceId?: string;
+  storeId?: string;
   returnDate?: string;
   orgInvNo?: string;
   orgInvDate?: string;

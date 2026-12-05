@@ -106,6 +106,8 @@ export const PERMISSION_REGISTRY: ModulePermission[] = [
   { module: "finished_goods_transactions",actions: ["view","create","edit","delete","export"], description: "FG Transactions" },
   { module: "wastage-stock",              actions: ["view","create","edit","delete","export"], description: "Wastage Stock" },
   { module: "stock-adjustments",          actions: ["view","create","edit","delete","export"], description: "Stock Adjustments" },
+  { module: "stock-journal",              actions: ["view","create","edit","delete","export"], description: "Stock Journal" },
+  { module: "stock-ledger",               actions: ["view","export"], description: "Stock Ledger" },
   { module: "eod-stock",                  actions: ["view","create","edit","export"],          description: "EOD Stock" },
 
   // ── Store ──────────────────────────────────────────────────────────────────
