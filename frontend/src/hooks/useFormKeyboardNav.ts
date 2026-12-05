@@ -1,5 +1,5 @@
 import { useCallback, useEffect, type RefObject } from "react";
-import { focusTargetElement } from "../utils/focusNavigation";
+import { focusTargetElement, shouldBackspaceMoveBackward } from "../utils/focusNavigation";
 
 /**
  * useFormKeyboardNav
@@ -98,7 +98,7 @@ export function useFormKeyboardNav(
       const { key } = e;
 
       if (
-        !["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Enter"].includes(
+        !["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Enter", "Backspace"].includes(
           key
         )
       )
@@ -160,6 +160,15 @@ export function useFormKeyboardNav(
         if (key === "ArrowLeft" && selectionStart !== 0) return;
       }
 
+      if (key === "Backspace") {
+        if (rawActive.closest("[aria-expanded='true'], [data-dropdown-open='true']")) {
+          return;
+        }
+        if (!shouldBackspaceMoveBackward(rawActive)) {
+          return;
+        }
+      }
+
       let nextIdx = idx;
 
       switch (key) {
@@ -176,6 +185,7 @@ export function useFormKeyboardNav(
           nextIdx = Math.min(idx + 1, fields.length - 1);
           break;
         case "ArrowLeft":
+        case "Backspace":
           nextIdx = Math.max(idx - 1, 0);
           break;
         case "Enter":

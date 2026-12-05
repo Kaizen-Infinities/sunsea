@@ -1,5 +1,6 @@
 import React, { useCallback, useRef, useMemo, useState } from "react";
 import DeleteButton from "../../ui/DeleteButton/DeleteButton";
+import { shouldBackspaceMoveBackward } from "../../../utils/focusNavigation";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -312,13 +313,23 @@ function BusyItemsTable<T extends Record<string, any>>({
     // If target is a standard HTML <select>, let native select handle Space / ArrowDown / ArrowUp / Enter, but let Left/Right navigate
     if (tgt.tagName === "SELECT" && (e.key === " " || e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Enter")) return;
 
-    // If target is a MultiSelect or combobox or if a dropdown portal is open, let MultiSelect handle navigation keys
+    // If target is a MultiSelect or combobox or if a dropdown/calendar/timepicker portal is open, let it handle navigation keys
+    const isPortalExpanded = Boolean(
+      tgt.closest("[aria-expanded='true']") || tgt.closest("[data-dropdown-open='true']")
+    );
     if (
       tgt.closest("[role='combobox']") ||
-      tgt.closest("[aria-expanded='true']") ||
+      isPortalExpanded ||
       document.querySelector("[data-select-portal]")
     ) {
-      if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Enter" || e.key === " " || e.key === "Escape") {
+      if (
+        e.key === "ArrowDown" ||
+        e.key === "ArrowUp" ||
+        e.key === "Enter" ||
+        e.key === " " ||
+        e.key === "Escape" ||
+        (isPortalExpanded && (e.key === "ArrowLeft" || e.key === "ArrowRight"))
+      ) {
         return;
       }
     }
@@ -389,19 +400,38 @@ function BusyItemsTable<T extends Record<string, any>>({
     // Skip Enter/Space on the expand column (let it toggle components)
     if ((e.key === "Enter" || e.key === " ") && expandable && c === columns.length) return;
 
-    if (e.key === "Backspace" && c === 0 && r < rows.length) {
-      if (
-        (tgt instanceof HTMLInputElement && tgt.value === "") ||
-        (tgt instanceof HTMLDivElement && tgt.hasAttribute("data-nav"))
-      ) {
+    if (e.key === "Backspace") {
+      if (c === 0 && r < rows.length) {
+        if (
+          (tgt instanceof HTMLInputElement && tgt.value === "") ||
+          (tgt instanceof HTMLDivElement && tgt.hasAttribute("data-nav"))
+        ) {
+          e.preventDefault();
+          e.stopPropagation();
+          const row = rows[r];
+          if (!isRowDeletable || isRowDeletable(row, r)) {
+            if (rows.length > 1) {
+              if (onChange) onChange(rows.filter((_, j) => j !== r));
+              else if (onRemove) onRemove(r);
+              setTimeout(() => focus(Math.max(0, r - 1), 0), 50);
+              return;
+            }
+          }
+        }
+      }
+
+      if (shouldBackspaceMoveBackward(tgt)) {
         e.preventDefault();
         e.stopPropagation();
-        const row = rows[r];
-        if (!isRowDeletable || isRowDeletable(row, r)) {
-          if (rows.length > 1) {
-            if (onChange) onChange(rows.filter((_, j) => j !== r));
-            else if (onRemove) onRemove(r);
-            setTimeout(() => focus(Math.max(0, r - 1), 0), 50);
+        if (c > 0) {
+          focus(r, c - 1, "left");
+        } else if (r > 0) {
+          focus(r - 1, lastEditableCol, "left");
+        } else {
+          const prevField = propGetFieldBefore ? propGetFieldBefore() : getFieldBeforeTable(tableRef.current);
+          if (prevField) {
+            prevField.focus();
+            try { (prevField as HTMLInputElement).select?.(); } catch {}
           }
         }
         return;

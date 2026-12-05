@@ -1617,6 +1617,7 @@ export class SalesRepService {
         promisedDate: true,
         collectedAmount: true,
         status: true,
+        createdAt: true,
       },
       orderBy: { entryDate: "desc" },
     });
@@ -1629,26 +1630,32 @@ export class SalesRepService {
       const rPromisedStr = r.promisedDate.toISOString().split("T")[0];
       const rEntryStr = r.entryDate.toISOString().split("T")[0];
 
-      // Check if there is any subsequent entry recorded on/after promised date or overdue date
+      // Check if there is any subsequent entry recorded strictly after this reminder
       const isFulfilled = allCustomerEntries.some((e) => {
         if (e.id === r.id) return false;
         if (e.customerId !== r.customerId) return false;
 
         const eEntryStr = e.entryDate.toISOString().split("T")[0];
+        const isLaterEntry =
+          eEntryStr > rEntryStr ||
+          (eEntryStr === rEntryStr &&
+            new Date(e.createdAt).getTime() > new Date(r.createdAt).getTime());
+        if (!isLaterEntry) return false;
+
         const eAmount = Number(e.collectedAmount || 0);
 
-        // 1. Payment was collected for this customer on or after the reminder entry date
-        if (eAmount > 0 && eEntryStr >= rEntryStr) {
+        // 1. Payment was collected for this customer after the reminder entry
+        if (eAmount > 0) {
           return true;
         }
 
-        // 2. Visited / entry recorded on or after the promised date (covers both exact due date & overdue dates)
-        if (eEntryStr >= rPromisedStr && eEntryStr >= rEntryStr) {
+        // 2. Visited / entry recorded on or after the promised date (without a new promised date)
+        if (eEntryStr >= rPromisedStr && !e.promisedDate) {
           return true;
         }
 
-        // 3. A newer entry was created on a later date that has its own new promised date
-        if (eEntryStr > rEntryStr && e.promisedDate) {
+        // 3. A newer entry was created that has its own new promised date (supersedes older reminder)
+        if (e.promisedDate) {
           return true;
         }
 

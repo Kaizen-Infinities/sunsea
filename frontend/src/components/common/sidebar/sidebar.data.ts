@@ -441,6 +441,18 @@ export const sidebarItems: SidebarItem[] = [
           { title: "List", path: "/accounts/contra-entry", permission: "vouchers.view" },
         ],
       },
+      // ── 12. Telecaller Management ──
+      {
+        title: "Telecaller Management",
+        path: "/telecallers/workspace",
+        permissionAny: [
+          "telecaller-dashboard.view",
+          "telecaller-calls.view",
+          "telecaller-followups.view",
+          "telecallers.view",
+          "telecaller-reports.view",
+        ],
+      },
       // ── 12. Quotations ──
       // {
       //   title: "Quotations",
@@ -463,6 +475,7 @@ export const sidebarItems: SidebarItem[] = [
       "/accounts/journal-entry",
       "/accounts/contra-entry",
       "/expenses",
+      "/telecallers",
     ],
     permissionAny: [
       "sales-orders.view",
@@ -481,6 +494,11 @@ export const sidebarItems: SidebarItem[] = [
       "purchase-returns.create",
       "vouchers.view",
       "vouchers.create",
+      "telecaller-dashboard.view",
+      "telecaller-calls.view",
+      "telecaller-followups.view",
+      "telecallers.view",
+      "telecaller-reports.view",
     ],
   },
 

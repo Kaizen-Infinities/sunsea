@@ -2022,6 +2022,8 @@ export const HourlyProductionEntryPage: React.FC = () => {
               value={selectedRoleIds}
               onChange={(_, vals) => setSelectedRoleIds(vals)}
               placeholder={selectedRoleIds.length > 0 ? `${selectedRoleIds.length} Role(s) Selected` : "Filter Operators by Role..."}
+              openOnFocus={false}
+              closeOnEnter={true}
               onEnterNavigate={() => {
                 const firstInput = hourlyTableRef.current?.querySelector<HTMLInputElement>(
                   "[data-busy-table] input:not([disabled])"

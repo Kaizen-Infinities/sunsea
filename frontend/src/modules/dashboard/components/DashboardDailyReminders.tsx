@@ -11,6 +11,7 @@ import DataTable, { type DataTableColumn } from "../../../components/ui/table/Da
 import CommonLoader from "../../../components/ui/Loader/CommonLoader";
 import { useSocket } from "../../../providers/SocketProvider";
 import { salesRepService } from "../../../services/salesRepService";
+import { formatDateDMY } from "../../../utils/dateUtils";
 
 function getTodayString(): string {
   const d = new Date();
@@ -185,7 +186,7 @@ export const DashboardDailyReminders: React.FC = () => {
     () => [
       {
         header: "#",
-        width: "50px",
+        width: "44px",
         align: "center",
         render: (_row, idx) => (
           <span className="text-ink-subtle font-mono font-medium text-xs">{idx + 1}</span>
@@ -193,22 +194,22 @@ export const DashboardDailyReminders: React.FC = () => {
       },
       {
         header: "PROMISED DATE",
-        width: "minmax(140px, 1fr)",
         render: (row) => (
-          <div className="flex flex-col gap-0.5">
-            <span className="font-mono font-bold text-ink text-xs">{row.promisedDate || "—"}</span>
+          <div className="flex flex-col gap-1 whitespace-nowrap">
+            <span className="font-mono font-bold text-ink text-xs">
+              {row.promisedDate ? formatDateDMY(row.promisedDate) : "—"}
+            </span>
             <div>{getRelativeBadge(row.promisedDate)}</div>
           </div>
         ),
       },
       {
         header: "SALES REP",
-        width: "minmax(150px, 1.1fr)",
         render: (row) => {
           const rep = row.salesRep;
           if (!rep) return <span className="text-ink-subtle text-xs">—</span>;
           return (
-            <div className="flex flex-col">
+            <div className="flex flex-col whitespace-nowrap">
               <span className="font-semibold text-ink text-xs">{rep.fullName || "—"}</span>
               <span className="text-[11px] text-ink-muted font-mono">
                 {rep.repCode} {rep.mobile ? `• ${rep.mobile}` : ""}
@@ -219,24 +220,23 @@ export const DashboardDailyReminders: React.FC = () => {
       },
       {
         header: "CUSTOMER",
-        width: "minmax(200px, 1.6fr)",
         render: (row) => {
           const cust = row.customer;
           return (
-            <div className="flex flex-col">
-              <span className="font-bold text-ink text-xs">
+            <div className="flex flex-col min-w-[150px]">
+              <span className="font-bold text-ink text-xs leading-snug">
                 {cust?.firmName || cust?.displayName || "—"}
               </span>
-              <div className="flex items-center gap-2 text-[11px] text-ink-muted mt-0.5">
-                <span className="font-mono text-ink-subtle">({cust?.customerCode})</span>
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-ink-muted mt-0.5">
+                <span className="font-mono text-ink-subtle whitespace-nowrap">({cust?.customerCode})</span>
                 {cust?.city && (
-                  <span className="inline-flex items-center gap-0.5">
+                  <span className="inline-flex items-center gap-0.5 whitespace-nowrap">
                     <FaMapMarkerAlt className="w-2.5 h-2.5 opacity-60" />
                     {cust.city}
                   </span>
                 )}
                 {cust?.mobile && (
-                  <span className="inline-flex items-center gap-0.5">
+                  <span className="inline-flex items-center gap-0.5 whitespace-nowrap">
                     <FaPhoneAlt className="w-2.5 h-2.5 opacity-60" />
                     {cust.mobile}
                   </span>
@@ -248,13 +248,12 @@ export const DashboardDailyReminders: React.FC = () => {
       },
       {
         header: "OUTSTANDING",
-        width: "minmax(130px, 0.9fr)",
         align: "right",
         render: (row) => {
           const bal = Number(row.customer?.outstandingAmount || 0);
           return (
             <span
-              className={`font-mono text-xs font-bold ${
+              className={`font-mono text-xs font-bold whitespace-nowrap ${
                 bal > 0 ? "text-amber-700 dark:text-amber-400" : "text-emerald-700 dark:text-emerald-400"
               }`}
             >
@@ -265,9 +264,8 @@ export const DashboardDailyReminders: React.FC = () => {
       },
       {
         header: "REMARKS & NOTES",
-        width: "minmax(220px, 2fr)",
         render: (row) => (
-          <p className="text-ink text-xs leading-relaxed font-sans line-clamp-2" title={row.remarks || ""}>
+          <p className="text-ink text-xs leading-relaxed font-sans line-clamp-2 min-w-[120px]" title={row.remarks || ""}>
             {row.remarks || <span className="text-ink-subtle italic">No remarks recorded</span>}
           </p>
         ),
@@ -277,10 +275,10 @@ export const DashboardDailyReminders: React.FC = () => {
   );
 
   return (
-    <div className="w-full">
-      <div className="w-full bg-card rounded-2xl shadow-sm border border-line overflow-hidden flex flex-col min-h-[280px]">
+    <div className="w-full h-full">
+      <div className="w-full h-full bg-card rounded-2xl shadow-sm border border-line overflow-hidden flex flex-col min-h-[280px]">
         {/* ── Widget Header ── */}
-        <div className="shrink-0 flex flex-col md:flex-row justify-between items-start md:items-center gap-3.5 px-5 py-3.5 border-b border-line">
+        <div className="shrink-0 flex flex-col sm:flex-row sm:flex-wrap justify-between items-start sm:items-center gap-3 px-5 py-3.5 border-b border-line">
           <div>
             <h2 className="text-base font-bold text-ink">Reminders & Follow-ups</h2>
             <p className="text-xs text-ink-muted mt-0.5">
@@ -343,9 +341,9 @@ export const DashboardDailyReminders: React.FC = () => {
               data={reminders}
               rowKey={(r) => r.id}
               loading={loading}
-              minHeightClassName="min-h-[190px]"
-              maxHeightClassName="max-h-[320px]"
-              density="compact"
+              minHeightClassName="min-h-[200px]"
+              maxHeightClassName="max-h-[340px]"
+              density="default"
               className="border-none rounded-none"
               emptyMessage={
                 <div className="py-10 flex flex-col items-center justify-center text-center">

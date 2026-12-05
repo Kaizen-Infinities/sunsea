@@ -21,6 +21,7 @@ import CommonConfirmModal from "../../../components/ui/CommonConfirmModal/Common
 import { usePermission } from "../../../hooks/usePermission";
 import { useSocket } from "../../../providers/SocketProvider";
 import { salesRepService } from "../../../services/salesRepService";
+import { formatDateDMY } from "../../../utils/dateUtils";
 import type { SalesRep } from "../../../types/salesRep.types";
 import CreateReminderModal from "../components/CreateReminderModal";
 
@@ -300,7 +301,9 @@ export const SalesRepRemindersPage: React.FC = () => {
         width: "minmax(140px, 1fr)",
         render: (row) => (
           <div className="flex flex-col gap-0.5">
-            <span className="font-mono font-bold text-ink text-xs">{row.promisedDate || "—"}</span>
+            <span className="font-mono font-bold text-ink text-xs">
+              {row.promisedDate ? formatDateDMY(row.promisedDate) : "—"}
+            </span>
             <div>{getRelativeDateBadge(row.promisedDate)}</div>
           </div>
         ),

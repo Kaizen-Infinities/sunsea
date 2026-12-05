@@ -1,0 +1,344 @@
+import React, { useState, useEffect, useMemo, useCallback } from "react";
+import { useNavigate } from "react-router-dom";
+import { FaClock, FaExclamationTriangle, FaPhoneAlt, FaHeadset } from "react-icons/fa";
+import DataTable, { type DataTableColumn } from "../../../components/ui/table/DataTable";
+import CommonLoader from "../../../components/ui/Loader/CommonLoader";
+import { useSocket } from "../../../providers/SocketProvider";
+import { telecallerService } from "../../../services/telecallerService";
+import { formatDateDMY } from "../../../utils/dateUtils";
+
+function getTodayString(): string {
+  const d = new Date();
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function getNextWeekString(): string {
+  const d = new Date();
+  d.setDate(d.getDate() + 7);
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function getYesterdayString(): string {
+  const d = new Date();
+  d.setDate(d.getDate() - 1);
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function extractMobile(mobile: any): string {
+  if (!mobile) return "";
+  if (typeof mobile === "string") return mobile;
+  if (Array.isArray(mobile) && mobile.length > 0) return mobile[0]?.number || "";
+  return "";
+}
+
+export const DashboardTelecallerReminders: React.FC = () => {
+  const navigate = useNavigate();
+  const [reminders, setReminders] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [activeTab, setActiveTab] = useState<"today" | "overdue" | "upcoming" | "all">("today");
+
+  const [kpiCounts, setKpiCounts] = useState({
+    today: 0,
+    overdue: 0,
+    upcoming: 0,
+    total: 0,
+  });
+
+  const todayStr = useMemo(() => getTodayString(), []);
+
+  const loadKpiCounts = useCallback(async () => {
+    try {
+      const list = await telecallerService.getFollowUps({ tab: "pending" });
+      let todayCount = 0;
+      let overdueCount = 0;
+      let upcomingCount = 0;
+
+      (list || []).forEach((r: any) => {
+        const sDate = r.scheduledAt ? String(r.scheduledAt).split("T")[0] : "";
+        if (!sDate) return;
+        if (sDate === todayStr) {
+          todayCount += 1;
+        } else if (sDate < todayStr) {
+          overdueCount += 1;
+        } else {
+          upcomingCount += 1;
+        }
+      });
+
+      setKpiCounts({
+        today: todayCount,
+        overdue: overdueCount,
+        upcoming: upcomingCount,
+        total: (list || []).length,
+      });
+    } catch {
+      // ignore
+    }
+  }, [todayStr]);
+
+  const loadRemindersForActiveTab = useCallback(async () => {
+    setLoading(true);
+    try {
+      let startDate: string | undefined = undefined;
+      let endDate: string | undefined = undefined;
+
+      if (activeTab === "today") {
+        startDate = todayStr;
+        endDate = todayStr;
+      } else if (activeTab === "overdue") {
+        endDate = getYesterdayString();
+      } else if (activeTab === "upcoming") {
+        startDate = todayStr;
+        endDate = getNextWeekString();
+      }
+
+      const data = await telecallerService.getFollowUps({
+        tab: "pending",
+        startDate,
+        endDate,
+      });
+      setReminders(data || []);
+    } catch {
+      setReminders([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [activeTab, todayStr]);
+
+  const { socket } = useSocket();
+
+  useEffect(() => {
+    loadKpiCounts();
+  }, [loadKpiCounts]);
+
+  useEffect(() => {
+    loadRemindersForActiveTab();
+  }, [loadRemindersForActiveTab]);
+
+  useEffect(() => {
+    if (!socket) return;
+    const handleRefresh = () => {
+      loadKpiCounts();
+      loadRemindersForActiveTab();
+    };
+    socket.on("telecaller:callLogged", handleRefresh);
+    socket.on("telecaller:followUpUpdated", handleRefresh);
+    return () => {
+      socket.off("telecaller:callLogged", handleRefresh);
+      socket.off("telecaller:followUpUpdated", handleRefresh);
+    };
+  }, [socket, loadKpiCounts, loadRemindersForActiveTab]);
+
+  const getRelativeBadge = (dateStr: string) => {
+    if (!dateStr) return null;
+    const cleanDate = String(dateStr).split("T")[0];
+    if (cleanDate === todayStr) {
+      return (
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30">
+          <FaClock className="w-2.5 h-2.5" /> Due Today
+        </span>
+      );
+    }
+    if (cleanDate > todayStr) {
+      const diffTime = new Date(cleanDate).getTime() - new Date(todayStr).getTime();
+      const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+      return (
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-sky-500/15 text-sky-700 dark:text-sky-400 border border-sky-500/30">
+          In {diffDays} {diffDays === 1 ? "day" : "days"}
+        </span>
+      );
+    }
+    const diffTime = new Date(todayStr).getTime() - new Date(cleanDate).getTime();
+    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+    return (
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/15 text-rose-700 dark:text-rose-400 border border-rose-500/30">
+        <FaExclamationTriangle className="w-2.5 h-2.5" /> Overdue by {diffDays}d
+      </span>
+    );
+  };
+
+  const columns: DataTableColumn<any>[] = useMemo(
+    () => [
+      {
+        header: "#",
+        width: "44px",
+        align: "center",
+        render: (_row, idx) => (
+          <span className="text-ink-subtle font-mono font-medium text-xs">{idx + 1}</span>
+        ),
+      },
+      {
+        header: "FOLLOW-UP DATE",
+        render: (row) => (
+          <div className="flex flex-col gap-1 whitespace-nowrap">
+            <span className="font-mono font-bold text-ink text-xs">
+              {row.scheduledAt ? formatDateDMY(row.scheduledAt) : "—"}
+            </span>
+            <div>{getRelativeBadge(row.scheduledAt)}</div>
+          </div>
+        ),
+      },
+      {
+        header: "TELECALLER",
+        render: (row) => {
+          const tc = row.telecaller;
+          if (!tc) return <span className="text-ink-subtle text-xs">—</span>;
+          return (
+            <div className="flex flex-col whitespace-nowrap">
+              <span className="font-semibold text-ink text-xs">
+                {tc.employee?.fullName || "—"}
+              </span>
+              <span className="text-[11px] text-ink-muted font-mono">
+                {tc.telecallerCode} {tc.employee?.empCode ? `• ${tc.employee.empCode}` : ""}
+              </span>
+            </div>
+          );
+        },
+      },
+      {
+        header: "CUSTOMER",
+        render: (row) => {
+          const cust = row.customer;
+          const mob = extractMobile(cust?.mobile);
+          return (
+            <div className="flex flex-col min-w-[150px]">
+              <span className="font-bold text-ink text-xs leading-snug">
+                {cust?.firmName || cust?.displayName || "—"}
+              </span>
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-ink-muted mt-0.5">
+                <span className="font-mono text-ink-subtle whitespace-nowrap">({cust?.customerCode})</span>
+                {mob && (
+                  <span className="inline-flex items-center gap-0.5 whitespace-nowrap">
+                    <FaPhoneAlt className="w-2.5 h-2.5 opacity-60" />
+                    {mob}
+                  </span>
+                )}
+              </div>
+            </div>
+          );
+        },
+      },
+      {
+        header: "REMARKS & NOTES",
+        render: (row) => {
+          const text = row.notes || row.callLog?.callNotes || row.callLog?.callPurpose;
+          return (
+            <p className="text-ink text-xs leading-relaxed font-sans line-clamp-2 min-w-[120px]" title={text || ""}>
+              {text || <span className="text-ink-subtle italic">No remarks recorded</span>}
+            </p>
+          );
+        },
+      },
+    ],
+    [todayStr]
+  );
+
+  return (
+    <div className="w-full h-full">
+      <div className="w-full h-full bg-card rounded-2xl shadow-sm border border-line overflow-hidden flex flex-col min-h-[280px]">
+        {/* Widget Header */}
+        <div className="shrink-0 flex flex-col sm:flex-row sm:flex-wrap justify-between items-start sm:items-center gap-3 px-5 py-3.5 border-b border-line">
+          <div className="flex items-center gap-2.5">
+            <FaHeadset className="w-4 h-4 text-primary shrink-0" />
+            <div>
+              <h2 className="text-base font-bold text-ink">Telecalling Reminders & Follow-ups</h2>
+              <p className="text-xs text-ink-muted mt-0.5">
+                Scheduled telecaller callbacks and customer remarks
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 w-full md:w-auto">
+            <div className="flex flex-wrap items-center gap-1 bg-card-2/50 p-1 rounded-lg border border-line">
+              {[
+                { id: "today", label: "Due Today", count: kpiCounts.today, activeColor: "bg-amber-600 text-white" },
+                { id: "overdue", label: "Overdue", count: kpiCounts.overdue, activeColor: "bg-rose-600 text-white" },
+                { id: "upcoming", label: "Next 7 Days", count: kpiCounts.upcoming, activeColor: "bg-sky-600 text-white" },
+                { id: "all", label: "All", count: kpiCounts.total, activeColor: "bg-primary text-white" },
+              ].map((tab) => {
+                const isActive = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setActiveTab(tab.id as any)}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer ${
+                      isActive
+                        ? `${tab.activeColor} shadow-xs font-bold`
+                        : "text-ink-muted hover:text-ink hover:bg-card"
+                    }`}
+                  >
+                    <span>{tab.label}</span>
+                    <span
+                      className={`text-[10px] font-mono font-bold px-1.5 py-0.2 rounded-full ${
+                        isActive ? "bg-white/25 text-white" : "bg-card text-ink-subtle"
+                      }`}
+                    >
+                      {tab.count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => navigate("/telecallers/workspace")}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-primary text-white hover:bg-primary/90 transition-all cursor-pointer shadow-xs"
+            >
+              <span>View All</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Table View */}
+        <div className="flex-1 min-h-[200px] p-0 outline-none flex flex-col justify-center">
+          {loading ? (
+            <div className="py-12 flex items-center justify-center">
+              <CommonLoader text="Loading telecalling reminders..." fullScreen={false} />
+            </div>
+          ) : (
+            <DataTable
+              data={reminders}
+              rowKey={(r) => r.id}
+              loading={loading}
+              minHeightClassName="min-h-[200px]"
+              maxHeightClassName="max-h-[340px]"
+              density="default"
+              className="border-none rounded-none"
+              emptyMessage={
+                <div className="py-10 flex flex-col items-center justify-center text-center">
+                  <FaClock className="w-5 h-5 text-ink-subtle opacity-40 mb-1.5" />
+                  <span className="text-xs font-semibold text-ink">
+                    {activeTab === "today"
+                      ? "No telecalling reminders due for today."
+                      : activeTab === "overdue"
+                      ? "No overdue telecalling reminders."
+                      : activeTab === "upcoming"
+                      ? "No upcoming telecalling reminders in next 7 days."
+                      : "No pending telecalling reminders found."}
+                  </span>
+                  <span className="text-[11px] text-ink-subtle mt-0.5">
+                    Follow-ups scheduled from Telecaller Call Entry will appear here
+                  </span>
+                </div>
+              }
+              columns={columns}
+            />
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default DashboardTelecallerReminders;

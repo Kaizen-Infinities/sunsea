@@ -64,6 +64,11 @@ export const dailyPlanService = {
     return response.data;
   },
 
+  getRmUsed: async (params: { date?: string; startDate?: string; endDate?: string }) => {
+    const response = await apiClient.get(`${BASE}/rm-used`, { params });
+    return response.data?.data ?? response.data;
+  },
+
   getRmIssuedDates: async (weekStart: string): Promise<string[]> => {
     const response = await apiClient.get(`${BASE}/rm-issued-dates`, { params: { weekStart } });
     return response.data?.data ?? response.data ?? [];

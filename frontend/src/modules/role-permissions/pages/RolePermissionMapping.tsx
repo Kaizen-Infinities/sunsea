@@ -171,6 +171,11 @@ const MODULE_GROUPS: ModuleGroup[] = [
       { key: "sales-returns", label: "Sales Return (Cr. Note)" },
       { key: "purchase-returns", label: "Purchase Return (Dr. Note)" },
       { key: "vouchers", label: "Payment / Receipt / Journal / Contra / Expenses" },
+      { key: "telecaller-dashboard", label: "Telecaller Dashboard" },
+      { key: "telecaller-calls", label: "Telecaller Calling & Call History" },
+      { key: "telecaller-followups", label: "Telecaller Follow-ups" },
+      { key: "telecallers", label: "Telecallers Master & Customer Allocation" },
+      { key: "telecaller-reports", label: "Telecaller Reports & Export" },
     ],
   },
   {
