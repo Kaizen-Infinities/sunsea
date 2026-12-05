@@ -2,8 +2,9 @@ import { formatDate } from "../../../utils/dateUtils";
 import { formatAmountOnBlur } from "../../../utils/pricingUtils";
 import React, { useEffect, useMemo, useState, useCallback, useRef } from "react";
 import { useFormShortcuts } from "../../../hooks/useFormShortcuts";
+import { FKEY_EVENTS } from "../../../hooks/useGlobalShortcuts";
 import { useFormKeyboardNav } from "../../../hooks/useFormKeyboardNav";
-import { FaExclamationTriangle } from "react-icons/fa";
+import { FaExclamationTriangle, FaPrint, FaUndo, FaExchangeAlt } from "react-icons/fa";
 import { useNavigate, useLocation, useParams } from "react-router-dom";
 import { toast } from "react-toastify";
 import { useForm, useFieldArray, Controller, useWatch } from "react-hook-form";
@@ -16,6 +17,7 @@ import DateInput from "../../../components/form/DateInput/DateInput";
 import BackButton from "../../../components/ui/BackButton/BackButton";
 import CommonLoader from "../../../components/ui/Loader/CommonLoader";
 import { useCustomers } from "../../../hooks/useCustomers";
+import { checkCustomerCreditLimit } from "../../../utils/creditLimitUtils";
 import { useProducts } from "../../../hooks/useProducts";
 import { salesProductService } from "../../../services/salesProductService";
 import { useEmployees } from "../../../hooks/useEmployees";
@@ -110,7 +112,7 @@ const defaultValues: QuotationFormValues = {
     shippingCity: "",
     shippingState: "",
     shippingPincode: "",
-    items: [{ salesProductId: "", orderQuantity: "1", unitPrice: "", gstRate: "", components: [] }],
+    items: [{ salesProductId: "", orderQuantity: "0", unitPrice: "", gstRate: "", components: [] }],
     remarks: "",
     internalNotes: "",
     orderDiscountType: "PERCENT",
@@ -132,17 +134,84 @@ function buildComponents(sp: any, orderQty: number): ComponentItem[] {
     }));
 }
 
-// ─── Compute unit price for a sales product from its component prices ──
-function computeSalesProductUnitPrice(sp: any, products: any[]): number {
-    const comps = (sp?.components || []).filter(
-        (c: any) => c.componentProduct?.productType === "SALES_PRODUCTION"
-    );
-    if (comps.length === 0) return 0;
-    return comps.reduce((sum: number, c: any) => {
-        const prod = products.find((p: any) => String(p.id) === String(c.componentProductId));
-        const rate = prod ? (Number(prod.rate) || Number(prod.b2b) || Number(prod.mrp) || 0) : 0;
+function getGradeRateForProduct(prodOrComp: any, gradeName?: string, typeName?: string): number {
+    if (!prodOrComp) return 0;
+    let gr = prodOrComp.gradeRates;
+    if (typeof gr === "string") {
+        try { gr = JSON.parse(gr); } catch {}
+    }
+    if (gr && typeof gr === "object") {
+        if (gradeName) {
+            const gClean = gradeName.toUpperCase().replace(/[^A-Z0-9]/g, "");
+            for (const [k, val] of Object.entries(gr)) {
+                const kClean = k.toUpperCase().replace(/[^A-Z0-9]/g, "");
+                if (kClean === gClean || kClean.endsWith(gClean) || gClean.endsWith(kClean)) {
+                    if (val != null && !isNaN(Number(val)) && Number(val) > 0) {
+                        return Number(val);
+                    }
+                }
+            }
+        }
+        if (typeName) {
+            const tClean = typeName.toUpperCase().replace(/[^A-Z0-9]/g, "");
+            for (const [k, val] of Object.entries(gr)) {
+                const kClean = k.toUpperCase().replace(/[^A-Z0-9]/g, "");
+                if (kClean === tClean || kClean.endsWith(tClean) || tClean.endsWith(kClean)) {
+                    if (val != null && !isNaN(Number(val)) && Number(val) > 0) {
+                        return Number(val);
+                    }
+                }
+            }
+        }
+    }
+    return Number(prodOrComp.rate || prodOrComp.b2b || prodOrComp.mrp || 0);
+}
+
+// ─── Compute unit price for a sales product from its grade / included component prices ──
+function computeSalesProductUnitPrice(
+    sp: any,
+    products: any[],
+    gradeName?: string,
+    typeName?: string,
+    components?: ComponentItem[]
+): number {
+    if (!sp) return 0;
+    const spComps = sp.components || [];
+    if (spComps.length === 0) {
+        const spGradeRate = getGradeRateForProduct(sp, gradeName, typeName);
+        return spGradeRate > 0 ? spGradeRate : Number(sp.rate || sp.price || sp.unitPrice || 0);
+    }
+
+    const hasCompState = Array.isArray(components) && components.length > 0;
+    const allIncluded = !hasCompState || components.every((c) => c.included);
+
+    if (allIncluded) {
+        const spGradeRate = getGradeRateForProduct(sp, gradeName, typeName);
+        if (spGradeRate > 0 && sp.gradeRates) return spGradeRate;
+    }
+
+    if (hasCompState) {
+        const includedComps = components.filter((c) => c.included);
+        if (includedComps.length === 0) return 0;
+        const includedSum = includedComps.reduce((acc, c) => {
+            const spComp = spComps.find((sc: any) => String(sc.componentProductId) === String(c.componentProductId));
+            const prod = spComp?.componentProduct || products.find((p: any) => String(p.id) === String(c.componentProductId));
+            const rate = getGradeRateForProduct(prod, gradeName, typeName);
+            const perUnit = Number(spComp?.quantity ?? c.perUnit) || 1;
+            return acc + rate * perUnit;
+        }, 0);
+        if (includedSum > 0 || !allIncluded) return includedSum;
+    }
+
+    const compSum = spComps.reduce((sum: number, c: any) => {
+        const prod = c.componentProduct || products.find((p: any) => String(p.id) === String(c.componentProductId));
+        const rate = getGradeRateForProduct(prod, gradeName, typeName);
         return sum + rate * Number(c.quantity || 1);
     }, 0);
+
+    if (compSum > 0) return compSum;
+    const spGradeRate = getGradeRateForProduct(sp, gradeName, typeName);
+    return spGradeRate > 0 ? spGradeRate : Number(sp.rate || sp.price || sp.unitPrice || 0);
 }
 
 /** Compute live available stock for a SalesProduct based on its component products */
@@ -170,7 +239,7 @@ function getComponentProductStock(componentProduct: any): number {
 // ─── Reconstruct quotation form items from saved order items ──
 function reconstructQuotationItems(orderItems: any[], salesProds: any[], prods: any[]) {
     if (!Array.isArray(orderItems) || orderItems.length === 0) {
-        return [{ salesProductId: "", orderQuantity: "1", unitPrice: "", gstRate: "", components: [] }];
+        return [{ salesProductId: "", orderQuantity: "0", unitPrice: "", gstRate: "", components: [] }];
     }
 
     const result: Array<{ salesProductId: string; orderQuantity: string; unitPrice: string; gstRate: string; components: ComponentItem[] }> = [];
@@ -278,7 +347,7 @@ function reconstructQuotationItems(orderItems: any[], salesProds: any[], prods: 
         });
     }
 
-    return result.length > 0 ? result : [{ salesProductId: "", orderQuantity: "1", unitPrice: "", gstRate: "", components: [] }];
+    return result.length > 0 ? result : [{ salesProductId: "", orderQuantity: "0", unitPrice: "", gstRate: "", components: [] }];
 }
 
 // ─── CtrlText: bridges Controller field → TextInput ──
@@ -323,6 +392,7 @@ const QuotationForm: React.FC = () => {
 
     // ─── State ──────────────────────────────────────────────────
     const [isSubmitting, setIsSubmitting] = useState(false);
+    const [isConfirming, setIsConfirming] = useState(false);
     const [expandedItemIndex, setExpandedItemIndex] = useState<number | null>(null);
     const [loadingOrder, setLoadingOrder] = useState(false);
     const [isEditMode, setIsEditMode] = useState(false);
@@ -337,7 +407,13 @@ const QuotationForm: React.FC = () => {
     const [, setDispatchType] = useState<string | null>(null);
     const [, setOrderType] = useState<string | null>(null);
     const [, setSalesPersonId] = useState<string | null>(null);
-    const [, setTransportName] = useState<string | null>(null);
+    const [transportName, setTransportName] = useState<string>("");
+    const [narration, setNarration] = useState<string>("");
+    const [selectedShippingIdx, setSelectedShippingIdx] = useState<number>(0);
+    const [previewQuotationNo] = useState<string>(() => {
+        const ts = Date.now().toString().slice(-4);
+        return `QTN-${new Date().getFullYear()}-${ts}`;
+    });
     const [, setMobile] = useState<string | null>(null);
     const [, setDraftOrders] = useState<SalesOrder[]>([]);
     const [, setLoadingDraftOrders] = useState(false);
@@ -369,13 +445,141 @@ const QuotationForm: React.FC = () => {
     const sundryTableRef = useRef<HTMLDivElement>(null);
     const handleFormKeyDown = useFormKeyboardNav(formRef);
 
-    useFormShortcuts({
-        onSave: () => {
-            if (!isSubmitting && !isConfirming) {
-                handleSubmit((data) => onSubmit(data, false))();
+    const f2MovedToSundryRef = useRef(false);
+    const f2SavedRef = useRef(false);
+    const lastF2AtRef = useRef(0);
+    const savingRef = useRef(false);
+    const handleF2Ref = useRef<() => void>(() => {});
+
+    useEffect(() => {
+        savingRef.current = isSubmitting || isConfirming;
+    }, [isSubmitting, isConfirming]);
+
+    const focusBillSundryTable = useCallback(() => {
+        setSundryRows((prev) => (prev.length === 0 ? [{ id: crypto.randomUUID(), type: "", rate: "", amount: "" }] : prev));
+        setTimeout(() => {
+            const st = sundryTableRef.current;
+            if (!st) return;
+            const targetCell = st.querySelector(`[data-r="0"][data-c="0"]`) as HTMLElement | null;
+            const input = targetCell?.querySelector("input, select, [tabindex]:not([tabindex='-1'])") as HTMLElement | null;
+            if (input) {
+                input.focus();
+                if (input instanceof HTMLInputElement) input.select?.();
+            } else if (targetCell) {
+                targetCell.focus();
             }
-        },
+        }, 40);
+    }, []);
+
+    handleF2Ref.current = () => {
+        const now = performance.now();
+        if (now - lastF2AtRef.current < 150) return;
+        lastF2AtRef.current = now;
+
+        if (savingRef.current) return;
+
+        // 3rd F2 (after save): Print Quotation
+        if (f2SavedRef.current) {
+            window.dispatchEvent(new CustomEvent("sunsea:close-autocompletes"));
+            requestAnimationFrame(() => window.dispatchEvent(new CustomEvent("sunsea:close-autocompletes")));
+            window.print();
+            return;
+        }
+
+        // 1st F2 (unless already inside Bill Sundry): move focus to Bill Sundry table first
+        const activeEl = document.activeElement as HTMLElement | null;
+        const isInSundry = Boolean(
+            sundryTableRef.current &&
+            activeEl &&
+            (sundryTableRef.current.contains(activeEl) || activeEl.getAttribute("name")?.includes("sundry"))
+        );
+        if (!f2MovedToSundryRef.current && !isInSundry) {
+            f2MovedToSundryRef.current = true;
+            focusBillSundryTable();
+            return;
+        }
+
+        // 2nd F2 (or F2 from Bill Sundry): confirm & save quotation without clearing form
+        window.dispatchEvent(new CustomEvent("sunsea:close-autocompletes"));
+        requestAnimationFrame(() => window.dispatchEvent(new CustomEvent("sunsea:close-autocompletes")));
+        handleSubmit((data) => onSubmit(data, true, { preserveForm: true }))();
+    };
+
+    useFormShortcuts({
+        onSave: () => handleF2Ref.current(),
     });
+
+    // F9: Delete focused Row in Quotation Items or Bill Sundry (Busy ERP style)
+    useEffect(() => {
+        const handleF9Delete = () => {
+            const activeEl = document.activeElement as HTMLElement | null;
+
+            const isInsideSundry = Boolean(
+                sundryTableRef.current && (sundryTableRef.current.contains(activeEl) || activeEl?.getAttribute("name")?.includes("sundry"))
+            );
+            if (isInsideSundry) {
+                const cell = activeEl?.closest("[data-r]") as HTMLElement | null;
+                const r = cell ? Number(cell.dataset.r) : -1;
+                setSundryRows((prev) => {
+                    if (prev.length === 0) return prev;
+                    const targetIndex = r >= 0 && r < prev.length ? r : prev.length - 1;
+                    const next = prev.filter((_, idx) => idx !== targetIndex);
+                    const nextFocusRow = Math.min(targetIndex, Math.max(0, next.length - 1));
+                    setTimeout(() => {
+                        const st = sundryTableRef.current;
+                        if (!st) return;
+                        const focusCell = st.querySelector(`[data-r="${nextFocusRow}"][data-c="0"]`) as HTMLElement | null;
+                        const input = focusCell?.querySelector("input, select, [tabindex]:not([tabindex='-1'])") as HTMLElement | null;
+                        if (input) {
+                            input.focus();
+                            if (input instanceof HTMLInputElement) input.select?.();
+                        } else if (focusCell) {
+                            focusCell.focus();
+                        }
+                    }, 50);
+                    return next;
+                });
+                return;
+            }
+
+            const isInsideItems = Boolean(itemsTableRef.current && itemsTableRef.current.contains(activeEl));
+            if (isInsideItems) {
+                const cell = activeEl?.closest("[data-r]") as HTMLElement | null;
+                const r = cell ? Number(cell.dataset.r) : -1;
+                if (r >= 0 && fields.length > 1 && r < fields.length) {
+                    remove(r);
+                    const nextFocusRow = Math.min(r, Math.max(0, fields.length - 2));
+                    setTimeout(() => {
+                        const it = itemsTableRef.current;
+                        if (!it) return;
+                        const focusCell = it.querySelector(`[data-r="${nextFocusRow}"][data-c="0"]`) as HTMLElement | null;
+                        const input = focusCell?.querySelector("input, select, [tabindex]:not([tabindex='-1'])") as HTMLElement | null;
+                        if (input) {
+                            input.focus();
+                            if (input instanceof HTMLInputElement) input.select?.();
+                        } else if (focusCell) {
+                            focusCell.focus();
+                        }
+                    }, 50);
+                }
+            }
+        };
+
+        const handleWindowKeyDown = (e: KeyboardEvent) => {
+            if (e.key === "F9") {
+                e.preventDefault();
+                e.stopPropagation();
+                handleF9Delete();
+            }
+        };
+
+        window.addEventListener(FKEY_EVENTS.DELETE_ROW, handleF9Delete);
+        window.addEventListener("keydown", handleWindowKeyDown, true);
+        return () => {
+            window.removeEventListener(FKEY_EVENTS.DELETE_ROW, handleF9Delete);
+            window.removeEventListener("keydown", handleWindowKeyDown, true);
+        };
+    }, [fields.length, remove]);
 
     const { loadCustomers, customers, loading: customersLoading } = useCustomers();
     const { loadProducts, products, loading: productsLoading } = useProducts();
@@ -559,6 +763,8 @@ const QuotationForm: React.FC = () => {
         }
 
         setRejectionReason((order as any).mdRejectionReason || null);
+        setNarration((order as any).narration || "");
+        setTransportName((order as any).transport || "");
         setIsEditMode(true);
         setQuotationId(order.id);
 
@@ -832,6 +1038,44 @@ const QuotationForm: React.FC = () => {
 
     const totals = calculateOrderTotals();
 
+    const quotationGrandTotal = useMemo(() => {
+        const sundryTotal = sundryRows.reduce((s, r) => {
+            if (!r.type) return s;
+            const a = Number(r.amount) || 0;
+            const o = DEFAULT_SUNDRY_OPTIONS.find(x => x.value === r.type);
+            return s + (o?.sign === -1 ? -a : a);
+        }, 0);
+        return totals.subtotal + sundryTotal;
+    }, [totals.subtotal, sundryRows]);
+
+    const selectedCustomerObj = useMemo(
+        () => customers.find((c) => String(c.id) === customerId) || null,
+        [customers, customerId]
+    );
+
+    const customerAddresses = useMemo(() => {
+        if (!selectedCustomerObj) return [];
+        const addrs = (selectedCustomerObj as any).addresses;
+        if (Array.isArray(addrs) && addrs.length > 0) return addrs;
+        const b1 = watch("billingAddressLine1");
+        if (b1) {
+            return [{
+                label: "Billing Address",
+                address: {
+                    addressLine1: b1,
+                    city: watch("billingCity"),
+                    state: watch("billingState"),
+                    pincode: watch("billingPincode"),
+                },
+            }];
+        }
+        return [];
+    }, [selectedCustomerObj, watch("billingAddressLine1"), watch("billingCity"), watch("billingState"), watch("billingPincode")]);
+
+    const limitExceeded = useMemo(() => {
+        return checkCustomerCreditLimit(selectedCustomerObj, quotationGrandTotal);
+    }, [selectedCustomerObj, quotationGrandTotal]);
+
     // ─── Auto-recalculate sundry amounts when subtotal changes ───
     useEffect(() => {
         setSundryRows((prev) => {
@@ -865,7 +1109,7 @@ const QuotationForm: React.FC = () => {
             setDispatchType(null);
             setOrderType(null);
             setSalesPersonId(null);
-            setTransportName(null);
+            setTransportName("");
             setMobile(null);
             reset(defaultValues);
             return;
@@ -922,9 +1166,12 @@ const QuotationForm: React.FC = () => {
     };
 
     // ─── Submit Handler ────────────────────────────────────────
-    const [isConfirming, setIsConfirming] = useState(false);
 
-    const onSubmit = async (data: QuotationFormValues, confirm: boolean = false) => {
+    const onSubmit = async (
+        data: QuotationFormValues,
+        confirm: boolean = false,
+        options?: { preserveForm?: boolean }
+    ) => {
         if (confirm) setIsConfirming(true);
         else setIsSubmitting(true);
 
@@ -996,14 +1243,31 @@ const QuotationForm: React.FC = () => {
                 billingState: data.billingState ?? "",
                 billingPincode: data.billingPincode ?? "",
                 sameAsBilling: data.sameAsBilling,
-                shippingAddressLine1: data.sameAsBilling ? (data.billingAddressLine1 ?? "") : (data.shippingAddressLine1 ?? ""),
-                shippingCity: data.sameAsBilling ? (data.billingCity ?? "") : (data.shippingCity ?? ""),
-                shippingState: data.sameAsBilling ? (data.billingState ?? "") : (data.shippingState ?? ""),
-                shippingPincode: data.sameAsBilling ? (data.billingPincode ?? "") : (data.shippingPincode ?? ""),
+                shippingAddressLine1: (() => {
+                    const chosen = customerAddresses[selectedShippingIdx]?.address || customerAddresses[selectedShippingIdx];
+                    if (chosen?.addressLine1) return chosen.addressLine1;
+                    return data.sameAsBilling ? (data.billingAddressLine1 ?? "") : (data.shippingAddressLine1 ?? "");
+                })(),
+                shippingCity: (() => {
+                    const chosen = customerAddresses[selectedShippingIdx]?.address || customerAddresses[selectedShippingIdx];
+                    if (chosen?.city) return chosen.city;
+                    return data.sameAsBilling ? (data.billingCity ?? "") : (data.shippingCity ?? "");
+                })(),
+                shippingState: (() => {
+                    const chosen = customerAddresses[selectedShippingIdx]?.address || customerAddresses[selectedShippingIdx];
+                    if (chosen?.state) return chosen.state;
+                    return data.sameAsBilling ? (data.billingState ?? "") : (data.shippingState ?? "");
+                })(),
+                shippingPincode: (() => {
+                    const chosen = customerAddresses[selectedShippingIdx]?.address || customerAddresses[selectedShippingIdx];
+                    if (chosen?.pincode) return chosen.pincode;
+                    return data.sameAsBilling ? (data.billingPincode ?? "") : (data.shippingPincode ?? "");
+                })(),
                 isInterState: data.isInterState,
+                transport: transportName || undefined,
                 remarks: data.remarks,
                 internalNotes: data.internalNotes,
-                narration: null,
+                narration: narration?.trim() || null,
                 items: transformedItems,
                 orderDiscountType: data.orderDiscountType,
                 orderDiscountValue: data.orderDiscountValue,
@@ -1031,11 +1295,21 @@ const QuotationForm: React.FC = () => {
             markStaleByPrefix("salesOrders:");
 
             if (confirm) {
-                if (currentIsEditMode) {
+                if (options?.preserveForm) {
+                    if (response?.orderNo) setValue("quotationNo", response.orderNo);
+                    if (response?.id) {
+                        setQuotationId(response.id);
+                        setIsEditMode(true);
+                    }
+                    f2SavedRef.current = true;
+                    toast.success("Quotation saved! Press F2 again to Print.");
+                } else if (currentIsEditMode) {
                     toast.success("Quotation confirmed successfully!");
                     navigate(-1);
                 } else {
                     reset(defaultValues);
+                    f2MovedToSundryRef.current = false;
+                    f2SavedRef.current = false;
                     toast.success("Saved");
                     setTimeout(() => {
                         const first = formRef.current?.querySelector<HTMLElement>("[data-nav]:not([disabled])");
@@ -1128,9 +1402,12 @@ const QuotationForm: React.FC = () => {
                             onChange={(spId) => {
                                 const sp = salesProducts.find((s: any) => String(s.id) === spId);
                                 setValue(`items.${index}.salesProductId`, spId);
-                                setValue(`items.${index}.orderQuantity`, "1");
-                                setValue(`items.${index}.components`, sp ? buildComponents(sp, 1) : []);
-                                const autoPrice = sp ? computeSalesProductUnitPrice(sp, products) : 0;
+                                setValue(`items.${index}.orderQuantity`, "0");
+                                const comps = sp ? buildComponents(sp, 0) : [];
+                                setValue(`items.${index}.components`, comps);
+                                const customerGradeName = (selectedCustomerObj as any)?.customerGrade?.name || (selectedCustomerObj as any)?.gradeName || "";
+                                const customerTypeName = (selectedCustomerObj as any)?.customerType?.name || (selectedCustomerObj as any)?.typeName || "";
+                                const autoPrice = sp ? computeSalesProductUnitPrice(sp, products, customerGradeName, customerTypeName) : 0;
                                 setValue(`items.${index}.unitPrice`, autoPrice > 0 ? autoPrice.toFixed(2) : "");
                                 setValue(`items.${index}.gstRate`, "");
                                 // Auto-focus Qty cell so user can enter quantity immediately
@@ -1350,26 +1627,31 @@ const QuotationForm: React.FC = () => {
         const itemValue = watchedItems?.[index];
         const components: ComponentItem[] = itemValue?.components || [];
         const sp = salesProducts.find((s: any) => String(s.id) === itemValue?.salesProductId);
+        const customerGradeName = (selectedCustomerObj as any)?.customerGrade?.name || (selectedCustomerObj as any)?.gradeName || "";
+        const customerTypeName = (selectedCustomerObj as any)?.customerType?.name || (selectedCustomerObj as any)?.typeName || "";
 
         if (components.length === 0) return null;
 
         return (
             <div className="px-4 py-2">
                 <div className="ml-6 rounded-md border border-line-soft overflow-hidden">
-                    <div className="grid grid-cols-[auto_1fr_auto_80px_80px] gap-2 px-3 py-1.5 bg-card-2 border-b border-line-soft">
+                    <div className="grid grid-cols-[auto_1fr_auto_80px_80px_80px] gap-2 px-3 py-1.5 bg-card-2 border-b border-line-soft">
                         <div className="w-4" />
                         <span className="text-[10px] font-bold text-ink-subtle uppercase tracking-wider">Component Product</span>
                         <span className="text-[10px] font-bold text-ink-subtle uppercase tracking-wider text-center w-12">Per Unit</span>
+                        <span className="text-[10px] font-bold text-ink-subtle uppercase tracking-wider text-right">Price (₹)</span>
                         <span className="text-[10px] font-bold text-ink-subtle uppercase tracking-wider text-center">Live Stock</span>
                         <span className="text-[10px] font-bold text-ink-subtle uppercase tracking-wider text-center">Qty</span>
                     </div>
                     {components.map((comp, compIdx) => {
                         const spComp = sp?.components?.find((c: any) => String(c.componentProductId) === String(comp.componentProductId));
+                        const compProd = spComp?.componentProduct || products.find((p: any) => String(p.id) === String(comp.componentProductId));
                         const compStock = spComp ? getComponentProductStock(spComp.componentProduct) : null;
+                        const compPrice = compProd ? getGradeRateForProduct(compProd, customerGradeName, customerTypeName) : null;
                         return (
                             <div
                                 key={comp.componentProductId}
-                                className={`grid grid-cols-[auto_1fr_auto_80px_80px] gap-2 items-center px-3 py-1.5 border-b border-line-soft last:border-b-0 ${comp.included ? "bg-card" : "bg-card-2 opacity-60"}`}
+                                className={`grid grid-cols-[auto_1fr_auto_80px_80px_80px] gap-2 items-center px-3 py-1.5 border-b border-line-soft last:border-b-0 ${comp.included ? "bg-card" : "bg-card-2 opacity-60"}`}
                             >
                                 <input
                                     type="checkbox"
@@ -1378,14 +1660,30 @@ const QuotationForm: React.FC = () => {
                                         const updated = components.map((c, i) =>
                                             i === compIdx ? { ...c, included: !c.included } : c
                                         );
-                                        setValue(`items.${index}.components`, updated);
+                                        setValue(`items.${index}.components`, updated, { shouldDirty: true });
+                                        if (sp) {
+                                            const updatedUnitPrice = computeSalesProductUnitPrice(
+                                                sp,
+                                                products,
+                                                customerGradeName,
+                                                customerTypeName,
+                                                updated
+                                            );
+                                            setValue(`items.${index}.unitPrice`, updatedUnitPrice.toFixed(2), {
+                                                shouldValidate: true,
+                                                shouldDirty: true,
+                                            });
+                                        }
                                     }}
                                     className="w-3.5 h-3.5 rounded accent-blue-600 cursor-pointer"
                                 />
                                 <span className={`text-xs ${comp.included ? "text-ink font-medium" : "line-through text-ink-subtle"}`}>
                                     {comp.productName}
                                 </span>
-                                <span className="text-[11px] text-ink-subtle text-center w-12">x{comp.perUnit}</span>
+                                <span className="text-[11px] text-ink-subtle text-center w-12">×{comp.perUnit}</span>
+                                <span className={`text-xs font-medium text-right ${comp.included ? "text-ink" : "line-through text-ink-subtle"}`}>
+                                    {compPrice != null ? compPrice.toFixed(2) : "—"}
+                                </span>
                                 <span className="text-xs font-semibold text-center text-ink-subtle">
                                     {compStock != null ? `${compStock} pcs` : "—"}
                                 </span>
@@ -1398,7 +1696,7 @@ const QuotationForm: React.FC = () => {
                 </div>
             </div>
         );
-    }, [watchedItems, salesProducts, setValue]);
+    }, [watchedItems, salesProducts, products, selectedCustomerObj, setValue]);
 
     // ─── Render ──────────────────────────────────────────────────
     const billing = {
@@ -1424,9 +1722,11 @@ const QuotationForm: React.FC = () => {
 
                 {/* Page Header */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-5 py-3 border-b border-line">
-                    <h2 className="text-lg font-bold text-ink flex items-start">
-                        {isEditMode ? " Quotation" : " Quotation"}
-                        <span className="text-purple-400 text-sm ml-1 mt-0.5 leading-none">*{watch("quotationNo")}</span>
+                    <h2 className="text-lg font-bold text-ink flex items-center gap-2">
+                        {isEditMode ? "Edit Quotation" : "Quotation"}
+                        <span className="font-mono text-purple-400 text-sm">
+                            {isEditMode && watch("quotationNo") ? watch("quotationNo") : `*${previewQuotationNo}`}
+                        </span>
                     </h2>
                     <BackButton text="Back to List" />
                 </div>
@@ -1450,6 +1750,16 @@ const QuotationForm: React.FC = () => {
                     <div className="flex flex-col lg:flex-row gap-2">
                         {/* ── Left: Form ── */}
                         <div className="w-full space-y-2">
+                            {/* Credit limit warning */}
+                            {limitExceeded !== false && (
+                                <div className="bg-red-500/10 border-l-4 border-red-500 p-2 rounded-md flex items-start gap-2">
+                                    <FaExclamationTriangle className="text-red-500 mt-0.5 flex-shrink-0 text-xs" />
+                                    <p className="text-red-500 text-xs">
+                                        Credit exceeded by <span className="font-bold">₹{limitExceeded.exceededBy.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</span>
+                                    </p>
+                                </div>
+                            )}
+
                             {/* ── Rejection banner (edit mode only) ── */}
                             {isEditMode && rejectionReason && (
                                 <div className="mb-4 bg-red-50 border-l-4 border-red-500 p-3 flex items-start gap-2">
@@ -1461,80 +1771,146 @@ const QuotationForm: React.FC = () => {
                                 </div>
                             )}
 
-                            {/* ── Order Info ── */}
-                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-1">
-                                {/* Row 1: Date | Quotation No | Valid Until */}
-                                <Controller
-                                    name="quotationDate"
-                                    control={control}
-                                    render={({ field: f }) => (
-                                        <DateInput
-                                            label="Quotation Date"
-                                            name={f.name}
-                                            value={f.value}
-                                            onChange={f.onChange}
-                                            required
-                                            disabled={isEditMode}
-                                        />
-                                    )}
-                                />
-                                <Controller
-                                    name="validUntil"
-                                    control={control}
-                                    render={({ field: f }) => (
-                                        <DateInput
-                                            label="Valid Until"
-                                            name={f.name}
-                                            value={f.value ?? ""}
-                                            onChange={f.onChange}
-                                        />
-                                    )}
-                                />
-
-                                {/* Row 2: Customer | Select Sales Order (create mode only) */}
-                                <Controller
-                                    name="customerId"
-                                    control={control}
-                                    render={({ field: f }) => (
+                            {/* ── Order Info (Sales Invoice Parity Layout) ── */}
+                            <div className="space-y-1.5">
+                                {/* Row 1: Select Sales Order | Customer */}
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1">
+                                    {!isEditMode ? (
                                         <AutocompleteInput
-                                            label="Customer"
-                                            name={f.name}
-                                            value={f.value ?? ""}
-                                            options={customerAutocompleteOptions}
-                                            onChange={(val) => f.onChange({ target: { name: f.name, value: val } })}
-                                            required
-                                            disabled={isEditMode}
-                                            error={errors.customerId?.message}
-                                            placeholder="Type to search customer..."
+                                            horizontal
+                                            label="Sales Order"
+                                            name="selectedPrevOrderId"
+                                            value={selectedPrevOrderId ? String(selectedPrevOrderId) : ""}
+                                            options={prevOrderAutocompleteOptions}
+                                            onChange={(val) => handleLoadFromPrevOrder(val ? Number(val) : null)}
+                                            placeholder={
+                                                !customerId
+                                                    ? "Select a customer first"
+                                                    : loadingCustomerOrders
+                                                    ? "Loading orders..."
+                                                    : customerOrders.length > 0
+                                                    ? "Type to search order..."
+                                                    : "No pending sales orders"
+                                            }
+                                            disabled={!customerId}
                                         />
+                                    ) : (
+                                        <div />
                                     )}
-                                />
-                                {!isEditMode && (
-                                    <AutocompleteInput
-                                        label="Select Sales Order"
-                                        name="selectedPrevOrderId"
-                                        value={selectedPrevOrderId ? String(selectedPrevOrderId) : ""}
-                                        options={prevOrderAutocompleteOptions}
-                                        onChange={(val) => handleLoadFromPrevOrder(val ? Number(val) : null)}
-                                        placeholder={
-                                            !customerId
-                                                ? "Select a customer first"
-                                                : loadingCustomerOrders
-                                                ? "Loading orders..."
-                                                : customerOrders.length > 0
-                                                ? "Type to search order..."
-                                                : "No pending sales orders"
-                                        }
-                                        disabled={!customerId}
+                                    <Controller
+                                        name="customerId"
+                                        control={control}
+                                        render={({ field: f }) => (
+                                            <AutocompleteInput
+                                                horizontal
+                                                label="Customer"
+                                                name={f.name}
+                                                value={f.value ?? ""}
+                                                options={customerAutocompleteOptions}
+                                                onChange={(val) => f.onChange({ target: { name: f.name, value: val } })}
+                                                required
+                                                disabled={isEditMode}
+                                                error={errors.customerId?.message}
+                                                placeholder="Type to search customer..."
+                                            />
+                                        )}
                                     />
-                                )}
+                                </div>
+
+                                {/* Row 2: Quotation Date | Valid Until | Transport | Mobile */}
+                                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-4 gap-y-1">
+                                    <Controller
+                                        name="quotationDate"
+                                        control={control}
+                                        render={({ field: f }) => (
+                                            <DateInput
+                                                label="Quotation Date"
+                                                name={f.name}
+                                                value={f.value}
+                                                onChange={f.onChange}
+                                                required
+                                                disabled={isEditMode}
+                                            />
+                                        )}
+                                    />
+                                    <Controller
+                                        name="validUntil"
+                                        control={control}
+                                        render={({ field: f }) => (
+                                            <DateInput
+                                                label="Valid Until"
+                                                name={f.name}
+                                                value={f.value ?? ""}
+                                                onChange={f.onChange}
+                                            />
+                                        )}
+                                    />
+                                    <TextInput
+                                        horizontal
+                                        label="Transport"
+                                        name="transportName"
+                                        value={transportName}
+                                        onChange={(e) => setTransportName(e.target.value)}
+                                        placeholder="Transport name..."
+                                    />
+                                    <Controller
+                                        name="mobile"
+                                        control={control}
+                                        render={({ field: f }) => (
+                                            <TextInput
+                                                horizontal
+                                                label="Mobile"
+                                                name={f.name}
+                                                value={f.value ?? ""}
+                                                onChange={f.onChange}
+                                                placeholder="Contact mobile..."
+                                            />
+                                        )}
+                                    />
+                                </div>
                             </div>
 
-                            {/* ── Billing Address (info display) ── */}
+                            {/* ── Billing & Shipping Address Cards ── */}
                             {(watch("billingAddressLine1") || watch("billingCity") || watch("billingState")) && (
-                                <div className="text-xs text-ink-subtle">
-                                    <span className="font-semibold text-ink text-[11px] uppercase tracking-wide mr-2">Billing:</span>
-                                    {[watch("billingAddressLine1"), watch("billingCity"), watch("billingState"), watch("billingPincode")].filter(Boolean).join(", ")}
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                                    <div className="p-2 border border-line-soft rounded-lg bg-card">
+                                        <span className="text-[10px] font-bold text-ink uppercase tracking-wide">Billing Address</span>
+                                        <p className="text-xs text-ink-subtle mt-1">
+                                            {[watch("billingAddressLine1"), watch("billingCity"), watch("billingState"), watch("billingPincode")].filter(Boolean).join(", ")}
+                                        </p>
+                                    </div>
+                                    <div className="p-2 border border-line-soft rounded-lg bg-card">
+                                        <span className="text-[10px] font-bold text-ink uppercase tracking-wide">Shipping Address</span>
+                                        {customerAddresses.length > 0 ? (
+                                            <div className="space-y-1 mt-1" role="radiogroup" aria-label="Shipping Address">
+                                                {customerAddresses.map((a: any, idx: number) => {
+                                                    const addr = a.address || a;
+                                                    const addrLabel = [addr.addressLine1, addr.city, addr.state, addr.pincode].filter(Boolean).join(", ");
+                                                    return (
+                                                        <label
+                                                            key={idx}
+                                                            className={`flex items-start gap-1.5 cursor-pointer text-xs p-1.5 rounded transition-all ${
+                                                                selectedShippingIdx === idx
+                                                                    ? "bg-primary/10 text-primary border border-primary/30"
+                                                                    : "text-ink-subtle hover:bg-card-2 border border-transparent"
+                                                            }`}
+                                                        >
+                                                            <input
+                                                                type="radio"
+                                                                name="quotationShippingAddr"
+                                                                checked={selectedShippingIdx === idx}
+                                                                onChange={() => setSelectedShippingIdx(idx)}
+                                                                className="mt-0.5 w-3 h-3 accent-blue-600 cursor-pointer"
+                                                            />
+                                                            <span className="font-medium">{a.label || `Address ${idx + 1}`}: {addrLabel}</span>
+                                                        </label>
+                                                    );
+                                                })}
+                                            </div>
+                                        ) : (
+                                            <p className="text-xs text-ink-subtle mt-1">Same as billing</p>
+                                        )}
+                                    </div>
                                 </div>
                             )}
 
@@ -1551,7 +1927,7 @@ const QuotationForm: React.FC = () => {
                                     <BusyItemsTable
                                         columns={quotationColumns}
                                         rows={fields}
-                                        onAdd={() => append({ salesProductId: "", orderQuantity: "", unitPrice: "", gstRate: "", components: [] })}
+                                        onAdd={() => append({ salesProductId: "", orderQuantity: "0", unitPrice: "", gstRate: "", components: [] })}
                                         onRemove={(i) => remove(i)}
                                         editable={fields.length > 1}
                                         expandable
@@ -1641,19 +2017,59 @@ const QuotationForm: React.FC = () => {
                                     <div className="flex justify-end mt-2 px-2 py-2 border border-line rounded-md bg-card-2">
                                         <div className="text-right">
                                             <span className="text-base font-bold text-blue-600">
-                                                ₹{(() => {
-                                                    const sundryTotal = sundryRows.reduce((s, r) => {
-                                                        if (!r.type) return s;
-                                                        const a = Number(r.amount) || 0;
-                                                        const o = DEFAULT_SUNDRY_OPTIONS.find(x => x.value === r.type);
-                                                        return s + (o?.sign === -1 ? -a : a);
-                                                    }, 0);
-                                                    return (totals.subtotal + sundryTotal).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-                                                })()}
+                                                ₹{quotationGrandTotal.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                             </span>
                                         </div>
                                     </div>
+
+                                    {/* ── Opening / Quotation / Closing Balance Card ── */}
+                                    {(() => {
+                                        if (!selectedCustomerObj) return null;
+                                        const rawOpenBal = Number((selectedCustomerObj as any).balanceAmount ?? (selectedCustomerObj as any).netBalance ?? (selectedCustomerObj as any).openingBalance ?? 0);
+                                        const rawBType = String((selectedCustomerObj as any).balanceType || (selectedCustomerObj as any).openingBalanceType || "").toUpperCase();
+                                        const currentSignedBal = (rawBType.startsWith("C") ? -1 : 1) * rawOpenBal;
+                                        const isDr = currentSignedBal >= 0;
+                                        const openBal = Math.abs(currentSignedBal);
+                                        const openLabel = currentSignedBal > 0 ? "Dr" : currentSignedBal < 0 ? "Cr" : "";
+                                        const closingSignedBal = currentSignedBal + quotationGrandTotal;
+                                        const closingAbs = Math.abs(closingSignedBal);
+                                        const closingType = closingSignedBal > 0 ? "Dr" : closingSignedBal < 0 ? "Cr" : "";
+
+                                        return (
+                                            <div className="mt-3 border border-line-soft rounded-lg overflow-hidden text-xs">
+                                                <div className="flex justify-between px-3 py-2 border-b border-line-soft bg-card-2">
+                                                    <span className="font-semibold text-ink-muted">Opening Balance</span>
+                                                    <span className={`font-bold ${isDr ? "text-rose-500" : "text-emerald-500"}`}>
+                                                        ₹{openBal.toLocaleString("en-IN", { minimumFractionDigits: 2 })} {openLabel}
+                                                    </span>
+                                                </div>
+                                                <div className="flex justify-between px-3 py-2 border-b border-line-soft">
+                                                    <span className="font-semibold text-ink-muted">Quotation Amount</span>
+                                                    <span className="font-bold text-blue-500">₹{quotationGrandTotal.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</span>
+                                                </div>
+                                                <div className="flex justify-between px-3 py-2 bg-card-2">
+                                                    <span className="font-bold text-ink">Closing Balance</span>
+                                                    <span className={`font-bold ${closingType === "Dr" ? "text-rose-500" : "text-emerald-500"}`}>
+                                                        ₹{closingAbs.toLocaleString("en-IN", { minimumFractionDigits: 2 })} {closingType}
+                                                    </span>
+                                                </div>
+                                            </div>
+                                        );
+                                    })()}
                                 </div>
+                            </div>
+
+                            {/* ── Narration ── */}
+                            <div className="w-full md:w-1/2 pt-1">
+                                <TextInput
+                                    as="textarea"
+                                    label="Narration"
+                                    name="narration"
+                                    rows={2}
+                                    value={narration}
+                                    onChange={(e) => setNarration(e.target.value)}
+                                    placeholder="Optional narration..."
+                                />
                             </div>
 
 
@@ -1664,51 +2080,91 @@ const QuotationForm: React.FC = () => {
                 </form>
 
                 {/* ── Form Actions ── */}
-                <div className="flex justify-end gap-3 px-5 py-3 border-t border-line">
-                    <button
-                        id="btn-save-draft"
-                        type="button"
-                        data-nav
-                        onClick={handleSubmit((data) => onSubmit(data, false))}
-                        disabled={isSubmitting || isConfirming}
-                        onKeyDown={(e) => {
-                            if (e.key === "ArrowRight") {
-                                e.preventDefault();
-                                document.getElementById("btn-confirm-order")?.focus();
-                            } else if (e.key === "ArrowUp") {
-                                e.preventDefault();
-                                const sundryCell = sundryTableRef.current?.querySelector(`[data-r="${Math.max(0, sundryRows.length - 1)}"][data-c="2"] input, [data-r="${Math.max(0, sundryRows.length - 1)}"][data-c="0"] select`) as HTMLElement | null;
-                                if (sundryCell) { sundryCell.focus(); return; }
-                                const itemCell = itemsTableRef.current?.querySelector(`[data-r="${Math.max(0, fields.length - 1)}"][data-c="2"] input`) as HTMLElement | null;
-                                itemCell?.focus();
-                            }
-                        }}
-                        className={`inline-flex items-center justify-center gap-2 border-none outline-none font-semibold transition-all duration-250 rounded-lg focus-visible:ring-2 focus-visible:ring-accent h-[38px] px-3.5 text-[13px] bg-card-2 text-ink border border-line-soft hover:bg-card hover:border-line shadow-xs ${isSubmitting || isConfirming ? "opacity-50 cursor-not-allowed" : "cursor-pointer"}`}
-                    >
-                        {isSubmitting ? "Saving..." : (isEditMode ? "Update Draft" : "Save as Draft")}
-                    </button>
-                    <button
-                        id="btn-confirm-order"
-                        type="button"
-                        data-nav
-                        onClick={handleSubmit((data) => onSubmit(data, true))}
-                        disabled={isSubmitting || isConfirming}
-                        onKeyDown={(e) => {
-                            if (e.key === "ArrowLeft") {
-                                e.preventDefault();
-                                document.getElementById("btn-save-draft")?.focus();
-                            } else if (e.key === "ArrowUp") {
-                                e.preventDefault();
-                                const sundryCell = sundryTableRef.current?.querySelector(`[data-r="${Math.max(0, sundryRows.length - 1)}"][data-c="2"] input, [data-r="${Math.max(0, sundryRows.length - 1)}"][data-c="0"] select`) as HTMLElement | null;
-                                if (sundryCell) { sundryCell.focus(); return; }
-                                const itemCell = itemsTableRef.current?.querySelector(`[data-r="${Math.max(0, fields.length - 1)}"][data-c="2"] input`) as HTMLElement | null;
-                                itemCell?.focus();
-                            }
-                        }}
-                        className={`inline-flex items-center justify-center gap-2 border-none outline-none font-semibold transition-all duration-250 rounded-lg focus-visible:ring-2 focus-visible:ring-accent h-[38px] px-3.5 text-[13px] bg-gradient-to-r from-accent to-emerald-500 hover:from-accent/90 hover:to-emerald-500/90 text-white shadow-md shadow-accent/20 ${isSubmitting || isConfirming ? "opacity-50 cursor-not-allowed" : "cursor-pointer"}`}
-                    >
-                        {isConfirming ? "Confirming..." : "Confirm Order"}
-                    </button>
+                <div className="flex flex-wrap justify-between items-center gap-3 px-5 py-3 border-t border-line">
+                    <div className="flex items-center gap-2">
+                        {isEditMode && quotationId && (
+                            <button
+                                type="button"
+                                onClick={() => navigate(`/sales-order/create?fromOrder=${quotationId}`)}
+                                className="inline-flex items-center gap-1.5 h-[38px] px-3.5 rounded-lg text-[13px] font-semibold bg-card-2 text-ink border border-line-soft hover:bg-card hover:border-line cursor-pointer"
+                            >
+                                <FaExchangeAlt className="text-xs" />
+                                Convert to Sales Order
+                            </button>
+                        )}
+                    </div>
+                    <div className="flex flex-wrap items-center justify-end gap-2.5">
+                        <button
+                            type="button"
+                            onClick={() => window.print()}
+                            className="inline-flex items-center gap-1.5 h-[38px] px-3.5 rounded-lg text-[13px] font-semibold bg-card-2 text-ink border border-line-soft hover:bg-card hover:border-line cursor-pointer"
+                        >
+                            <FaPrint className="text-xs" />
+                            Print
+                        </button>
+                        {!isEditMode && (
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    reset(defaultValues);
+                                    setSundryRows([]);
+                                    setNarration("");
+                                    setTransportName("");
+                                    setSelectedPrevOrderId(null);
+                                    f2MovedToSundryRef.current = false;
+                                    f2SavedRef.current = false;
+                                }}
+                                className="inline-flex items-center gap-1.5 h-[38px] px-3.5 rounded-lg text-[13px] font-semibold bg-card-2 text-ink border border-line-soft hover:bg-card hover:border-line cursor-pointer"
+                            >
+                                <FaUndo className="text-xs" />
+                                Clear Form
+                            </button>
+                        )}
+                        <button
+                            id="btn-save-draft"
+                            type="button"
+                            data-nav
+                            onClick={handleSubmit((data) => onSubmit(data, false))}
+                            disabled={isSubmitting || isConfirming}
+                            onKeyDown={(e) => {
+                                if (e.key === "ArrowRight") {
+                                    e.preventDefault();
+                                    document.getElementById("btn-confirm-order")?.focus();
+                                } else if (e.key === "ArrowUp") {
+                                    e.preventDefault();
+                                    const sundryCell = sundryTableRef.current?.querySelector(`[data-r="${Math.max(0, sundryRows.length - 1)}"][data-c="2"] input, [data-r="${Math.max(0, sundryRows.length - 1)}"][data-c="0"] select`) as HTMLElement | null;
+                                    if (sundryCell) { sundryCell.focus(); return; }
+                                    const itemCell = itemsTableRef.current?.querySelector(`[data-r="${Math.max(0, fields.length - 1)}"][data-c="2"] input`) as HTMLElement | null;
+                                    itemCell?.focus();
+                                }
+                            }}
+                            className={`inline-flex items-center justify-center gap-2 border-none outline-none font-semibold transition-all duration-250 rounded-lg focus-visible:ring-2 focus-visible:ring-accent h-[38px] px-3.5 text-[13px] bg-card-2 text-ink border border-line-soft hover:bg-card hover:border-line shadow-xs ${isSubmitting || isConfirming ? "opacity-50 cursor-not-allowed" : "cursor-pointer"}`}
+                        >
+                            {isSubmitting ? "Saving..." : (isEditMode ? "Update Draft" : "Save as Draft")}
+                        </button>
+                        <button
+                            id="btn-confirm-order"
+                            type="button"
+                            data-nav
+                            onClick={handleSubmit((data) => onSubmit(data, true))}
+                            disabled={isSubmitting || isConfirming}
+                            onKeyDown={(e) => {
+                                if (e.key === "ArrowLeft") {
+                                    e.preventDefault();
+                                    document.getElementById("btn-save-draft")?.focus();
+                                } else if (e.key === "ArrowUp") {
+                                    e.preventDefault();
+                                    const sundryCell = sundryTableRef.current?.querySelector(`[data-r="${Math.max(0, sundryRows.length - 1)}"][data-c="2"] input, [data-r="${Math.max(0, sundryRows.length - 1)}"][data-c="0"] select`) as HTMLElement | null;
+                                    if (sundryCell) { sundryCell.focus(); return; }
+                                    const itemCell = itemsTableRef.current?.querySelector(`[data-r="${Math.max(0, fields.length - 1)}"][data-c="2"] input`) as HTMLElement | null;
+                                    itemCell?.focus();
+                                }
+                            }}
+                            className={`inline-flex items-center justify-center gap-2 border-none outline-none font-semibold transition-all duration-250 rounded-lg focus-visible:ring-2 focus-visible:ring-accent h-[38px] px-3.5 text-[13px] bg-gradient-to-r from-accent to-emerald-500 hover:from-accent/90 hover:to-emerald-500/90 text-white shadow-md shadow-accent/20 ${isSubmitting || isConfirming ? "opacity-50 cursor-not-allowed" : "cursor-pointer"}`}
+                        >
+                            {isConfirming ? "Confirming..." : "Confirm Quotation"}
+                        </button>
+                    </div>
                 </div>
 
             </div>

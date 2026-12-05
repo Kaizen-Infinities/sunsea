@@ -30,6 +30,7 @@ import DataTable, { type DataTableColumn } from "../../../components/ui/table/Da
 import { useAppSelector } from "../../../hooks/reduxHooks";
 import { usePermission } from "../../../hooks/usePermission";
 import { usePageShortcuts } from "../../../hooks/usePageShortcuts";
+import { useInfiniteList } from "../../../hooks/useInfiniteList";
 import { useSocket } from "../../../providers/SocketProvider";
 import { telecallerService } from "../../../services/telecallerService";
 import { formatDate, formatDateDMY } from "../../../utils/dateUtils";
@@ -106,11 +107,6 @@ export const TelecallerWorkspacePage: React.FC = () => {
   const [draftTelecallerId, setDraftTelecallerId] = useState("all");
 
   const [dashboard, setDashboard] = useState<TelecallerDashboardResponse | null>(null);
-  const [calls, setCalls] = useState<TelecallerCallLog[]>([]);
-  const [callPage, setCallPage] = useState(1);
-  const [callPageSize, setCallPageSize] = useState(20);
-  const [callTotalPages, setCallTotalPages] = useState(1);
-  const [callTotalItems, setCallTotalItems] = useState(0);
   const [followUps, setFollowUps] = useState<TelecallerFollowUp[]>([]);
   const [loading, setLoading] = useState(false);
 
@@ -140,7 +136,6 @@ export const TelecallerWorkspacePage: React.FC = () => {
     setEndDate(draftEndDate);
     setCallStatusFilter(draftCallStatus);
     setSelectedTelecallerId(draftTelecallerId);
-    setCallPage(1);
   };
 
   const handleClearFilters = () => {
@@ -150,7 +145,6 @@ export const TelecallerWorkspacePage: React.FC = () => {
     setEndDate(daily.end);
     setCallStatusFilter("all");
     setSelectedTelecallerId("all");
-    setCallPage(1);
     setDraftPreset("daily");
     setDraftStartDate(daily.start);
     setDraftEndDate(daily.end);
@@ -163,28 +157,52 @@ export const TelecallerWorkspacePage: React.FC = () => {
     (callStatusFilter !== "all" ? 1 : 0) +
     (isSuperAdmin && selectedTelecallerId !== "all" ? 1 : 0);
 
+  const showTeamDirectory = isSuperAdmin && selectedTelecallerId === "all";
+
+  const callsFetcher = useCallback(async (page: number, pageSize: number) => {
+    if (showTeamDirectory || viewMode !== "calls") {
+      return { data: [], total: 0 };
+    }
+    const tcParam = isSuperAdmin ? selectedTelecallerId : undefined;
+    const callsRes = await telecallerService.getCalls({
+      telecallerId: tcParam,
+      callStatus: callStatusFilter !== "all" ? callStatusFilter : undefined,
+      startDate: startDate || undefined,
+      endDate: endDate || undefined,
+      search: search || undefined,
+      page,
+      pageSize,
+    });
+    return {
+      data: callsRes.data || [],
+      total: callsRes.pagination?.total ?? (callsRes.data?.length || 0),
+    };
+  }, [showTeamDirectory, viewMode, isSuperAdmin, selectedTelecallerId, callStatusFilter, startDate, endDate, search]);
+
+  const {
+    items: calls,
+    total: callTotalItems,
+    loading: callsLoading,
+    loadingMore: callsLoadingMore,
+    hasMore: callsHasMore,
+    loadMore: loadMoreCalls,
+    refresh: refreshCalls,
+  } = useInfiniteList({
+    fetcher: callsFetcher,
+    resetKey: `${showTeamDirectory}:${viewMode}:${selectedTelecallerId}:${callStatusFilter}:${startDate}:${endDate}:${search}`,
+    enabled: !showTeamDirectory && viewMode === "calls",
+  });
+
   const fetchAll = useCallback(async () => {
     setLoading(true);
     try {
       const tcParam = isSuperAdmin ? selectedTelecallerId : undefined;
-      const showTeamDirectory = isSuperAdmin && selectedTelecallerId === "all";
-      const [dashRes, callsRes, fuRes] = await Promise.all([
+      const [dashRes, fuRes] = await Promise.all([
         telecallerService.getDashboard({
           telecallerId: tcParam,
           startDate: startDate || undefined,
           endDate: endDate || undefined,
         }),
-        !showTeamDirectory && viewMode === "calls"
-          ? telecallerService.getCalls({
-              telecallerId: tcParam,
-              callStatus: callStatusFilter !== "all" ? callStatusFilter : undefined,
-              startDate: startDate || undefined,
-              endDate: endDate || undefined,
-              search: search || undefined,
-              page: callPage,
-              pageSize: callPageSize,
-            })
-          : Promise.resolve({ data: [], pagination: { totalPages: 1, total: 0 } }),
         !showTeamDirectory && viewMode !== "calls"
           ? telecallerService.getFollowUps({
               telecallerId: tcParam,
@@ -196,36 +214,39 @@ export const TelecallerWorkspacePage: React.FC = () => {
           : Promise.resolve([]),
       ]);
       setDashboard(dashRes);
-      setCalls(callsRes.data || []);
-      setCallTotalPages(callsRes.pagination?.totalPages || 1);
-      setCallTotalItems(callsRes.pagination?.total ?? (callsRes.data?.length || 0));
       setFollowUps(fuRes);
     } catch (err: any) {
       toast.error(err?.response?.data?.message || "Failed to load telecaller workspace");
     } finally {
       setLoading(false);
     }
-  }, [isSuperAdmin, selectedTelecallerId, startDate, endDate, search, viewMode, callStatusFilter, preset, callPage, callPageSize]);
+  }, [isSuperAdmin, selectedTelecallerId, showTeamDirectory, startDate, endDate, search, viewMode, preset]);
 
   useEffect(() => {
     fetchAll();
   }, [fetchAll]);
 
+  const reloadAll = useCallback(() => {
+    fetchAll();
+    if (!showTeamDirectory && viewMode === "calls") {
+      refreshCalls();
+    }
+  }, [fetchAll, refreshCalls, showTeamDirectory, viewMode]);
+
   usePageShortcuts({
     onNew: () => canCreateCall && navigate("/telecallers/calls/create"),
-    onRefresh: fetchAll,
+    onRefresh: reloadAll,
   });
 
   useEffect(() => {
     if (!socket) return;
-    const reload = () => fetchAll();
-    socket.on("telecaller:callLogged", reload);
-    socket.on("telecaller:followUpUpdated", reload);
+    socket.on("telecaller:callLogged", reloadAll);
+    socket.on("telecaller:followUpUpdated", reloadAll);
     return () => {
-      socket.off("telecaller:callLogged", reload);
-      socket.off("telecaller:followUpUpdated", reload);
+      socket.off("telecaller:callLogged", reloadAll);
+      socket.off("telecaller:followUpUpdated", reloadAll);
     };
-  }, [socket, fetchAll]);
+  }, [socket, reloadAll]);
 
   const canEditCall = can("telecaller-calls.edit");
 
@@ -321,7 +342,7 @@ export const TelecallerWorkspacePage: React.FC = () => {
   ];
 
   const callColumns: DataTableColumn<TelecallerCallLog>[] = [
-    { header: "#", width: "50px", render: (_r, idx) => (callPage - 1) * callPageSize + idx + 1 },
+    { header: "#", width: "50px", render: (_r, idx) => idx + 1 },
     {
       header: "DATE & TIME",
       render: (r) => (
@@ -523,8 +544,6 @@ export const TelecallerWorkspacePage: React.FC = () => {
         ),
     },
   ];
-
-  const showTeamDirectory = isSuperAdmin && selectedTelecallerId === "all";
 
   const filteredTeamPerformance = useMemo(() => {
     const list = dashboard?.teamPerformance || [];
@@ -783,19 +802,11 @@ export const TelecallerWorkspacePage: React.FC = () => {
               columns={callColumns}
               data={calls}
               rowKey={(r) => r.id}
-              loading={loading}
+              loading={callsLoading}
               emptyMessage="No records found."
-              pagination={{
-                currentPage: callPage,
-                totalPages: callTotalPages,
-                totalItems: callTotalItems,
-                pageSize: callPageSize,
-                onPageChange: setCallPage,
-                onPageSizeChange: (size) => {
-                  setCallPageSize(size);
-                  setCallPage(1);
-                },
-              }}
+              onLoadMore={loadMoreCalls}
+              loadingMore={callsLoadingMore}
+              hasMore={callsHasMore}
             />
           ) : (
             <DataTable

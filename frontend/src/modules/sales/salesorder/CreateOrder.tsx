@@ -3,7 +3,8 @@ import { useFormShortcuts } from "../../../hooks/useFormShortcuts";
 import { useFormKeyboardNav } from "../../../hooks/useFormKeyboardNav";
 import { useDirtyNavGuard, discardAndLeave } from "../../../hooks/useDirtyNavGuard";
 import CommonConfirmModal from "../../../components/ui/CommonConfirmModal/CommonConfirmModal";
-import { FaCheck, FaPrint, FaDownload, FaTimes } from "react-icons/fa";
+import { FaCheck, FaPrint, FaDownload, FaTimes, FaExclamationTriangle } from "react-icons/fa";
+import { checkCustomerCreditLimit } from "../../../utils/creditLimitUtils";
 import { useAppSelector } from "../../../hooks/reduxHooks";
 import { SalesOrderDeliveryEstimate } from "../../../components/salesOrder/SalesOrderDeliveryEstimate";
 import BusyItemsTable from "../../../components/form/OrderItemsTable/BusyItemsTable";
@@ -933,6 +934,16 @@ const SalesOrderForm: React.FC = () => {
     const customerGradeName = selectedCustomer?.customerGrade?.name || (selectedCustomer as any)?.gradeName || "";
     const customerTypeName = selectedCustomer?.customerType?.name || (selectedCustomer as any)?.typeName || "";
 
+    const watchedOrderItems = useWatch({ control, name: "items" });
+    const orderGrandTotal = useMemo(
+        () => (watchedOrderItems || []).reduce((s: number, it: any) => s + ((Number(it?.orderQuantity) || 0) * (Number(it?.unitPrice) || 0)), 0),
+        [watchedOrderItems]
+    );
+    const limitExceeded = useMemo(
+        () => checkCustomerCreditLimit(selectedCustomer, orderGrandTotal),
+        [selectedCustomer, orderGrandTotal]
+    );
+
     const mobileOptions = useMemo(() => {
         if (!selectedCustomer) return [];
         const mobile = selectedCustomer.mobile;
@@ -1497,6 +1508,16 @@ const SalesOrderForm: React.FC = () => {
                 </div>
 
                 <form ref={formRef} onKeyDown={handleFormKeyDown} data-escape-guarded className="px-5 py-3 space-y-3" noValidate>
+                    {/* Credit limit warning */}
+                    {limitExceeded !== false && (
+                        <div className="bg-red-500/10 border-l-4 border-red-500 p-2 rounded-md flex items-start gap-2">
+                            <FaExclamationTriangle className="text-red-500 mt-0.5 flex-shrink-0 text-xs" />
+                            <p className="text-red-500 text-xs">
+                                Credit exceeded by <span className="font-bold">₹{limitExceeded.exceededBy.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</span>
+                            </p>
+                        </div>
+                    )}
+
                     {/* ── Main Fields ── */}
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-1">
                         <div className="sm:col-span-2">

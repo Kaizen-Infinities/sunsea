@@ -264,7 +264,7 @@ const CustomerListPage: React.FC = () => {
           {/* 1. Header Grid */}
           <div className="flex items-center justify-between gap-2.5 w-full min-[992px]:w-auto">
             <h2 className="text-sm min-[992px]:text-base font-bold text-ink flex items-center gap-2 whitespace-nowrap">
-              Customer Management12121
+              Customer Management
               <span className="px-2 min-[992px]:px-2.5 py-0.5 rounded-full text-[11px] min-[992px]:text-xs font-bold bg-slate-800 text-white shadow-xs dark:bg-slate-800/90 dark:text-slate-200 dark:border dark:border-slate-700/60">
                 {total ?? 0}
               </span>

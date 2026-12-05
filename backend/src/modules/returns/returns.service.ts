@@ -68,10 +68,88 @@ class ReturnsService {
           },
         },
         salesInvoice: { select: { id: true, invoiceNo: true } },
+        store: { select: { storeId: true, storeName: true } },
         items: { include: { product: { select: { id: true, productName: true } } } },
       },
       orderBy,
     });
+  }
+
+  private async resolveReturnStoreId(
+    tx: Prisma.TransactionClient,
+    requestedStoreId?: string | null,
+    invoiceStoreId?: string | null
+  ): Promise<string> {
+    const candidate = requestedStoreId || invoiceStoreId;
+    if (candidate) {
+      const store = await tx.store.findUnique({ where: { storeId: candidate } });
+      if (!store) throw new ApiError(400, `Store "${candidate}" not found`);
+      return store.storeId;
+    }
+
+    const defaultFgStore =
+      (await tx.store.findFirst({
+        where: { isActive: true, storeCategory: "FINISHED_GOODS" },
+        orderBy: { storeId: "asc" },
+      })) ||
+      (await tx.store.findFirst({
+        where: { isActive: true },
+        orderBy: { storeId: "asc" },
+      }));
+
+    if (!defaultFgStore) {
+      throw new ApiError(400, "No active store configured for Sales Return restock");
+    }
+    return defaultFgStore.storeId;
+  }
+
+  private async applyFgStockAdjustment(
+    tx: Prisma.TransactionClient,
+    params: {
+      storeId: string;
+      productItemId: bigint;
+      qtyDelta: number;
+      txnType?: string;
+      returnNo: string;
+      txnDateTime: Date;
+      remarks?: string;
+      createdBy?: string | null;
+    }
+  ) {
+    const { storeId, productItemId, qtyDelta, txnType, returnNo, txnDateTime, remarks, createdBy } = params;
+    const existingStock = await tx.finishedGoodsStock.findUnique({
+      where: { storeId_productItemId: { storeId, productItemId } },
+    });
+
+    if (existingStock) {
+      await tx.finishedGoodsStock.update({
+        where: { storeId_productItemId: { storeId, productItemId } },
+        data: { onHandQty: { increment: new Prisma.Decimal(qtyDelta) } },
+      });
+    } else {
+      await tx.finishedGoodsStock.create({
+        data: {
+          storeId,
+          productItemId,
+          onHandQty: new Prisma.Decimal(qtyDelta),
+        },
+      });
+    }
+
+    if (txnType) {
+      await tx.finishedGoodsTransaction.create({
+        data: {
+          txnDateTime,
+          storeId,
+          productItemId,
+          txnType,
+          qty: new Prisma.Decimal(qtyDelta),
+          relatedDocNo: returnNo,
+          remarks: remarks || `Sales Return (${returnNo})`,
+          createdBy: createdBy || null,
+        },
+      });
+    }
   }
 
   async createSalesReturn(data: CreateSalesReturnInput, createdBy?: string) {
@@ -80,7 +158,7 @@ class ReturnsService {
 
     const salesReturn = await prisma.$transaction(
       async (tx) => {
-        let storeIdForRestock = "MAIN_STORE";
+        let invoiceStoreId: string | null = null;
 
         // 1. Validate against sales invoice if provided
         if (data.salesInvoiceId) {
@@ -92,7 +170,7 @@ class ReturnsService {
           if (invoice.customerId !== data.customerId) {
             throw new ApiError(400, "Sales invoice does not belong to the selected customer");
           }
-          if (invoice.storeId) storeIdForRestock = invoice.storeId;
+          if (invoice.storeId) invoiceStoreId = invoice.storeId;
 
           // Check previously returned quantities for this invoice
           const previousReturns = await tx.salesReturn.findMany({
@@ -166,14 +244,18 @@ class ReturnsService {
         }, 0);
         const grandTotal = subTotal + taxAmount + sundryTotal;
         const returnNo = this.generateReturnNo("SRT");
+        const returnDateObj = data.returnDate ? new Date(data.returnDate) : new Date();
+        const storeIdForRestock = await this.resolveReturnStoreId(tx, data.storeId, invoiceStoreId);
+        const customerDisplayName = customer.firmName || customer.displayName || "Customer";
 
         // 3. Create SalesReturn + Items
         const salesReturn = await tx.salesReturn.create({
           data: {
             returnNo,
-            returnDate: data.returnDate ? new Date(data.returnDate) : new Date(),
+            returnDate: returnDateObj,
             customerId: data.customerId,
             salesInvoiceId: data.salesInvoiceId || null,
+            storeId: storeIdForRestock,
             orgInvNo: (data as any).orgInvNo || null,
             orgInvDate: (data as any).orgInvDate ? new Date((data as any).orgInvDate) : null,
             grRrNo: (data as any).grRrNo || null,
@@ -197,6 +279,20 @@ class ReturnsService {
             customer: true,
           },
         });
+
+        // 3b. Restock returned finished goods into target store inventory + ledger
+        for (const item of itemsData) {
+          await this.applyFgStockAdjustment(tx, {
+            storeId: storeIdForRestock,
+            productItemId: item.productId,
+            qtyDelta: Number(item.quantity),
+            txnType: "SALES_RETURN",
+            returnNo,
+            txnDateTime: returnDateObj,
+            remarks: `Sales Return from ${customerDisplayName} (${returnNo})`,
+            createdBy,
+          });
+        }
 
         return salesReturn;
       }, { maxWait: 10000, timeout: 30000 });
@@ -235,6 +331,7 @@ class ReturnsService {
           },
         },
         salesInvoice: { select: { id: true, invoiceNo: true } },
+        store: { select: { storeId: true, storeName: true } },
         items: {
           include: {
             product: { select: { id: true, productName: true, productCode: true, category: true } },
@@ -257,7 +354,23 @@ class ReturnsService {
     if (!customer) throw new ApiError(404, "Customer not found");
 
     const updated = await prisma.$transaction(async (tx) => {
-      // 1. Delete previous items
+      // 1. Reverse previous finished goods stock & ledger entries if storeId was recorded
+      if (existing.storeId) {
+        for (const prevItem of existing.items) {
+          await this.applyFgStockAdjustment(tx, {
+            storeId: existing.storeId,
+            productItemId: prevItem.productId,
+            qtyDelta: -Number(prevItem.quantity),
+            returnNo: existing.returnNo,
+            txnDateTime: existing.returnDate,
+          });
+        }
+        await tx.finishedGoodsTransaction.deleteMany({
+          where: { relatedDocNo: existing.returnNo, txnType: "SALES_RETURN" },
+        });
+      }
+
+      // 2. Delete previous items
       await tx.salesReturnItem.deleteMany({ where: { salesReturnId: id } });
 
       // 2. Compute totals
@@ -292,12 +405,16 @@ class ReturnsService {
         return s + (isNeg ? -a : a);
       }, 0);
       const grandTotal = subTotal + taxAmount + sundryTotalUpd;
+      const storeIdForRestock = await this.resolveReturnStoreId(tx, data.storeId ?? existing.storeId, null);
+      const returnDateObj = data.returnDate ? new Date(data.returnDate) : existing.returnDate;
+      const customerDisplayName = customer.firmName || customer.displayName || "Customer";
 
       const record = await tx.salesReturn.update({
         where: { id },
         data: {
           customerId: data.customerId,
           salesInvoiceId: data.salesInvoiceId || null,
+          storeId: storeIdForRestock,
           returnDate: data.returnDate ? new Date(data.returnDate) : undefined,
           orgInvNo: (data as any).orgInvNo || null,
           orgInvDate: (data as any).orgInvDate ? new Date((data as any).orgInvDate) : null,
@@ -321,6 +438,19 @@ class ReturnsService {
           customer: true,
         },
       });
+
+      for (const item of itemsData) {
+        await this.applyFgStockAdjustment(tx, {
+          storeId: storeIdForRestock,
+          productItemId: item.productId,
+          qtyDelta: Number(item.quantity),
+          txnType: "SALES_RETURN",
+          returnNo: record.returnNo,
+          txnDateTime: returnDateObj,
+          remarks: `Sales Return from ${customerDisplayName} (${record.returnNo})`,
+          createdBy: _updatedBy,
+        });
+      }
 
       return record;
     });
