@@ -1221,7 +1221,7 @@ const QuotationForm: React.FC = () => {
             const currentQuotationId = idParam ? Number(idParam) : quotationIdRef.current;
 
             const payload: any = {
-                orderNo: data.quotationNo || undefined,
+                orderNo: data.quotationNo || previewQuotationNo,
                 orderDate: new Date(data.quotationDate).toISOString(),
                 sourceSalesOrderId: selectedPrevOrderId || undefined,
                 expectedCompletionDate: data.validUntil ? new Date(data.validUntil).toISOString() : undefined,

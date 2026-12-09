@@ -719,15 +719,18 @@ export const SalesReturnCreatePage: React.FC = () => {
         header: "Total",
         width: "120px",
         align: "right" as const,
-        editable: false,
-        render: (row: ReturnLineItem) => {
-          if (row.amount <= 0) return <span className="text-[13px] text-ink-subtle">—</span>;
-          return (
-            <div className="text-right pr-1">
-              <span className="text-emerald-500 text-[13px] font-bold">₹{row.amount.toFixed(2)}</span>
-            </div>
-          );
-        },
+        render: (row: ReturnLineItem) => (
+          <DecimalCell
+            value={row.amount}
+            showEmpty={!row.productId && row.amount <= 0}
+            onChange={(newTotal) => {
+              const newUnitPrice = row.quantity > 0 ? Math.round((newTotal / row.quantity) * 100) / 100 : 0;
+              updateLine(row.id, { amount: newTotal, unitPrice: newUnitPrice });
+            }}
+            className="w-full bg-transparent text-[13px] text-emerald-500 font-bold text-right outline-none border-none p-0 h-full"
+            placeholder="0.00"
+          />
+        ),
       },
     ];
   }, [availableSalesProducts, isEditMode, productAutocompleteOptions, buildComponents, getGradeName, recalcWeightAndPrice, updateLine, errors.lines]);
@@ -1421,7 +1424,7 @@ export const SalesReturnCreatePage: React.FC = () => {
   }
 
   return (
-    <div className="max-w-[1150px] xl:mr-auto">
+    <div className="w-full xl:mr-auto">
       <div className="bg-card rounded-2xl shadow-sm border border-line overflow-visible">
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-6 py-4 border-b border-line">
