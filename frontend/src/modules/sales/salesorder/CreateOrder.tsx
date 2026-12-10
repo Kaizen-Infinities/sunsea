@@ -1195,6 +1195,10 @@ const SalesOrderForm: React.FC = () => {
 
     // ─── Submit ──────────────────────────────────────────────────────
     const onSubmit = async (data: SalesOrderFormValues, action: "draft" | "quotation" | "order", options?: { preserveForm?: boolean }) => {
+        if (action !== "quotation" && limitExceeded !== false) {
+            toast.error(`${limitExceeded.message} Sales Order cannot be created.`);
+            return;
+        }
         setIsSubmitting(true);
         try {
             const expandedItems: { productId: number; quantity: number; salesProductId: number | null; unitPrice?: number }[] = [];
@@ -1459,6 +1463,10 @@ const SalesOrderForm: React.FC = () => {
     // ─── Wire save shortcut (after cleanEmptyRows / onSubmit are defined) ──
     handleSaveRef.current = () => {
         if (!isSubmitting) {
+            if (limitExceeded !== false) {
+                toast.error(`${limitExceeded.message} Sales Order cannot be created.`);
+                return;
+            }
             cleanEmptyRows();
             handleSubmit((data) => onSubmit(data as unknown as SalesOrderFormValues, "order"), onFormError)();
         }
@@ -1489,6 +1497,10 @@ const SalesOrderForm: React.FC = () => {
             handleOpenPrintPreview();
             return;
         }
+        if (limitExceeded !== false) {
+            toast.error(`${limitExceeded.message} Sales Order cannot be created.`);
+            return;
+        }
         cleanEmptyRows();
         handleSubmit((data) => onSubmit(data as unknown as SalesOrderFormValues, "order", { preserveForm: true }), onFormError)();
     };
@@ -1508,12 +1520,12 @@ const SalesOrderForm: React.FC = () => {
                 </div>
 
                 <form ref={formRef} onKeyDown={handleFormKeyDown} data-escape-guarded className="px-5 py-3 space-y-3" noValidate>
-                    {/* Credit limit warning */}
+                    {/* Credit limit block banner */}
                     {limitExceeded !== false && (
-                        <div className="bg-red-500/10 border-l-4 border-red-500 p-2 rounded-md flex items-start gap-2">
-                            <FaExclamationTriangle className="text-red-500 mt-0.5 flex-shrink-0 text-xs" />
-                            <p className="text-red-500 text-xs">
-                                Credit exceeded by <span className="font-bold">₹{limitExceeded.exceededBy.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</span>
+                        <div className="bg-red-500/10 border-l-4 border-red-500 p-2.5 rounded-md flex items-start gap-2">
+                            <FaExclamationTriangle className="text-red-500 mt-0.5 flex-shrink-0 text-sm" />
+                            <p className="text-red-500 text-xs font-semibold">
+                                {limitExceeded.message} Sales Order cannot be created.
                             </p>
                         </div>
                     )}
@@ -1723,9 +1735,9 @@ const SalesOrderForm: React.FC = () => {
                             <>
                                 <CustomButton text="Clear" variant="danger" onClick={() => { f2SavedRef.current = false; setSelectedRoleId(""); reset(isEditMode && editValuesRef.current ? editValuesRef.current : defaultValues); }} disabled={isSubmitting} />
                                 {(!targetId || preloadedOrder?.status === "DRAFT") && (
-                                    <CustomButton variant="secondary" text={isSubmitting ? "Saving..." : "Save as Draft"} type="button" onClick={() => { cleanEmptyRows(); handleSubmit((data) => onSubmit(data as unknown as SalesOrderFormValues, "draft"), onFormError)(); }} disabled={isSubmitting} />
+                                    <CustomButton variant="secondary" text={isSubmitting ? "Saving..." : "Save as Draft"} type="button" onClick={() => { cleanEmptyRows(); handleSubmit((data) => onSubmit(data as unknown as SalesOrderFormValues, "draft"), onFormError)(); }} disabled={isSubmitting || limitExceeded !== false} />
                                 )}
-                                <CustomButton text={isSubmitting ? "Saving..." : "Save Order"} type="button" onClick={() => { cleanEmptyRows(); handleSubmit((data) => onSubmit(data as unknown as SalesOrderFormValues, "order"), onFormError)(); }} disabled={isSubmitting} />
+                                <CustomButton text={isSubmitting ? "Saving..." : "Save Order"} type="button" onClick={() => { cleanEmptyRows(); handleSubmit((data) => onSubmit(data as unknown as SalesOrderFormValues, "order"), onFormError)(); }} disabled={isSubmitting || limitExceeded !== false} />
                             </>
                         )}
                     </div>

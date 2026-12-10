@@ -217,69 +217,70 @@ class VoucherPostingService {
         } catch { /* plain text */ }
       }
       const baseNetAmount = Number(g.netAmount || g.subtotal || g.grandTotal || g.totalAmount || 0);
-      const netAmountNum = baseNetAmount + sundryTotal; // Full invoice total including sundry
-      const totalCgst = Number(g.totalCgst || 0);
-      const totalSgst = Number(g.totalSgst || 0);
-      const totalIgst = Number(g.totalIgst || 0);
-      const totalGst = totalCgst + totalSgst + totalIgst;
+      const netTotalDec = new Prisma.Decimal(baseNetAmount + sundryTotal).toDecimalPlaces(2);
+      const cgstDec = new Prisma.Decimal(Number(g.totalCgst || 0)).toDecimalPlaces(2);
+      const sgstDec = new Prisma.Decimal(Number(g.totalSgst || 0)).toDecimalPlaces(2);
+      const igstDec = new Prisma.Decimal(Number(g.totalIgst || 0)).toDecimalPlaces(2);
+      const totalGstDec = cgstDec.plus(sgstDec).plus(igstDec);
 
       // Validation: Ensure total GST does not exceed the net invoice amount.
-      // If total GST > netAmountNum (due to inconsistent/corrupted source data), the purchase base
+      // If total GST > netTotalDec (due to inconsistent/corrupted source data), the purchase base
       // would be negative and posting a voucher would result in unbalanced debits and credits.
-      if (totalGst > netAmountNum) {
+      if (totalGstDec.gt(netTotalDec)) {
         console.error(
           `[Auto-Post Voucher Error] Inconsistent GST data on GRN Invoice ${grnInvoice.id}: ` +
-            `Total GST (${totalGst}) exceeds Net Amount (${netAmountNum}). Voucher posting aborted.`
+            `Total GST (${totalGstDec.toString()}) exceeds Net Amount (${netTotalDec.toString()}). Voucher posting aborted.`
         );
         return null;
       }
 
-      const purchaseBase = netAmountNum - totalGst;
+      // Compute base via Decimal subtraction so DB Decimal(14,2) debits and credits always tally to 0.00
+      const purchaseBaseDec = netTotalDec.minus(totalGstDec);
       const voucherNo = `PUR-${grnInvoice.grnNumber || grnInvoice.id.slice(-6)}`;
       const date = grnInvoice.grnDate || grnInvoice.createdAt;
 
       const journalItemsToCreate: any[] = [];
 
-      // Only include Purchase Ledger debit line if purchaseBase is strictly > 0 (avoid 0-amount lines when GST equals full total)
-      if (purchaseBase > 0) {
+      // Only include Purchase Ledger debit line if purchaseBaseDec is strictly > 0 (avoid 0-amount lines when GST equals full total)
+      if (purchaseBaseDec.gt(0)) {
         journalItemsToCreate.push({
           debitLedgerId: purchaseLedger.id,
-          debitAmount: new Prisma.Decimal(purchaseBase),
+          debitAmount: purchaseBaseDec,
           creditAmount: new Prisma.Decimal(0),
           narration: `Purchase of raw materials / goods (base excl. GST)`,
         });
       }
 
       // Add GST input credit entries if GST breakdown is available
-      if (totalCgst > 0 || totalSgst > 0 || totalIgst > 0) {
-        if (totalCgst > 0) {
+      if (cgstDec.gt(0) || sgstDec.gt(0) || igstDec.gt(0)) {
+        if (cgstDec.gt(0)) {
           const cgstRecLedger = await db.accountLedger.findUnique({ where: { code: "CGST-REC-001" } });
           if (cgstRecLedger) {
             journalItemsToCreate.push({
               debitLedgerId: cgstRecLedger.id,
-              debitAmount: new Prisma.Decimal(totalCgst),
+              debitAmount: cgstDec,
               creditAmount: new Prisma.Decimal(0),
               narration: `CGST Input Tax Credit`,
             });
           }
         }
-        if (totalSgst > 0) {
+        if (sgstDec.gt(0)) {
           const sgstRecLedger = await db.accountLedger.findUnique({ where: { code: "SGST-REC-001" } });
           if (sgstRecLedger) {
             journalItemsToCreate.push({
               debitLedgerId: sgstRecLedger.id,
-              debitAmount: new Prisma.Decimal(totalSgst),
+              debitAmount: sgstDec,
               creditAmount: new Prisma.Decimal(0),
               narration: `SGST Input Tax Credit`,
             });
           }
         }
-        if (totalIgst > 0) {
+        if (igstDec.gt(0)) {
           const igstRecLedger = await db.accountLedger.findUnique({ where: { code: "IGST-REC-001" } });
           if (igstRecLedger) {
             journalItemsToCreate.push({
               debitLedgerId: igstRecLedger.id,
-              debitAmount: new Prisma.Decimal(totalIgst),
+              debitAmount: igstDec,
               creditAmount: new Prisma.Decimal(0),
               narration: `IGST Input Tax Credit`,
             });
@@ -291,7 +292,7 @@ class VoucherPostingService {
       journalItemsToCreate.push({
         creditLedgerId: supplierLedger.id,
         debitAmount: new Prisma.Decimal(0),
-        creditAmount: new Prisma.Decimal(netAmountNum),
+        creditAmount: netTotalDec,
         narration: `Liability payable to ${grnInvoice.supplier.legalName}`,
       });
 
@@ -490,29 +491,29 @@ class VoucherPostingService {
 
     if (!voucher) {
       const grandTotalNum = Number(salesInvoice.grandTotal || salesInvoice.subTotal || 0);
-      const grandTotal = new Prisma.Decimal(grandTotalNum);
+      const grandTotal = new Prisma.Decimal(grandTotalNum).toDecimalPlaces(2);
       const voucherNo = `SLS-${salesInvoice.invoiceNo || salesInvoice.id.slice(-6)}`;
       const date = salesInvoice.invoiceDate || salesInvoice.createdAt;
 
-      // Sum GST components from line items
+      // Sum GST components from line items and round to 2 decimals before subtracting
       const items: any[] = (salesInvoice as any).items || [];
-      const totalCgst = items.reduce((s: number, i: any) => s + Number(i.cgstAmount || 0), 0);
-      const totalSgst = items.reduce((s: number, i: any) => s + Number(i.sgstAmount || 0), 0);
-      const totalIgst = items.reduce((s: number, i: any) => s + Number(i.igstAmount || 0), 0);
-      const totalGst = totalCgst + totalSgst + totalIgst;
+      const cgstDec = new Prisma.Decimal(items.reduce((s: number, i: any) => s + Number(i.cgstAmount || 0), 0)).toDecimalPlaces(2);
+      const sgstDec = new Prisma.Decimal(items.reduce((s: number, i: any) => s + Number(i.sgstAmount || 0), 0)).toDecimalPlaces(2);
+      const igstDec = new Prisma.Decimal(items.reduce((s: number, i: any) => s + Number(i.igstAmount || 0), 0)).toDecimalPlaces(2);
+      const totalGstDec = cgstDec.plus(sgstDec).plus(igstDec);
 
       // Validation: Ensure total GST does not exceed the grand total amount.
-      // If total GST > grandTotalNum (due to inconsistent/corrupted source data), the sales base
+      // If total GST > grandTotal (due to inconsistent/corrupted source data), the sales base
       // would be negative and posting a voucher would result in unbalanced debits and credits.
-      if (totalGst > grandTotalNum) {
+      if (totalGstDec.gt(grandTotal)) {
         console.error(
           `[Auto-Post Voucher Error] Inconsistent GST data on Sales Invoice ${salesInvoice.id}: ` +
-            `Total GST (${totalGst}) exceeds Grand Total (${grandTotalNum}). Voucher posting aborted.`
+            `Total GST (${totalGstDec.toString()}) exceeds Grand Total (${grandTotal.toString()}). Voucher posting aborted.`
         );
         return null;
       }
 
-      const salesBase = grandTotalNum - totalGst;
+      const salesBaseDec = grandTotal.minus(totalGstDec);
 
       const salesJournalItems: any[] = [
         // Debit Customer for full grand total
@@ -524,47 +525,47 @@ class VoucherPostingService {
         },
       ];
 
-      // Only include Sales Ledger credit line if salesBase is strictly > 0 (avoid 0-amount lines when GST equals full total)
-      if (salesBase > 0) {
+      // Only include Sales Ledger credit line if salesBaseDec is strictly > 0 (avoid 0-amount lines when GST equals full total)
+      if (salesBaseDec.gt(0)) {
         salesJournalItems.push({
           creditLedgerId: salesLedger.id,
           debitAmount: new Prisma.Decimal(0),
-          creditAmount: new Prisma.Decimal(salesBase),
+          creditAmount: salesBaseDec,
           narration: `Revenue credited to Sales Account`,
         });
       }
 
       // Credit GST liability ledgers if GST breakdown available
-      if (totalCgst > 0 || totalSgst > 0 || totalIgst > 0) {
-        if (totalCgst > 0) {
+      if (cgstDec.gt(0) || sgstDec.gt(0) || igstDec.gt(0)) {
+        if (cgstDec.gt(0)) {
           const cgstLiaLedger = await db.accountLedger.findUnique({ where: { code: "CGST-LIA-001" } });
           if (cgstLiaLedger) {
             salesJournalItems.push({
               creditLedgerId: cgstLiaLedger.id,
               debitAmount: new Prisma.Decimal(0),
-              creditAmount: new Prisma.Decimal(totalCgst),
+              creditAmount: cgstDec,
               narration: `CGST Output Tax Payable`,
             });
           }
         }
-        if (totalSgst > 0) {
+        if (sgstDec.gt(0)) {
           const sgstLiaLedger = await db.accountLedger.findUnique({ where: { code: "SGST-LIA-001" } });
           if (sgstLiaLedger) {
             salesJournalItems.push({
               creditLedgerId: sgstLiaLedger.id,
               debitAmount: new Prisma.Decimal(0),
-              creditAmount: new Prisma.Decimal(totalSgst),
+              creditAmount: sgstDec,
               narration: `SGST Output Tax Payable`,
             });
           }
         }
-        if (totalIgst > 0) {
+        if (igstDec.gt(0)) {
           const igstLiaLedger = await db.accountLedger.findUnique({ where: { code: "IGST-LIA-001" } });
           if (igstLiaLedger) {
             salesJournalItems.push({
               creditLedgerId: igstLiaLedger.id,
               debitAmount: new Prisma.Decimal(0),
-              creditAmount: new Prisma.Decimal(totalIgst),
+              creditAmount: igstDec,
               narration: `IGST Output Tax Payable`,
             });
           }

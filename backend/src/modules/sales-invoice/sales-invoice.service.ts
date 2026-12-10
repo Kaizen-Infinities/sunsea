@@ -3,6 +3,7 @@ import { prisma } from "../../config/prisma";
 import { ApiError } from "../../utils/ApiError";
 import { logAudit } from "../../utils/auditLog.util";
 import { CreateSalesInvoiceInput } from "./sales-invoice.validation";
+import creditCheckService from "../sales-order/creditCheckService";
 import crypto from "crypto";
 
 function serializeInvoice(invoice: any) {
@@ -142,6 +143,12 @@ class SalesInvoiceService {
     }
 
     const grandTotal = taxableAmount + taxTotal + chargeAdditions - chargeDeductions + billSundryTotal;
+
+    await creditCheckService.assertCreditLimitAllowed(
+      data.customerId,
+      grandTotal,
+      { context: "Sales Invoice" }
+    );
 
     const computedStatus = "CONFIRMED";
 
@@ -862,6 +869,15 @@ class SalesInvoiceService {
       }
 
       const grandTotal = updTaxableAmount + taxTotal + updChargeAdditions - updChargeDeductions + updBillSundryTotal;
+
+      await creditCheckService.assertCreditLimitAllowed(
+        data.customerId,
+        grandTotal,
+        {
+          originalAmount: existing.customerId === data.customerId ? Number(existing.grandTotal || 0) : 0,
+          context: "Sales Invoice",
+        }
+      );
 
       // Calculate opening balance for update (customer balance after reverting old invoice)
       let updOpeningBalance = 0;
