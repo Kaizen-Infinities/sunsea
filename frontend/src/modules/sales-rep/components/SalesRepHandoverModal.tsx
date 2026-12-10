@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { toast } from "react-toastify";
 import { ArrowRightLeft, Wallet, CheckCircle2, AlertCircle } from "lucide-react";
+import { getImageUrl } from "../../../utils/ImageUrls";
 import CommonModal from "../../../components/ui/Modal/CommonModal";
 import CustomButton from "../../../components/ui/Button/Button";
 import TextInput from "../../../components/form/TextInput/TextInput";
@@ -16,6 +17,16 @@ interface SalesRepHandoverModalProps {
   onSuccess?: () => void;
 }
 
+interface PendingChequeItem {
+  id: string;
+  entryDate: string;
+  customerName: string;
+  customerCode: string;
+  collectedAmount: number;
+  referenceNo?: string | null;
+  chequePhotoUrl?: string | null;
+}
+
 interface InHandBalanceData {
   salesRep: {
     id: string;
@@ -27,14 +38,19 @@ interface InHandBalanceData {
   totalCollected: number;
   totalHandedOver: number;
   inHandBalance: number;
+  cashAmount?: number;
+  cashCount?: number;
+  upiAmount?: number;
+  upiCount?: number;
+  chequeAmount?: number;
+  chequeCount?: number;
+  pendingCheques?: PendingChequeItem[];
 }
 
 const PAYMENT_MODE_OPTIONS = [
   { label: "UPI", value: "UPI" },
   { label: "Cash Handover", value: "Cash Handover" },
-  { label: "Bank Transfer (IMPS/NEFT)", value: "Bank Transfer (IMPS/NEFT)" },
   { label: "Cheque", value: "Cheque" },
-  { label: "Other", value: "Other" },
 ];
 
 export const SalesRepHandoverModal: React.FC<SalesRepHandoverModalProps> = ({
@@ -51,8 +67,10 @@ export const SalesRepHandoverModal: React.FC<SalesRepHandoverModalProps> = ({
   const [date, setDate] = useState(() => new Date().toISOString().split("T")[0]);
   const [amount, setAmount] = useState("");
   const [expenseAmount, setExpenseAmount] = useState("");
-  const [transferredTo, setTransferredTo] = useState("Sunsea Main Account");
+  const [transferredTo, setTransferredTo] = useState("");
   const [paymentMode, setPaymentMode] = useState("UPI");
+  const [referenceNo, setReferenceNo] = useState("");
+  const [selectedChequeIds, setSelectedChequeIds] = useState<string[]>([]);
   const [narration, setNarration] = useState("");
 
   const repId = salesRep?.id;
@@ -75,8 +93,10 @@ export const SalesRepHandoverModal: React.FC<SalesRepHandoverModalProps> = ({
       setDate(new Date().toISOString().split("T")[0]);
       setAmount("");
       setExpenseAmount("");
-      setTransferredTo("Sunsea Main Account");
+      setTransferredTo("");
       setPaymentMode("UPI");
+      setReferenceNo("");
+      setSelectedChequeIds([]);
       setNarration("");
       loadBalance();
     } else {
@@ -85,50 +105,88 @@ export const SalesRepHandoverModal: React.FC<SalesRepHandoverModalProps> = ({
   }, [show, repId, loadBalance]);
 
   const inHandBalance = balanceData?.inHandBalance ?? 0;
-  const isZeroBalance = inHandBalance <= 0;
+  const pendingCheques = balanceData?.pendingCheques ?? [];
+  const hasPendingCheques = pendingCheques.length > 0;
+  const isZeroBalance = inHandBalance <= 0 && !hasPendingCheques;
+  const isChequeMode = paymentMode === "Cheque";
 
-  const numTransfer = parseFloat(amount) || 0;
+  const selectedChequesTotal = pendingCheques
+    .filter((c) => selectedChequeIds.includes(c.id))
+    .reduce((sum, c) => sum + Number(c.collectedAmount || 0), 0);
+
+  const numTransfer = isChequeMode ? selectedChequesTotal : parseFloat(amount) || 0;
   const numExpense = parseFloat(expenseAmount) || 0;
+  const totalCashUpiDeduction = (isChequeMode ? 0 : numTransfer) + numExpense;
   const totalDeduction = numTransfer + numExpense;
-  const remainingInHand = Math.max(0, inHandBalance - totalDeduction);
+  const remainingInHand = Math.max(0, inHandBalance - totalCashUpiDeduction);
+
+  const handleToggleCheque = (cheque: PendingChequeItem) => {
+    setSelectedChequeIds((prev) => {
+      const next = prev.includes(cheque.id)
+        ? prev.filter((id) => id !== cheque.id)
+        : [...prev, cheque.id];
+      const refs = pendingCheques
+        .filter((c) => next.includes(c.id) && c.referenceNo)
+        .map((c) => c.referenceNo!.trim());
+      setReferenceNo(refs.join(", "));
+      return next;
+    });
+  };
 
   const handleSubmit = useCallback(async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!repId) return;
 
     if (isZeroBalance) {
-      toast.error("Cannot transfer. Current in-hand cash balance is ₹0.00");
+      toast.error("Cannot transfer. Both transferable (Cash + UPI) balance and pending cheques are ₹0.00");
       return;
     }
 
-    if (totalDeduction <= 0) {
-      toast.error("Please enter either a Transfer Amount or a Route Expense Amount greater than 0");
-      return;
+    if (isChequeMode) {
+      if (selectedChequeIds.length === 0 && numExpense <= 0) {
+        toast.error("Please select at least one Pending Cheque to hand over");
+        return;
+      }
+      if (selectedChequeIds.length > 0 && !transferredTo.trim()) {
+        toast.error("Please enter recipient / target account for cheque handover");
+        return;
+      }
+    } else {
+      if (totalCashUpiDeduction <= 0) {
+        toast.error("Please enter either a Transfer Amount or a Route Expense Amount greater than 0");
+        return;
+      }
     }
 
-    if (totalDeduction > inHandBalance) {
+    if (totalCashUpiDeduction > inHandBalance) {
       toast.error(
-        `Total deduction (₹${totalDeduction.toLocaleString("en-IN", { minimumFractionDigits: 2 })}) exceeds available in-hand cash balance (₹${inHandBalance.toLocaleString("en-IN", { minimumFractionDigits: 2 })})`
+        `Total Cash+UPI deduction (₹${totalCashUpiDeduction.toLocaleString("en-IN", { minimumFractionDigits: 2 })}) exceeds available transferable (Cash + UPI) balance (₹${inHandBalance.toLocaleString("en-IN", { minimumFractionDigits: 2 })})`
       );
       return;
     }
 
     if (numTransfer > 0 && !transferredTo.trim()) {
-      toast.error("Please enter recipient / target account for cash transfer");
+      toast.error("Please enter recipient / target account for transfer");
+      return;
+    }
+
+    if (!paymentMode) {
+      toast.error("Please select a Payment / Transfer Mode");
       return;
     }
 
     setSubmitting(true);
     try {
       const response = await salesRepService.recordHandover(repId, {
-        amount: numTransfer > 0 ? numTransfer : undefined,
+        amount: !isChequeMode && numTransfer > 0 ? numTransfer : undefined,
         expenseAmount: numExpense > 0 ? numExpense : undefined,
         date,
-        transferredTo: numTransfer > 0 ? transferredTo.trim() : undefined,
-        paymentMode: numTransfer > 0 ? paymentMode : undefined,
-        referenceNo: null,
+        transferredTo: transferredTo.trim() || undefined,
+        paymentMode,
+        referenceNo: referenceNo.trim() || null,
         remarks: narration.trim() || null,
         expenseRemarks: numExpense > 0 && narration.trim() ? narration.trim() : null,
+        chequeEntryIds: isChequeMode ? selectedChequeIds : undefined,
       });
 
       toast.success(response.message || "Recorded successfully!");
@@ -140,7 +198,7 @@ export const SalesRepHandoverModal: React.FC<SalesRepHandoverModalProps> = ({
     } finally {
       setSubmitting(false);
     }
-  }, [repId, isZeroBalance, totalDeduction, inHandBalance, numTransfer, numExpense, transferredTo, date, paymentMode, narration, onSuccess, onClose]);
+  }, [repId, isZeroBalance, isChequeMode, selectedChequeIds, totalCashUpiDeduction, inHandBalance, numTransfer, numExpense, transferredTo, date, paymentMode, referenceNo, narration, onSuccess, onClose]);
 
   // Support F2 shortcut to submit Handover & Expenses
   useEffect(() => {
@@ -213,7 +271,7 @@ export const SalesRepHandoverModal: React.FC<SalesRepHandoverModalProps> = ({
     >
       <div className="space-y-4 p-1">
         {/* Top Summary Balance Card (Flat, Clean, No Gradients) */}
-        <div className="bg-card-2 border border-line rounded-xl p-4 shadow-2xs">
+        <div className="bg-card-2 border border-line rounded-xl p-4 shadow-2xs space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
               <div className="w-11 h-11 rounded-xl bg-card text-emerald-600 dark:text-emerald-400 flex items-center justify-center font-bold text-lg border border-line shrink-0">
@@ -221,7 +279,7 @@ export const SalesRepHandoverModal: React.FC<SalesRepHandoverModalProps> = ({
               </div>
               <div>
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-                  Current In-Hand Cash Balance
+                  Transferable Balance (Cash + UPI)
                 </p>
                 <h3 className="text-2xl font-black tracking-tight text-ink font-mono mt-0.5">
                   {loadingBalance ? (
@@ -230,25 +288,76 @@ export const SalesRepHandoverModal: React.FC<SalesRepHandoverModalProps> = ({
                     `₹${inHandBalance.toLocaleString("en-IN", { minimumFractionDigits: 2 })}`
                   )}
                 </h3>
+                {!loadingBalance && balanceData && balanceData.totalHandedOver > 0 && (
+                  <p className="text-[10px] text-ink-subtle mt-0.5 font-mono">
+                    Ledger Collected ₹{balanceData.totalCollected.toLocaleString("en-IN", { minimumFractionDigits: 2 })} − Transferred/Exp ₹{balanceData.totalHandedOver.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                  </p>
+                )}
               </div>
             </div>
 
             {totalDeduction > 0 && (
               <div className="text-right border-l border-line-soft pl-4">
-                <span className="text-[11px] text-ink-subtle block">Remaining In-Hand</span>
+                <span className="text-[11px] text-ink-subtle block">Remaining Balance</span>
                 <span className={`text-base font-bold font-mono ${remainingInHand > 0 ? "text-ink" : "text-emerald-600 dark:text-emerald-400"}`}>
                   ₹{remainingInHand.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
                 </span>
               </div>
             )}
           </div>
+
+          {!loadingBalance && balanceData && (
+            <div className="grid grid-cols-3 gap-2 pt-3 border-t border-line-soft">
+              <div className="rounded-lg bg-card border border-line-soft px-3 py-2">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                    Cash Collected
+                  </span>
+                  <span className="text-[10px] font-mono font-bold px-1.5 py-0.2 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+                    {balanceData.cashCount ?? 0}
+                  </span>
+                </div>
+                <span className="font-mono text-sm font-black text-ink">
+                  ₹{Number(balanceData.cashAmount || 0).toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                </span>
+              </div>
+
+              <div className="rounded-lg bg-card border border-line-soft px-3 py-2">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-sky-700 dark:text-sky-400">
+                    UPI Collected
+                  </span>
+                  <span className="text-[10px] font-mono font-bold px-1.5 py-0.2 rounded bg-sky-500/15 text-sky-600 dark:text-sky-400">
+                    {balanceData.upiCount ?? 0} {(balanceData.upiCount ?? 0) === 1 ? "entry" : "entries"}
+                  </span>
+                </div>
+                <span className="font-mono text-sm font-black text-ink">
+                  ₹{Number(balanceData.upiAmount || 0).toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                </span>
+              </div>
+
+              <div className="rounded-lg bg-card border border-line-soft px-3 py-2">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400">
+                    Cheque (Pending)
+                  </span>
+                  <span className="text-[10px] font-mono font-bold px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400">
+                    {balanceData.chequeCount ?? 0} {(balanceData.chequeCount ?? 0) === 1 ? "chq" : "chqs"}
+                  </span>
+                </div>
+                <span className="font-mono text-sm font-black text-ink">
+                  ₹{Number(balanceData.chequeAmount || 0).toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                </span>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Warning if balance is 0 */}
         {!loadingBalance && isZeroBalance && (
           <div className="flex items-center gap-2 p-3 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-400 text-xs font-medium">
             <AlertCircle className="w-4 h-4 shrink-0" />
-            <span>Current in-hand cash balance is <strong>₹0.00</strong>. There is no cash in hand to transfer or deduct.</span>
+            <span>Current transferable (Cash + UPI) balance is <strong>₹0.00</strong>. There is no balance to transfer or deduct.</span>
           </div>
         )}
 
@@ -269,15 +378,18 @@ export const SalesRepHandoverModal: React.FC<SalesRepHandoverModalProps> = ({
 
             {/* Transfer Amount */}
             <TextInput
-              label="Transfer Amount (₹)"
+              label={isChequeMode ? "Selected Cheque Total (₹)" : "Transfer Amount (₹)"}
               name="amount"
               type="number"
               step="0.01"
-              max={inHandBalance > 0 ? inHandBalance : undefined}
-              placeholder={isZeroBalance ? "0.00" : `e.g. 1000`}
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              disabled={isZeroBalance}
+              max={!isChequeMode && inHandBalance > 0 ? inHandBalance : undefined}
+              placeholder={isZeroBalance ? "0.00" : isChequeMode ? "Select cheque(s) below" : "e.g. 1000"}
+              value={isChequeMode ? (selectedChequesTotal > 0 ? String(selectedChequesTotal) : "") : amount}
+              onChange={(e) => {
+                if (!isChequeMode) setAmount(e.target.value);
+              }}
+              required={numExpense <= 0}
+              disabled={isZeroBalance || isChequeMode}
             />
           </div>
 
@@ -302,7 +414,8 @@ export const SalesRepHandoverModal: React.FC<SalesRepHandoverModalProps> = ({
               placeholder="e.g. Sunsea Main Account, Office Admin..."
               value={transferredTo}
               onChange={(e) => setTransferredTo(e.target.value)}
-              disabled={isZeroBalance || numTransfer <= 0}
+              required
+              disabled={isZeroBalance}
             />
           </div>
 
@@ -313,9 +426,17 @@ export const SalesRepHandoverModal: React.FC<SalesRepHandoverModalProps> = ({
               name="paymentMode"
               value={paymentMode}
               options={PAYMENT_MODE_OPTIONS}
-              onChange={(e) => setPaymentMode(e.target.value)}
+              onChange={(e) => {
+                const mode = e.target.value;
+                setPaymentMode(mode);
+                if (mode !== "Cheque") {
+                  setSelectedChequeIds([]);
+                  setReferenceNo("");
+                }
+              }}
               noMargin
-              disabled={isZeroBalance || numTransfer <= 0}
+              required
+              disabled={isZeroBalance}
             />
 
             {/* Unified Narration / Remarks Field */}
@@ -328,6 +449,87 @@ export const SalesRepHandoverModal: React.FC<SalesRepHandoverModalProps> = ({
               disabled={isZeroBalance}
             />
           </div>
+
+          {/* Pending Cheques Picker when Payment Mode is Cheque */}
+          {isChequeMode && (
+            <div className="pt-2 space-y-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4">
+                <TextInput
+                  label="Cheque No / Reference No"
+                  name="referenceNo"
+                  placeholder="e.g. Chq #123456"
+                  value={referenceNo}
+                  onChange={(e) => setReferenceNo(e.target.value)}
+                  disabled={isZeroBalance}
+                />
+              </div>
+
+              <div className="rounded-xl border border-amber-500/25 bg-amber-500/5 p-3 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">
+                    Select Pending Cheque(s) to Hand Over ({pendingCheques.length})
+                  </span>
+                  {selectedChequeIds.length > 0 && (
+                    <span className="text-xs font-mono font-bold text-ink">
+                      Selected: ₹{selectedChequesTotal.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                    </span>
+                  )}
+                </div>
+
+                {pendingCheques.length === 0 ? (
+                  <p className="text-xs text-ink-subtle py-2">
+                    No pending cheques found for this Sales Rep.
+                  </p>
+                ) : (
+                  <div className="max-h-40 overflow-y-auto divide-y divide-line-soft rounded-lg border border-line-soft bg-card">
+                    {pendingCheques.map((chq) => {
+                      const checked = selectedChequeIds.includes(chq.id);
+                      return (
+                        <label
+                          key={chq.id}
+                          className={`flex items-center justify-between gap-3 px-3 py-2 text-xs cursor-pointer transition-colors ${
+                            checked ? "bg-amber-500/10" : "hover:bg-card-2/60"
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => handleToggleCheque(chq)}
+                              className="rounded border-line accent-amber-500 cursor-pointer"
+                            />
+                            <div className="min-w-0">
+                              <div className="font-semibold text-ink truncate">
+                                {chq.customerName}
+                              </div>
+                              <div className="text-[10px] font-mono text-ink-subtle flex items-center gap-2">
+                                <span>{chq.entryDate}</span>
+                                {chq.referenceNo && <span>• Chq: {chq.referenceNo}</span>}
+                                {chq.chequePhotoUrl && (
+                                  <a
+                                    href={getImageUrl(chq.chequePhotoUrl)}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    onClick={(e) => e.stopPropagation()}
+                                    className="text-amber-500 hover:underline font-sans font-semibold"
+                                  >
+                                    View Photo
+                                  </a>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                          <span className="font-mono font-bold text-amber-600 dark:text-amber-400 shrink-0">
+                            ₹{Number(chq.collectedAmount || 0).toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
         </form>
       </div>
     </CommonModal>

@@ -1326,6 +1326,9 @@ const SalesInvoiceForm: React.FC = () => {
     const errs: Record<string, string> = {};
     if (!customerId) errs.customerId = "Customer is required";
     if (!invoiceDate) errs.invoiceDate = "Invoice date is required";
+    if (limitExceeded !== false) {
+      errs.creditLimit = `${limitExceeded.message} Sales Invoice cannot be ${isEditMode ? "updated" : "created"}.`;
+    }
     const hasValidLine = lines.some((l) => l.itemId && l.qty > 0);
     if (!hasValidLine) errs.lines = "Add at least one item with quantity greater than 0";
     const lowStockMessages: string[] = [];
@@ -1378,7 +1381,7 @@ const SalesInvoiceForm: React.FC = () => {
     if (e) e.preventDefault();
     const validationErrs = getValidationErrors();
     if (Object.keys(validationErrs).length > 0) {
-      toast.error(validationErrs.lines || "Please fill all required fields.");
+      toast.error(validationErrs.creditLimit || validationErrs.lines || "Please fill all required fields.");
       setTimeout(() => {
         if (!customerId) {
           focusFieldByName("customerId");
@@ -2680,12 +2683,12 @@ const SalesInvoiceForm: React.FC = () => {
             {/* ── Full-width Form ── */}
             <div className="w-full space-y-2">
 
-              {/* Credit limit warning */}
+              {/* Credit limit block banner */}
               {limitExceeded !== false && (
-                <div className="bg-red-500/10 border-l-4 border-red-500 p-2 rounded-md flex items-start gap-2">
-                  <FaExclamationTriangle className="text-red-500 mt-0.5 flex-shrink-0 text-xs" />
-                  <p className="text-red-500 text-xs">
-                    Credit exceeded by <span className="font-bold">₹{(limitExceeded as any).exceededBy.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</span>
+                <div className="bg-red-500/10 border-l-4 border-red-500 p-2.5 rounded-md flex items-start gap-2">
+                  <FaExclamationTriangle className="text-red-500 mt-0.5 flex-shrink-0 text-sm" />
+                  <p className="text-red-500 text-xs font-semibold">
+                    {limitExceeded.message} Sales Invoice cannot be {isEditMode ? "updated" : "created"}.
                   </p>
                 </div>
               )}
@@ -3136,7 +3139,7 @@ const SalesInvoiceForm: React.FC = () => {
             text={saving ? "Saving..." : isEditMode ? "Update Invoice" : "Confirm Invoice"}
             icon={FaSave}
             type="submit"
-            disabled={saving}
+            disabled={saving || isLocked || limitExceeded !== false}
             variant="primary"
             onClick={(e) => handleSubmit(e, false)}
           />

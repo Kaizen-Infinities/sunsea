@@ -9,16 +9,16 @@ import {
 } from "react-icons/fa";
 import apiClient from "../../../../api/apiClient";
 import { useDetailCache } from "../../../../hooks/useDetailCache";
-import { useListCache } from "../../../../hooks/useListCache";
 import { usePageShortcuts } from "../../../../hooks/usePageShortcuts";
 import DatePickerCalendar from "../../../../components/ui/DatePickerCalendar/DatePickerCalendar";
 import { formatAmount } from "../../../../utils/pricingUtils";
-import { accountService, type AccountLedger } from "../../../../services/accountService";
 
 // ─── Types (backend response shape) ──────────────────────────────────
 interface BSItem {
+  ledgerId?: number;
   code: string;
   name: string;
+  primaryGroup?: string;
   group: string;
   balance: number;
 }
@@ -31,6 +31,7 @@ interface BalanceSheetData {
   totalLiabilities: number;
   totalEquity: number;
   totalLiabilitiesAndEquity: number;
+  netProfit?: number;
   isBalanced: boolean;
 }
 
@@ -84,6 +85,113 @@ const displayDate = (iso: string) => {
   if (!iso) return "";
   const [y, m, d] = iso.split("-");
   return `${d}-${m}-${y}`;
+};
+
+interface SubGroupSection {
+  group: string;
+  total: number;
+}
+interface PrimaryGroupSection {
+  primaryGroup: string;
+  total: number;
+  subGroups: SubGroupSection[];
+}
+
+const PRIMARY_ORDER_LEFT = ["Capital Account", "Loans (Liability)", "Current Liabilities"];
+const PRIMARY_ORDER_RIGHT = ["Fixed Assets", "Investments", "Current Assets"];
+const SUB_ORDER_LEFT = ["Capital A/c", "Duties & Taxes", "Sundry Creditors"];
+const SUB_ORDER_RIGHT = ["Bank Accounts", "Cash-in-hand", "Stock-in-hand", "Sundry Debtors", "Duties & Taxes (Input)"];
+
+const classifyClientSide = (
+  it: BSItem,
+  side: "ASSET" | "LIABILITY" | "EQUITY"
+): { primaryGroup: string; group: string } => {
+  const g = (it.group || "Others").trim();
+  const lower = g.toLowerCase();
+  if (it.primaryGroup) {
+    if (lower === "sales representatives" || lower === "sales rep settlements") {
+      return { primaryGroup: "Current Assets", group: "Cash-in-hand" };
+    }
+    return { primaryGroup: it.primaryGroup, group: g };
+  }
+  if (side === "EQUITY") {
+    return {
+      primaryGroup: "Capital Account",
+      group: lower === "equity" || lower === "opening balance equity" ? "Capital A/c" : g,
+    };
+  }
+  if (side === "LIABILITY") {
+    if (it.code === "CRED-001" || lower.includes("creditor")) {
+      return { primaryGroup: "Current Liabilities", group: "Sundry Creditors" };
+    }
+    if (lower.includes("tax") || lower.includes("duties") || lower.includes("gst")) {
+      return { primaryGroup: "Current Liabilities", group: "Duties & Taxes" };
+    }
+    if (lower.includes("loan") || lower.includes("borrow") || lower.includes("overdraft")) {
+      return { primaryGroup: "Loans (Liability)", group: g };
+    }
+    return { primaryGroup: "Current Liabilities", group: g };
+  }
+  if (it.code === "DEBT-001" || lower.includes("debtor")) {
+    return { primaryGroup: "Current Assets", group: "Sundry Debtors" };
+  }
+  if (lower.includes("bank")) {
+    return { primaryGroup: "Current Assets", group: "Bank Accounts" };
+  }
+  if (
+    lower === "cash in hand" ||
+    lower === "cash-in-hand" ||
+    lower === "sales representatives" ||
+    lower === "sales rep settlements"
+  ) {
+    return { primaryGroup: "Current Assets", group: "Cash-in-hand" };
+  }
+  if (lower.includes("stock") || lower.includes("inventory")) {
+    return { primaryGroup: "Current Assets", group: "Stock-in-hand" };
+  }
+  if (lower.includes("tax") || lower.includes("duties") || lower.includes("gst")) {
+    return { primaryGroup: "Current Assets", group: "Duties & Taxes (Input)" };
+  }
+  if (lower.includes("fixed") || lower.includes("machin") || lower.includes("furniture") || lower.includes("vehicle")) {
+    return { primaryGroup: "Fixed Assets", group: g };
+  }
+  if (lower.includes("invest")) {
+    return { primaryGroup: "Investments", group: g };
+  }
+  return { primaryGroup: "Current Assets", group: g };
+};
+
+const buildHierarchy = (
+  tagged: Array<{ item: BSItem; side: "ASSET" | "LIABILITY" | "EQUITY" }>,
+  primaryOrder: string[],
+  subOrder: string[]
+): PrimaryGroupSection[] => {
+  const pMap = new Map<string, Map<string, number>>();
+  for (const { item, side } of tagged) {
+    const { primaryGroup, group } = classifyClientSide(item, side);
+    if (!pMap.has(primaryGroup)) pMap.set(primaryGroup, new Map());
+    const sMap = pMap.get(primaryGroup)!;
+    sMap.set(group, (sMap.get(group) || 0) + item.balance);
+  }
+
+  const orderCmp = (order: string[]) => (a: string, b: string) => {
+    const ia = order.findIndex((x) => x.toLowerCase() === a.toLowerCase());
+    const ib = order.findIndex((x) => x.toLowerCase() === b.toLowerCase());
+    if (ia !== -1 && ib !== -1) return ia - ib;
+    if (ia !== -1) return -1;
+    if (ib !== -1) return 1;
+    return a.localeCompare(b);
+  };
+
+  return Array.from(pMap.entries())
+    .sort(([a], [b]) => orderCmp(primaryOrder)(a, b))
+    .map(([primaryGroup, sMap]) => {
+      const subGroups = Array.from(sMap.entries())
+        .sort(([a], [b]) => orderCmp(subOrder)(a, b))
+        .map(([group, total]) => ({ group, total }));
+      const total = subGroups.reduce((s, sg) => s + sg.total, 0);
+      return { primaryGroup, total, subGroups };
+    });
 };
 
 const BalanceSheetPage: React.FC = () => {
@@ -155,33 +263,27 @@ const BalanceSheetPage: React.FC = () => {
   // F5 = refresh (centralised via usePageShortcuts).
   usePageShortcuts({ onRefresh: refresh });
 
-  // ─── Ledger list (cached, socket-synced) — used to resolve a row's
-  //     ledger code → ledgerId so drill-down can jump into the correct
-  //     ledger statement without a second fetch. Same cacheKey as the
-  //     ledger statement / trial balance pages → instant hit. ───────────
   const navigate = useNavigate();
-  const ledgersFetcher = useCallback(async (_signal: AbortSignal) => {
-    const res = await accountService.fetchLedgers({ page: 1, limit: 1000 });
-    const list = res.ledgers || [];
-    return { data: list, total: list.length };
-  }, []);
-  const { data: ledgers } = useListCache<AccountLedger>({
-    cacheKey: "accounts:ledgers:all",
-    socketModule: "accountLedger",
-    fetcher: ledgersFetcher,
-  });
-  const ledgerByCode = useMemo(() => {
-    const m = new Map<string, AccountLedger>();
-    for (const l of ledgers) if (l.code) m.set(l.code, l);
-    return m;
-  }, [ledgers]);
 
-  // Drill into a specific account's ledger statement.
-  const drillItem = useCallback((code: string) => {
-    const l = ledgerByCode.get(code);
-    if (!l) return;
-    navigate(`/accounts/ledger-statement?fmt=std&mode=one&acc=${l.id}&from=${startDate}&to=${endDate}&step=options`);
-  }, [navigate, ledgerByCode, startDate, endDate]);
+  // Open dedicated table page for the selected group (or P&L report for Profit & Loss)
+  const openGroupPage = useCallback(
+    (groupName: string, scope: "primary" | "sub", isPnl: boolean) => {
+      if (isPnl) {
+        navigate("/accounts/profit-loss");
+        return;
+      }
+      const params = new URLSearchParams({
+        group: groupName,
+        scope,
+        from: startDate,
+        to: endDate,
+        showZero: options.showZeroBalance ? "Y" : "N",
+        scale: String(options.scaleFactor),
+      });
+      navigate(`/accounts/balance-sheet/group?${params.toString()}`);
+    },
+    [navigate, startDate, endDate, options.showZeroBalance, options.scaleFactor]
+  );
 
   // ─── Commit / Apply (F2) ────────────────────────────────────────────
   const commitOptions = useCallback(() => {
@@ -227,46 +329,47 @@ const BalanceSheetPage: React.FC = () => {
     // commitOptions/navigate are stable; refs handle the reactive state.
   }, [commitOptions, navigate]);
 
-  // ─── Derived T-format view (LIABILITIES + EQUITY on left, ASSETS on right) ──
-  const groupItems = (items: BSItem[]): Array<{ group: string; items: BSItem[]; groupTotal: number }> => {
-    const buckets: Record<string, BSItem[]> = {};
-    items.forEach((it) => {
-      const g = it.group || "Others";
-      if (!buckets[g]) buckets[g] = [];
-      buckets[g].push(it);
-    });
-    return Object.entries(buckets)
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([group, gitems]) => ({
-        group,
-        items: gitems.sort((a, b) => (a.name || "").localeCompare(b.name || "")),
-        groupTotal: gitems.reduce((s, i) => s + i.balance, 0),
-      }));
-  };
-
+  // ─── Derived Busy-style 2-level T-format view ─────────────────────────
   const view = useMemo(() => {
     if (!data) return null;
-    // Left side: liabilities + equity groups. Skip P/L for the period rows
-    // when that toggle is on (Busy: hides "Profit for the period" row).
-    let equityForLeft = data.equity;
-    if (options.skipPnlForPeriod) {
-      equityForLeft = data.equity.filter((it) =>
-        !/profit.*loss|net profit|net loss/i.test(it.name || "") && it.code !== "NET-PNL"
-      );
-    }
-    const leftGroups = [
-      ...groupItems(data.liabilities),
-      ...groupItems(equityForLeft),
-    ].sort((a, b) => a.group.localeCompare(b.group));
 
-    const rightGroups = groupItems(data.assets);
+    const isPnlItem = (it: BSItem) =>
+      it.code === "NET-PNL" || /profit.*loss|net profit|net loss/i.test(it.name || "");
 
-    const leftTotal = leftGroups.reduce((s, g) => s + g.groupTotal, 0);
-    const rightTotal = rightGroups.reduce((s, g) => s + g.groupTotal, 0);
+    const equityNonPnl = data.equity.filter((it) => !isPnlItem(it));
+    const pnlItems = options.skipPnlForPeriod ? [] : data.equity.filter(isPnlItem);
+    const netPnlBalance = options.skipPnlForPeriod
+      ? 0
+      : pnlItems.length > 0
+        ? pnlItems.reduce((s, i) => s + i.balance, 0)
+        : Number(data.netProfit || 0);
+
+    const leftSections = buildHierarchy(
+      [
+        ...equityNonPnl.map((item) => ({ item, side: "EQUITY" as const })),
+        ...data.liabilities.map((item) => ({ item, side: "LIABILITY" as const })),
+      ],
+      PRIMARY_ORDER_LEFT,
+      SUB_ORDER_LEFT
+    );
+
+    const rightSections = buildHierarchy(
+      data.assets.map((item) => ({ item, side: "ASSET" as const })),
+      PRIMARY_ORDER_RIGHT,
+      SUB_ORDER_RIGHT
+    );
+
+    const profitForPeriod = netPnlBalance > 0.005 ? netPnlBalance : 0;
+    const lossAdjusted = netPnlBalance < -0.005 ? Math.abs(netPnlBalance) : 0;
+
+    const leftTotal = leftSections.reduce((s, g) => s + g.total, 0) + profitForPeriod;
+    const rightTotal = rightSections.reduce((s, g) => s + g.total, 0) + lossAdjusted;
 
     return {
-      leftGroups,
-      rightGroups,
+      leftSections,
+      rightSections,
+      profitForPeriod,
+      lossAdjusted,
       leftTotal,
       rightTotal,
       isBalanced: Math.abs(leftTotal - rightTotal) < 0.01,
@@ -276,43 +379,90 @@ const BalanceSheetPage: React.FC = () => {
   // ─── Row navigation — column-aware ─────────────────────────────────
   // Down/Up walks WITHIN the current side; Left/Right jumps between the
   // LIABILITIES and ASSETS columns (matching Busy's T-format flow).
-  //   nav.side  = "L" or "R"
-  //   nav.idx   = row index within that side's flat rows
   type Side = "L" | "R";
   const [nav, setNav] = useState<{ side: Side; idx: number }>({ side: "L", idx: -1 });
   const navRef = useRef(nav);
   useEffect(() => { navRef.current = nav; }, [nav]);
 
-  // Per-side accordion: set of group names that are currently expanded.
-  const [expandedGroups, setExpandedGroups] = useState<{ L: Set<string>; R: Set<string> }>({
-    L: new Set(),
-    R: new Set(),
-  });
-  const toggleGroup = useCallback((side: Side, groupName: string) => {
-    setExpandedGroups(prev => {
-      const s = new Set(prev[side]);
-      if (s.has(groupName)) s.delete(groupName); else s.add(groupName);
-      return { ...prev, [side]: s };
-    });
-  }, []);
+  type FlatRow = {
+    kind: "pnl" | "primary" | "sub" | "spacer";
+    name: string;
+    balance: number;
+    pct: number | null;
+    scope?: "primary" | "sub";
+    isPnl?: boolean;
+    isLoss?: boolean;
+  };
 
-  // Build the per-side flat row lists (used for both keyboard bounds AND for
-  // rendering). Kept here (not inside the render) so length is available for
-  // key handlers without re-computing.
-  type FlatRow = { kind: "group" | "item"; name: string; balance: number; code?: string };
   const { leftRows, rightRows } = useMemo(() => {
     if (!view) return { leftRows: [] as FlatRow[], rightRows: [] as FlatRow[] };
-    const makeExpand = (side: Side) => (g: { group: string; items: BSItem[]; groupTotal: number }): FlatRow[] => [
-      { kind: "group", name: g.group, balance: g.groupTotal },
-      ...(options.showSecondLevelGroups && expandedGroups[side].has(g.group)
-        ? g.items.map((i) => ({ kind: "item" as const, name: i.name, balance: i.balance, code: i.code }))
-        : []),
-    ];
-    return {
-      leftRows: view.leftGroups.flatMap(makeExpand("L")),
-      rightRows: view.rightGroups.flatMap(makeExpand("R")),
+
+    const pctOf = (amt: number, total: number): number | null => {
+      if (Math.abs(total) < 0.01) return null;
+      return (amt / total) * 100;
     };
-  }, [view, options.showSecondLevelGroups, expandedGroups]);
+
+    const buildRows = (
+      sections: PrimaryGroupSection[],
+      sideTotal: number,
+      pnlRow: FlatRow | null
+    ): FlatRow[] => {
+      const out: FlatRow[] = [];
+      if (pnlRow) {
+        out.push(pnlRow);
+        out.push({ kind: "spacer", name: "", balance: 0, pct: null });
+      }
+      sections.forEach((sec, idx) => {
+        out.push({
+          kind: "primary",
+          name: sec.primaryGroup,
+          balance: sec.total,
+          pct: pctOf(sec.total, sideTotal),
+          scope: "primary",
+        });
+        if (options.showSecondLevelGroups) {
+          sec.subGroups.forEach((sub) => {
+            out.push({
+              kind: "sub",
+              name: sub.group,
+              balance: sub.total,
+              pct: pctOf(sub.total, sideTotal),
+              scope: "sub",
+            });
+          });
+        }
+        if (idx < sections.length - 1) {
+          out.push({ kind: "spacer", name: "", balance: 0, pct: null });
+        }
+      });
+      return out;
+    };
+
+    const leftPnl: FlatRow | null = options.skipPnlForPeriod
+      ? null
+      : {
+          kind: "pnl",
+          name: "Profit for the period",
+          balance: view.profitForPeriod,
+          pct: null,
+          isPnl: true,
+        };
+    const rightPnl: FlatRow | null = options.skipPnlForPeriod
+      ? null
+      : {
+          kind: "pnl",
+          name: "Profit/Loss Adjusted",
+          balance: view.lossAdjusted,
+          pct: null,
+          isPnl: true,
+          isLoss: view.lossAdjusted > 0,
+        };
+
+    return {
+      leftRows: buildRows(view.leftSections, view.leftTotal, leftPnl),
+      rightRows: buildRows(view.rightSections, view.rightTotal, rightPnl),
+    };
+  }, [view, options.showSecondLevelGroups, options.skipPnlForPeriod]);
 
   // Auto-select first row when table becomes visible.
   useEffect(() => {
@@ -337,54 +487,83 @@ const BalanceSheetPage: React.FC = () => {
       const cur = navRef.current;
       const sideRows = cur.side === "L" ? leftRows : rightRows;
       const maxIdx = sideRows.length - 1;
-      if (e.key === "ArrowDown") { e.preventDefault(); setNav({ ...cur, idx: Math.min(cur.idx + 1, maxIdx) }); }
-      else if (e.key === "ArrowUp") { e.preventDefault(); setNav({ ...cur, idx: Math.max(cur.idx - 1, 0) }); }
+      const nextInteractive = (rows: FlatRow[], start: number, dir: 1 | -1): number => {
+        let i = start;
+        while (i >= 0 && i < rows.length) {
+          if (rows[i].kind !== "spacer") return i;
+          i += dir;
+        }
+        return cur.idx;
+      };
+      const firstInteractive = (rows: FlatRow[]) => rows.findIndex((r) => r.kind !== "spacer");
+      const lastInteractive = (rows: FlatRow[]) => {
+        for (let i = rows.length - 1; i >= 0; i--) if (rows[i].kind !== "spacer") return i;
+        return -1;
+      };
+
+      if (e.key === "ArrowDown") { e.preventDefault(); setNav({ ...cur, idx: nextInteractive(sideRows, Math.min(cur.idx + 1, maxIdx), 1) }); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); setNav({ ...cur, idx: nextInteractive(sideRows, Math.max(cur.idx - 1, 0), -1) }); }
       else if (e.key === "ArrowRight" && cur.side === "L") {
         e.preventDefault();
-        setNav({ side: "R", idx: Math.min(cur.idx, rightRows.length - 1) });
+        const target = Math.min(cur.idx, rightRows.length - 1);
+        const valid = rightRows[target]?.kind !== "spacer" ? target : nextInteractive(rightRows, target, 1);
+        setNav({ side: "R", idx: valid });
       }
       else if (e.key === "ArrowLeft" && cur.side === "R") {
         e.preventDefault();
-        setNav({ side: "L", idx: Math.min(cur.idx, leftRows.length - 1) });
+        const target = Math.min(cur.idx, leftRows.length - 1);
+        const valid = leftRows[target]?.kind !== "spacer" ? target : nextInteractive(leftRows, target, 1);
+        setNav({ side: "L", idx: valid });
       }
-      else if (e.key === "Home") { e.preventDefault(); setNav({ ...cur, idx: 0 }); }
-      else if (e.key === "End") { e.preventDefault(); setNav({ ...cur, idx: maxIdx }); }
-      else if (e.key === "PageDown") { e.preventDefault(); setNav({ ...cur, idx: Math.min(cur.idx + 10, maxIdx) }); }
-      else if (e.key === "PageUp") { e.preventDefault(); setNav({ ...cur, idx: Math.max(cur.idx - 10, 0) }); }
+      else if (e.key === "Home") { e.preventDefault(); setNav({ ...cur, idx: Math.max(0, firstInteractive(sideRows)) }); }
+      else if (e.key === "End") { e.preventDefault(); setNav({ ...cur, idx: Math.max(0, lastInteractive(sideRows)) }); }
+      else if (e.key === "PageDown") { e.preventDefault(); setNav({ ...cur, idx: nextInteractive(sideRows, Math.min(cur.idx + 10, maxIdx), 1) }); }
+      else if (e.key === "PageUp") { e.preventDefault(); setNav({ ...cur, idx: nextInteractive(sideRows, Math.max(cur.idx - 10, 0), -1) }); }
       else if (e.key === "Enter" && cur.idx >= 0) {
         e.preventDefault();
         const row = (cur.side === "L" ? leftRows : rightRows)[cur.idx];
-        if (!row) return;
-        if (row.kind === "group") toggleGroup(cur.side, row.name);
-        else if (row.kind === "item" && row.code) drillItem(row.code);
+        if (!row || row.kind === "spacer") return;
+        openGroupPage(row.name, row.scope || "sub", !!row.isPnl);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [showOptionsDialog, leftRows, rightRows, toggleGroup, drillItem]);
+  }, [showOptionsDialog, leftRows, rightRows, openGroupPage]);
 
   // ─── Export / Print ─────────────────────────────────────────────────
   const handlePrint = () => window.print();
+  const csvCell = (val: string) => `"${val.replace(/"/g, '""')}"`;
   const exportCSV = () => {
     if (!view) return;
     const lines: string[][] = [];
-    lines.push(["Balance Sheet"]);
-    lines.push(["At the end of:", displayDate(endDate)]);
+    lines.push([csvCell("Balance Sheet")]);
+    lines.push([csvCell("At the end of:"), csvCell(displayDate(endDate))]);
     lines.push([]);
-    lines.push(["LIABILITIES", "Amount", "ASSETS", "Amount"]);
-    const maxRows = Math.max(view.leftGroups.length, view.rightGroups.length);
+    lines.push(["LIABILITIES", "Amount", "%", "ASSETS", "Amount", "%"].map(csvCell));
+    const maxRows = Math.max(leftRows.length, rightRows.length);
     for (let i = 0; i < maxRows; i++) {
-      const l = view.leftGroups[i];
-      const r = view.rightGroups[i];
+      const l = leftRows[i];
+      const r = rightRows[i];
+      const lLabel = l && l.kind !== "spacer" ? (l.kind === "sub" ? `  ${l.name}` : l.name) : "";
+      const rLabel = r && r.kind !== "spacer" ? (r.kind === "sub" ? `  ${r.name}` : r.name) : "";
       lines.push([
-        l ? l.group : "",
-        l ? formatAmount(l.groupTotal / options.scaleFactor) : "",
-        r ? r.group : "",
-        r ? formatAmount(r.groupTotal / options.scaleFactor) : "",
+        csvCell(lLabel),
+        l && l.kind !== "spacer" ? (l.balance / options.scaleFactor).toFixed(2) : "",
+        l?.pct != null ? `${l.pct.toFixed(2)}%` : "",
+        csvCell(rLabel),
+        r && r.kind !== "spacer" ? (r.balance / options.scaleFactor).toFixed(2) : "",
+        r?.pct != null ? `${r.pct.toFixed(2)}%` : "",
       ]);
     }
     lines.push([]);
-    lines.push(["Total", formatAmount(view.leftTotal / options.scaleFactor), "Total", formatAmount(view.rightTotal / options.scaleFactor)]);
+    lines.push([
+      csvCell("Total"),
+      (view.leftTotal / options.scaleFactor).toFixed(2),
+      "100.00%",
+      csvCell("Total"),
+      (view.rightTotal / options.scaleFactor).toFixed(2),
+      "100.00%",
+    ]);
     const csv = lines.map((r) => r.join(",")).join("\n");
     const blob = new Blob([csv], { type: "text/csv" });
     const url = URL.createObjectURL(blob);
@@ -476,79 +655,84 @@ const BalanceSheetPage: React.FC = () => {
               <table className="w-full text-left border-collapse table-fixed">
                 <thead className="sticky top-0 z-10">
                   <tr className="bg-head border-b-2 border-line">
-                    <th className="px-3 py-1 text-[13px] font-bold uppercase text-blue-600 border-r border-line w-[38%] bg-head" style={{ letterSpacing: "0.15em" }}>L I A B I L I T I E S</th>
-                    <th className="px-3 py-1 text-[13px] font-bold text-right text-ink border-r border-line w-[12%] bg-head">Amount ({options.scaleFactor === 1 ? "₹" : `₹ × ${options.scaleFactor}`})</th>
-                    <th className="px-3 py-1 text-[13px] font-bold uppercase text-blue-600 border-r border-line w-[38%] bg-head" style={{ letterSpacing: "0.15em" }}>A S S E T S</th>
-                    <th className="px-3 py-1 text-[13px] font-bold text-right text-ink w-[12%] bg-head">Amount ({options.scaleFactor === 1 ? "₹" : `₹ × ${options.scaleFactor}`})</th>
+                    <th className="px-3 py-1 text-[13px] font-bold uppercase text-blue-600 border-r border-line w-[33%] bg-head" style={{ letterSpacing: "0.15em" }}>L I A B I L I T I E S</th>
+                    <th className="px-3 py-1 text-[13px] font-bold text-right text-ink border-r border-line w-[17%] bg-head">Amount ({options.scaleFactor === 1 ? "₹" : `₹ × ${options.scaleFactor}`})</th>
+                    <th className="px-3 py-1 text-[13px] font-bold uppercase text-blue-600 border-r border-line w-[33%] bg-head" style={{ letterSpacing: "0.15em" }}>A S S E T S</th>
+                    <th className="px-3 py-1 text-[13px] font-bold text-right text-ink w-[17%] bg-head">Amount ({options.scaleFactor === 1 ? "₹" : `₹ × ${options.scaleFactor}`})</th>
                   </tr>
                 </thead>
                 <tbody>
                   {(() => {
-                    // Zip left & right rows for the T layout. leftRows /
-                    // rightRows are memoised at the component level (used by
-                    // both the render and the keyboard nav handler).
                     const maxLen = Math.max(leftRows.length, rightRows.length);
                     const rows: React.ReactElement[] = [];
+
+                    const renderAmountCell = (row: FlatRow, hl: boolean) => {
+                      const neg = row.balance < 0;
+                      const amtText = `${neg ? "-" : ""}${fmt(Math.abs(row.balance), options.scaleFactor)}`;
+                      const pctText = row.pct !== null ? ` (${row.pct.toFixed(2)}%)` : "";
+                      return (
+                        <span className="inline-flex items-baseline justify-end gap-1.5">
+                          <span>{amtText}</span>
+                          {pctText && (
+                            <span className={`text-[11px] font-normal ${hl ? "text-white/75" : "text-ink-subtle"}`}>
+                              {pctText}
+                            </span>
+                          )}
+                        </span>
+                      );
+                    };
+
+                    const rowTextClass = (row: FlatRow, hl: boolean) => {
+                      if (hl) return "bg-black text-white";
+                      if (row.kind === "pnl") {
+                        return row.isLoss ? "text-red-500 font-semibold" : "text-blue-500 font-semibold";
+                      }
+                      if (row.kind === "primary") return "text-blue-500 font-bold";
+                      return "text-ink font-medium";
+                    };
+
                     for (let i = 0; i < maxLen; i++) {
                       const L = leftRows[i];
                       const R = rightRows[i];
-                      const lHl = nav.side === "L" && nav.idx === i;
-                      const rHl = nav.side === "R" && nav.idx === i;
+                      const lActive = L && L.kind !== "spacer";
+                      const rActive = R && R.kind !== "spacer";
+                      const lHl = !!lActive && nav.side === "L" && nav.idx === i;
+                      const rHl = !!rActive && nav.side === "R" && nav.idx === i;
 
-                      const isLPnl = L && /profit.*loss|net profit|net loss/i.test(L.name);
-                      const lPnlClass = isLPnl
-                        ? (L!.balance >= 0 ? "text-emerald-600" : "text-red-600")
-                        : "text-ink";
-
-                      // Click: group header → expand/collapse; item → drill into ledger.
                       const onLClick = () => {
+                        if (!lActive) return;
                         setNav({ side: "L", idx: i });
-                        if (!L) return;
-                        if (L.kind === "group") toggleGroup("L", L.name);
-                        else if (L.kind === "item" && L.code) drillItem(L.code);
+                        openGroupPage(L.name, L.scope || "sub", !!L.isPnl);
                       };
-                      const onLDbl = onLClick;
                       const onRClick = () => {
+                        if (!rActive) return;
                         setNav({ side: "R", idx: i });
-                        if (!R) return;
-                        if (R.kind === "group") toggleGroup("R", R.name);
-                        else if (R.kind === "item" && R.code) drillItem(R.code);
+                        openGroupPage(R.name, R.scope || "sub", !!R.isPnl);
                       };
-                      const onRDbl = onRClick;
 
                       rows.push(
                         <tr key={`row-${i}`} className="border-b border-line-soft/60 hover:bg-card-2/40">
                           {/* LEFT SIDE */}
-                          {L ? (
+                          {lActive ? (
                             <>
                               <td
                                 data-bs-row={`L-${i}`}
                                 onClick={onLClick}
-                                onDoubleClick={onLDbl}
-                                title={L.kind === "group" ? (expandedGroups.L.has(L.name) ? "Click to collapse" : "Click to expand") : "Click to drill into ledger"}
-                                className={`px-3 py-0.5 text-[13px] border-r border-line-soft/50 cursor-pointer ${
-                                  L.kind === "group"
-                                    ? `font-bold uppercase ${isLPnl ? lPnlClass : "text-ink"}`
-                                    : "pl-6 text-ink-muted"
-                                } ${lHl ? "bg-black text-white" : ""}`}
+                                title={L.isPnl ? "Click to open Profit & Loss report" : `Click to view ${L.name} accounts table`}
+                                className={`py-1 text-[13px] border-r border-line-soft/50 cursor-pointer ${
+                                  L.kind === "sub" ? "pl-7 pr-3" : "px-3"
+                                } ${rowTextClass(L, lHl)}`}
                               >
-                                {L.kind === "group" && options.showSecondLevelGroups ? (
-                                  <span className="flex items-center gap-1.5">
-                                    <span className="text-[9px] opacity-60">{expandedGroups.L.has(L.name) ? "▼" : "▶"}</span>
-                                    {L.name}
-                                  </span>
-                                ) : L.name}
+                                <span className="flex items-center justify-between gap-2">
+                                  <span>{L.name}</span>
+                                  {L.kind !== "pnl" && <span className="text-[11px] opacity-40 font-normal">→</span>}
+                                </span>
                               </td>
                               <td
                                 onClick={onLClick}
-                                onDoubleClick={onLDbl}
-                                className={`px-3 py-0.5 text-[13px] text-right font-mono border-r border-line-soft/50 cursor-pointer ${
-                                  L.kind === "group" ? `font-bold ${lPnlClass}` : "text-ink-muted"
-                                } ${lHl ? "bg-black text-white" : ""}`}
+                                className={`px-3 py-1 text-[13px] text-right font-mono border-r border-line-soft/50 cursor-pointer ${rowTextClass(L, lHl)}`}
                               >
-                                {L.balance !== 0 && (
-                                  <>{L.balance < 0 && isLPnl ? "-" : ""}{fmt(Math.abs(L.balance), options.scaleFactor)}</>
-                                )}
+                                {renderAmountCell(L, lHl)}
                               </td>
                             </>
                           ) : (
@@ -558,39 +742,31 @@ const BalanceSheetPage: React.FC = () => {
                             </>
                           )}
                           {/* RIGHT SIDE */}
-                          {R ? (
+                          {rActive ? (
                             <>
                               <td
                                 data-bs-row={`R-${i}`}
                                 onClick={onRClick}
-                                onDoubleClick={onRDbl}
-                                title={R.kind === "group" ? (expandedGroups.R.has(R.name) ? "Click to collapse" : "Click to expand") : "Click to drill into ledger"}
-                                className={`px-3 py-0.5 text-[13px] border-r border-line-soft/50 cursor-pointer ${
-                                  R.kind === "group"
-                                    ? "font-bold uppercase text-ink"
-                                    : "pl-6 text-ink-muted"
-                                } ${rHl ? "bg-black text-white" : ""}`}
+                                title={R.isPnl ? "Click to open Profit & Loss report" : `Click to view ${R.name} accounts table`}
+                                className={`py-1 text-[13px] border-r border-line-soft/50 cursor-pointer ${
+                                  R.kind === "sub" ? "pl-7 pr-3" : "px-3"
+                                } ${rowTextClass(R, rHl)}`}
                               >
-                                {R.kind === "group" && options.showSecondLevelGroups ? (
-                                  <span className="flex items-center gap-1.5">
-                                    <span className="text-[9px] opacity-60">{expandedGroups.R.has(R.name) ? "▼" : "▶"}</span>
-                                    {R.name}
-                                  </span>
-                                ) : R.name}
+                                <span className="flex items-center justify-between gap-2">
+                                  <span>{R.name}</span>
+                                  {R.kind !== "pnl" && <span className="text-[11px] opacity-40 font-normal">→</span>}
+                                </span>
                               </td>
                               <td
                                 onClick={onRClick}
-                                onDoubleClick={onRDbl}
-                                className={`px-3 py-0.5 text-[13px] text-right font-mono cursor-pointer ${
-                                  R.kind === "group" ? "font-bold text-ink" : "text-ink-muted"
-                                } ${rHl ? "bg-black text-white" : ""}`}
+                                className={`px-3 py-1 text-[13px] text-right font-mono cursor-pointer ${rowTextClass(R, rHl)}`}
                               >
-                                {R.balance !== 0 && fmt(Math.abs(R.balance), options.scaleFactor)}
+                                {renderAmountCell(R, rHl)}
                               </td>
                             </>
                           ) : (
                             <>
-                              <td className="px-3 py-0.5">&nbsp;</td>
+                              <td className="px-3 py-0.5 border-r border-line-soft/50">&nbsp;</td>
                               <td className="px-3 py-0.5">&nbsp;</td>
                             </>
                           )}
@@ -639,7 +815,7 @@ const BalanceSheetPage: React.FC = () => {
 
               <div className="px-3 py-1 text-[13px] text-ink-subtle italic border-t border-line bg-card-2/40 flex items-center gap-3 shrink-0">
                 <span><kbd className="px-1 border border-line rounded bg-card">↑ ↓ ← →</kbd> nav</span>
-                <span><kbd className="px-1 border border-line rounded bg-card">Enter</kbd> expand / drill into ledger</span>
+                <span><kbd className="px-1 border border-line rounded bg-card">Enter</kbd> open group table</span>
                 <span><kbd className="px-1 border border-line rounded bg-card">Home / End</kbd> jump</span>
                 <span><kbd className="px-1 border border-line rounded bg-card">Esc</kbd> filters</span>
               </div>

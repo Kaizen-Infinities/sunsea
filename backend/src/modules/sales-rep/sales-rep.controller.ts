@@ -4,6 +4,7 @@ import { ApiResponse } from "../../utils/ApiResponse";
 import { ApiError } from "../../utils/ApiError";
 import { prisma } from "../../config/prisma";
 import { getIO } from "../../socket/socket";
+import { saveFile } from "../../services/storage";
 import salesRepService from "./sales-rep.service";
 import {
   createSalesRepSchema,
@@ -13,6 +14,7 @@ import {
   saveDailyEntriesSchema,
   recordHandoverSchema,
   createReminderSchema,
+  updateChequeStatusSchema,
 } from "./sales-rep.validation";
 
 async function getCompanyId(req: Request): Promise<string> {
@@ -175,12 +177,34 @@ export class SalesRepController {
     return res.status(200).json(new ApiResponse("My customers fetched", result));
   });
 
+  getCollectionEntries = asyncHandler(async (req: Request, res: Response) => {
+    const companyId = await getCompanyId(req);
+    const id = getParamId(req);
+    const paymentMode = typeof req.query.paymentMode === "string" ? req.query.paymentMode : undefined;
+    const result = await salesRepService.getCollectionEntries(companyId, id, paymentMode);
+    return res.status(200).json(new ApiResponse("Collection entries fetched successfully", result));
+  });
+
   getDailyEntries = asyncHandler(async (req: Request, res: Response) => {
     const companyId = await getCompanyId(req);
     const id = getParamId(req);
     const date = typeof req.query.date === "string" ? req.query.date : new Date().toISOString().split("T")[0];
     const result = await salesRepService.getDailyEntries(companyId, id, date);
     return res.status(200).json(new ApiResponse("Daily entries fetched successfully", result));
+  });
+
+  uploadChequePhoto = asyncHandler(async (req: Request, res: Response) => {
+    if (!req.file?.buffer) {
+      throw new ApiError(400, "Please upload a valid cheque photo (JPG, PNG, or WEBP)");
+    }
+    const ext = req.file.mimetype.split("/")[1] || "jpg";
+    const saved = await saveFile({
+      buffer: req.file.buffer,
+      originalName: req.file.originalname || `cheque-${Date.now()}.${ext}`,
+      mimetype: req.file.mimetype,
+      folder: "cheques",
+    });
+    return res.status(200).json(new ApiResponse("Cheque photo uploaded successfully", saved));
   });
 
   saveDailyEntries = asyncHandler(async (req: Request, res: Response) => {
@@ -245,6 +269,33 @@ export class SalesRepController {
       getIO().emit("salesRep:reminderResolved", { entryId });
     } catch {}
     return res.status(200).json(new ApiResponse("Reminder marked as resolved", result));
+  });
+
+  getChequeTransfers = asyncHandler(async (req: Request, res: Response) => {
+    const companyId = await getCompanyId(req);
+    const query = {
+      salesRepId: typeof req.query.salesRepId === "string" ? req.query.salesRepId : undefined,
+      status: typeof req.query.status === "string" ? req.query.status : undefined,
+      search: typeof req.query.search === "string" ? req.query.search : undefined,
+      startDate: typeof req.query.startDate === "string" ? req.query.startDate : undefined,
+      endDate: typeof req.query.endDate === "string" ? req.query.endDate : undefined,
+      page: req.query.page ? Number(req.query.page) : 1,
+      pageSize: req.query.pageSize ? Number(req.query.pageSize) : 25,
+    };
+    const result = await salesRepService.getChequeTransfers(companyId, query);
+    return res.status(200).json(new ApiResponse("Cheque transfers fetched successfully", result));
+  });
+
+  updateChequeStatus = asyncHandler(async (req: Request, res: Response) => {
+    const companyId = await getCompanyId(req);
+    const entryId = Array.isArray(req.params.entryId) ? req.params.entryId[0] : String(req.params.entryId);
+    const validated = updateChequeStatusSchema.parse(req.body);
+    const result = await salesRepService.updateChequeStatus(companyId, entryId, validated);
+    try {
+      getIO().emit("salesRep:chequeUpdated", { entryId, status: validated.status });
+      getIO().emit("salesRep:dailyEntryUpdated", { entryId });
+    } catch {}
+    return res.status(200).json(new ApiResponse("Cheque status updated successfully", result));
   });
 
   getInHandBalance = asyncHandler(async (req: Request, res: Response) => {

@@ -27,9 +27,13 @@ export interface SalesRep {
   updatedAt: string;
   employee?: SalesRepEmployee | null;
   allocatedCustomerCount?: number;
+  cashAmount?: number;
+  upiAmount?: number;
+  upiCount?: number;
   cashAndUpiAmount?: number;
   inHandBalance?: number;
   chequeAmount?: number;
+  chequeCount?: number;
   bankTransferAmount?: number;
   totalCollectedAmount?: number;
   ledgerId?: number | null;
@@ -96,6 +100,8 @@ export interface SalesRepDailyEntry {
   collectedAmount: number;
   paymentMode: PaymentMode;
   referenceNo?: string;
+  chequePhotoUrl?: string | null;
+  chequePhotoFileId?: string | null;
   promisedDate?: string | null;
   remarks?: string;
   status: string;
@@ -112,6 +118,8 @@ export interface DailyEntriesResponse {
   date: string;
   summary: {
     totalCollected: number;
+    cashAmount?: number;
+    upiAmount?: number;
     cashAndUpiAmount?: number;
     chequeAmount?: number;
     bankTransferAmount?: number;
@@ -134,6 +142,8 @@ export interface DailyEntryDraft {
   collectedAmount: number;
   paymentMode: PaymentMode;
   referenceNo?: string;
+  chequePhotoUrl?: string | null;
+  chequePhotoFileId?: string | null;
   promisedDate?: string;
   remarks?: string;
   status?: string;
@@ -147,4 +157,42 @@ export interface SalesRepReminder {
   paymentMode: PaymentMode;
   remarks?: string;
   customer?: AllocatedCustomer | null;
+}
+
+export type ChequeTransferStatus =
+  | "CHEQUE_PENDING"
+  | "CHEQUE_HANDED_OVER"
+  | "CHEQUE_APPROVED"
+  | "CHEQUE_REJECTED";
+
+export interface ChequeTransferEntry {
+  id: string;
+  entryDate: string;
+  salesRepId?: string | null;
+  salesRepCode: string;
+  salesRepName: string;
+  customerId: string;
+  customerCode: string;
+  customerName: string;
+  collectedAmount: number;
+  referenceNo?: string | null;
+  chequePhotoUrl?: string | null;
+  remarks?: string | null;
+  status: ChequeTransferStatus | string;
+}
+
+export interface ChequeTransfersResponse {
+  summary: {
+    totalCount: number;
+    totalAmount: number;
+    pendingCount: number;
+    pendingAmount: number;
+    handedOverCount: number;
+    handedOverAmount: number;
+    approvedCount: number;
+    approvedAmount: number;
+    rejectedCount: number;
+    rejectedAmount: number;
+  };
+  entries: ChequeTransferEntry[];
 }

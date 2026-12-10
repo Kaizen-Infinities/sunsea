@@ -39,7 +39,6 @@ interface PLData {
 // ─── Options (Busy filter parity — only the toggles that actually do something) ──
 type Options = {
   showSecondLevelGroups: boolean;
-  groupsAndAmountsInColumns: boolean;
   showZeroBalance: boolean;
   scaleFactor: 1 | 10 | 100 | 1000 | 10000 | 100000 | 10000000;
 };
@@ -54,7 +53,6 @@ const DEFAULT_END = isoDate(today);
 
 const DEFAULT_OPTIONS: Options = {
   showSecondLevelGroups: true,
-  groupsAndAmountsInColumns: true,
   showZeroBalance: false,
   scaleFactor: 1,
 };
@@ -95,18 +93,24 @@ const displayDate = (iso: string) => {
 // substring match) so a fresh company with "Direct Expenses", "Purchase
 // Accounts", etc. maps out of the box. Anything that doesn't match a
 // Trading category falls through to Indirect — safe default.
-const isTradingDr = (g: string) =>
-  /opening.*stock|stock.*opening|purchase|direct.*expens/i.test(g);
-const isTradingCr = (g: string) =>
-  /closing.*stock|stock.*closing|(^|\W)sales?(\W|$)|direct.*incom/i.test(g);
+const isSalesReturnAcct = (a: Pick<PLAccount, "code" | "name" | "group">) =>
+  a.code === "SRT-001" || /sales.*return/i.test(a.name || "") || /sales.*return/i.test(a.group || "");
+const isPurchaseReturnAcct = (a: Pick<PLAccount, "code" | "name" | "group">) =>
+  a.code === "PRT-001" || /purchase.*return/i.test(a.name || "") || /purchase.*return/i.test(a.group || "");
+
+const isTradingDrAcct = (a: Pick<PLAccount, "code" | "name" | "group">) =>
+  isPurchaseReturnAcct(a) || /opening.*stock|stock.*opening|purchase|direct.*expens/i.test(a.group || "");
+const isTradingCrAcct = (a: Pick<PLAccount, "code" | "name" | "group">) =>
+  isSalesReturnAcct(a) || /closing.*stock|stock.*closing|(^|\W)sales?(\W|$)|direct.*incom/i.test(a.group || "");
 
 // ─── Section groupings (Busy header labels) ─────────────────────────
-// Assign a canonical section header per bucketed ledger, so items collapse
-// under the standard labels the operator expects to see (PURCHASE,
-// DIRECT EXPENSES, INDIRECT EXP, SALES, etc.) rather than the raw group
-// names each ledger was created with.
-const canonSection = (g: string): string => {
-  const s = g || "Other";
+// Sales Return nets under SALES and Purchase Return nets under PURCHASE,
+// matching Tally/Busy Trading A/c conventions instead of showing negative
+// Direct Income / Direct Expenses.
+const canonSection = (a: Pick<PLAccount, "code" | "name" | "group">): string => {
+  const s = a.group || "Other";
+  if (isSalesReturnAcct(a)) return "SALES";
+  if (isPurchaseReturnAcct(a)) return "PURCHASE";
   if (/opening.*stock|stock.*opening/i.test(s)) return "Opening Stock";
   if (/purchase/i.test(s)) return "PURCHASE";
   if (/direct.*expens/i.test(s)) return "DIRECT EXPENSES";
@@ -172,14 +176,11 @@ const ProfitLossPage: React.FC = () => {
     socketModule: "voucher",
     fetcher,
   });
-// F5 = refresh (centralised via usePageShortcuts).  usePageShortcuts({ onRefresh: refresh });
+  usePageShortcuts({ onRefresh: refresh });
 
   // ─── Ledger list + drill helpers ────────────────────────────────
-  // Resolve a P&L row's account code → ledgerId so drill-down can jump
-  // into the exact ledger statement page. Sections navigate to the
-  // group ledger view; individual accounts to the one-ledger view.
   const navigate = useNavigate();
-  const ledgersFetcher = useCallback(async (_signal: AbortSignal) => {
+  const ledgersFetcher = useCallback(async () => {
     const res = await accountService.fetchLedgers({ page: 1, limit: 1000 });
     const list = res.ledgers || [];
     return { data: list, total: list.length };
@@ -197,7 +198,7 @@ const ProfitLossPage: React.FC = () => {
   const drillItem = useCallback((code: string) => {
     const l = ledgerByCode.get(code);
     if (!l) return;
-    navigate(`/accounts/ledger-statement?fmt=std&mode=one&acc=${l.id}&from=${startDate}&to=${endDate}&step=options`);
+    navigate(`/accounts/ledger-statement?fmt=std&mode=one&acc=${l.id}&from=${startDate}&to=${endDate}`);
   }, [navigate, ledgerByCode, startDate, endDate]);
 
   // ─── Commit / F2 / Esc ──────────────────────────────────────────
@@ -239,10 +240,10 @@ const ProfitLossPage: React.FC = () => {
   type Bucket = { section: string; items: PLAccount[]; total: number };
   const view = useMemo(() => {
     if (!data) return null;
-    const bucketBy = (items: PLAccount[], keyOf: (g: string) => string) => {
+    const bucketBy = (items: PLAccount[], keyOf: (a: PLAccount) => string) => {
       const map: Record<string, PLAccount[]> = {};
       for (const a of items) {
-        const k = keyOf(a.group);
+        const k = keyOf(a);
         if (!map[k]) map[k] = [];
         map[k].push(a);
       }
@@ -255,16 +256,16 @@ const ProfitLossPage: React.FC = () => {
         })) as Bucket[];
     };
 
-    // Split expense/income into Trading vs Indirect
-    const tradingDrAccts = data.expenseAccounts.filter((a) => isTradingDr(a.group));
-    const indirectExpAccts = data.expenseAccounts.filter((a) => !isTradingDr(a.group));
-    const tradingCrAccts = data.incomeAccounts.filter((a) => isTradingCr(a.group));
-    const indirectIncAccts = data.incomeAccounts.filter((a) => !isTradingCr(a.group));
+    // Split expense/income into Trading vs Indirect (Sales Return -> SALES, Purchase Return -> PURCHASE)
+    const tradingDrAccts = data.expenseAccounts.filter((a) => isTradingDrAcct(a));
+    const indirectExpAccts = data.expenseAccounts.filter((a) => !isTradingDrAcct(a));
+    const tradingCrAccts = data.incomeAccounts.filter((a) => isTradingCrAcct(a));
+    const indirectIncAccts = data.incomeAccounts.filter((a) => !isTradingCrAcct(a));
 
     const tradingDrGroups = bucketBy(tradingDrAccts, canonSection);
     const tradingCrGroups = bucketBy(tradingCrAccts, canonSection);
-    const indirectExpGroups = bucketBy(indirectExpAccts, (g) => (g || "INDIRECT EXP").toUpperCase());
-    const indirectIncGroups = bucketBy(indirectIncAccts, (g) => (g || "INDIRECT INCOME").toUpperCase());
+    const indirectExpGroups = bucketBy(indirectExpAccts, (a) => (a.group || "INDIRECT EXP").toUpperCase());
+    const indirectIncGroups = bucketBy(indirectIncAccts, (a) => (a.group || "INDIRECT INCOME").toUpperCase());
 
     const tradingDrTotal = tradingDrGroups.reduce((s, g) => s + g.total, 0);
     const tradingCrTotal = tradingCrGroups.reduce((s, g) => s + g.total, 0);
@@ -420,22 +421,23 @@ const ProfitLossPage: React.FC = () => {
 
   // ─── Print / Export ─────────────────────────────────────────────
   const handlePrint = () => window.print();
+  const csvCell = (val: string) => `"${val.replace(/"/g, '""')}"`;
   const exportCSV = () => {
     if (!view) return;
     const lines: string[][] = [];
-    lines.push(["Profit & Loss A/c"]);
-    lines.push(["For the period ending", displayDate(endDate)]);
+    lines.push([csvCell("Profit & Loss A/c")]);
+    lines.push([csvCell("For the period ending"), csvCell(displayDate(endDate))]);
     lines.push([]);
-    lines.push(["DEBIT (Rs.)", "Amount", "CREDIT (Rs.)", "Amount"]);
+    lines.push(["DEBIT (Rs.)", "Amount", "CREDIT (Rs.)", "Amount"].map(csvCell));
     const maxLen = Math.max(leftRows.length, rightRows.length);
     for (let i = 0; i < maxLen; i++) {
       const L = leftRows[i];
       const R = rightRows[i];
       lines.push([
-        L && L.kind !== "blank" ? L.name : "",
-        L && L.kind !== "blank" ? formatAmount(L.balance / options.scaleFactor) : "",
-        R && R.kind !== "blank" ? R.name : "",
-        R && R.kind !== "blank" ? formatAmount(R.balance / options.scaleFactor) : "",
+        csvCell(L && L.kind !== "blank" ? L.name : ""),
+        L && L.kind !== "blank" ? (L.balance / options.scaleFactor).toFixed(2) : "",
+        csvCell(R && R.kind !== "blank" ? R.name : ""),
+        R && R.kind !== "blank" ? (R.balance / options.scaleFactor).toFixed(2) : "",
       ]);
     }
     const csv = lines.map((r) => r.join(",")).join("\n");
@@ -599,7 +601,7 @@ const ProfitLossPage: React.FC = () => {
                                   onDoubleClick={onLDbl}
                                   className={`px-3 py-0.5 text-[13px] text-right font-mono border-r border-line-soft/50 ${lCursor} ${amtClassL(L)} ${lHl ? "bg-black text-white" : ""}`}
                                 >
-                                  {L.balance !== 0 && fmt(Math.abs(L.balance), options.scaleFactor)}
+                                  {L.balance !== 0 && `${L.balance < 0 ? "-" : ""}${fmt(Math.abs(L.balance), options.scaleFactor)}`}
                                 </td>
                               </>
                             ) : (
@@ -630,7 +632,7 @@ const ProfitLossPage: React.FC = () => {
                                   onDoubleClick={onRDbl}
                                   className={`px-3 py-0.5 text-[13px] text-right font-mono ${rCursor} ${amtClassR(R)} ${rHl ? "bg-black text-white" : ""}`}
                                 >
-                                  {R.balance !== 0 && fmt(Math.abs(R.balance), options.scaleFactor)}
+                                  {R.balance !== 0 && `${R.balance < 0 ? "-" : ""}${fmt(Math.abs(R.balance), options.scaleFactor)}`}
                                 </td>
                               </>
                             ) : (
@@ -710,7 +712,6 @@ const ProfitLossPage: React.FC = () => {
                 type Row = { key: keyof Options; label: string };
                 const rows: Row[] = [
                   { key: "showSecondLevelGroups", label: "Show Second Level Group Details" },
-                  { key: "groupsAndAmountsInColumns", label: "Show Groups and Amounts in separate columns" },
                   { key: "showZeroBalance", label: "Show Zero Balance Masters During Drill Down" },
                 ];
                 return rows.map((r) => (

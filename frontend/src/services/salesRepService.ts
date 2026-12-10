@@ -265,10 +265,51 @@ export const salesRepService = {
     return response.data?.data || response.data || [];
   },
 
+  fetchCollectionEntries: async (
+    id: string,
+    paymentMode?: string
+  ): Promise<{
+    salesRep: { id: string; repCode: string; fullName: string };
+    paymentMode: string;
+    totalAmount: number;
+    count: number;
+    entries: Array<{
+      id: string;
+      entryDate: string;
+      customerId: string;
+      customerCode: string;
+      customerName: string;
+      paymentMode: string;
+      collectedAmount: number;
+      referenceNo?: string | null;
+      chequePhotoUrl?: string | null;
+      remarks?: string | null;
+    }>;
+  }> => {
+    const response = await apiClient.get(`${config.salesRep.base}/${id}/collection-entries`, {
+      params: paymentMode ? { paymentMode } : undefined,
+    });
+    return response.data?.data || response.data;
+  },
+
   fetchDailyEntries: async (id: string, date: string): Promise<any> => {
     const response = await apiClient.get(`${config.salesRep.base}/${id}/daily-entries`, {
       params: { date },
     });
+    return response.data?.data || response.data;
+  },
+
+  uploadChequePhoto: async (
+    id: string,
+    file: File
+  ): Promise<{ url: string; fileId: string }> => {
+    const formData = new FormData();
+    formData.append("chequePhoto", file);
+    const response = await apiClient.post(
+      `${config.salesRep.base}/${id}/daily-entries/upload-cheque`,
+      formData,
+      { headers: { "Content-Type": "multipart/form-data" } }
+    );
     return response.data?.data || response.data;
   },
 
@@ -329,9 +370,34 @@ export const salesRepService = {
       referenceNo?: string | null;
       remarks?: string | null;
       expenseRemarks?: string | null;
+      chequeEntryIds?: string[];
     }
   ): Promise<any> => {
     const response = await apiClient.post(`${config.salesRep.base}/${id}/handovers`, payload);
+    return response.data?.data || response.data;
+  },
+
+  fetchChequeTransfers: async (params?: {
+    salesRepId?: string;
+    status?: string;
+    search?: string;
+    startDate?: string;
+    endDate?: string;
+    page?: number;
+    pageSize?: number;
+  }): Promise<any> => {
+    const response = await apiClient.get(`${config.salesRep.base}/cheques`, { params });
+    return response.data?.data || response.data;
+  },
+
+  updateChequeStatus: async (
+    entryId: string,
+    payload: {
+      status: "CHEQUE_PENDING" | "CHEQUE_HANDED_OVER" | "CHEQUE_APPROVED" | "CHEQUE_REJECTED";
+      remarks?: string | null;
+    }
+  ): Promise<any> => {
+    const response = await apiClient.put(`${config.salesRep.base}/cheques/${entryId}/status`, payload);
     return response.data?.data || response.data;
   },
 };

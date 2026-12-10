@@ -10,6 +10,8 @@ import CustomButton from "../../../components/ui/Button/Button";
 import SearchInput from "../../../components/ui/SearchInput/SearchInput";
 import CommonConfirmModal from "../../../components/ui/CommonConfirmModal/CommonConfirmModal";
 import CommonViewModal from "../../../components/ui/CommonViewModal/CommonViewModal";
+import CommonModal from "../../../components/ui/Modal/CommonModal";
+import { getImageUrl } from "../../../utils/ImageUrls";
 import { usePermission } from "../../../hooks/usePermission";
 import { useInfiniteList } from "../../../hooks/useInfiniteList";
 import { useTableKeyboardNav } from "../../../hooks/useTableKeyboardNav";
@@ -54,6 +56,57 @@ export const SalesRepListPage: React.FC = () => {
   // Cash Handover / Settlement Modal State
   const [selectedRepForHandover, setSelectedRepForHandover] = useState<SalesRep | null>(null);
   const [showHandoverModal, setShowHandoverModal] = useState(false);
+
+  // Payment Mode Collection Breakdown Popup State
+  const [breakdownModal, setBreakdownModal] = useState<{
+    show: boolean;
+    rep: SalesRep | null;
+    mode: "CASH" | "UPI" | "CHEQUE";
+    loading: boolean;
+    totalAmount: number;
+    entries: Array<{
+      id: string;
+      entryDate: string;
+      customerId: string;
+      customerCode: string;
+      customerName: string;
+      paymentMode: string;
+      collectedAmount: number;
+      referenceNo?: string | null;
+      chequePhotoUrl?: string | null;
+      remarks?: string | null;
+    }>;
+  }>({
+    show: false,
+    rep: null,
+    mode: "CASH",
+    loading: false,
+    totalAmount: 0,
+    entries: [],
+  });
+
+  const handleOpenBreakdown = async (rep: SalesRep, mode: "CASH" | "UPI" | "CHEQUE") => {
+    setBreakdownModal({
+      show: true,
+      rep,
+      mode,
+      loading: true,
+      totalAmount: 0,
+      entries: [],
+    });
+    try {
+      const res = await salesRepService.fetchCollectionEntries(rep.id, mode);
+      setBreakdownModal((prev) => ({
+        ...prev,
+        loading: false,
+        totalAmount: res.totalAmount || 0,
+        entries: res.entries || [],
+      }));
+    } catch {
+      toast.error("Failed to load collection breakdown");
+      setBreakdownModal((prev) => ({ ...prev, loading: false }));
+    }
+  };
 
   // CommonViewModal State
   const [selectedRepForView, setSelectedRepForView] = useState<SalesRep | null>(null);
@@ -257,8 +310,10 @@ export const SalesRepListPage: React.FC = () => {
       { header: "Region", accessor: (r: SalesRep) => r.region || "" },
       { header: "Assigned Areas", accessor: (r: SalesRep) => (r.assignedAreas || []).join(", ") },
       { header: "Allocated Customers", accessor: (r: SalesRep) => r.allocatedCustomerCount || 0 },
-      { header: "Total Cash (₹)", accessor: (r: SalesRep) => Number(r.cashAndUpiAmount ?? 0).toFixed(2) },
+      { header: "Cash In-Hand (₹)", accessor: (r: SalesRep) => Number(r.cashAmount ?? 0).toFixed(2) },
+      { header: "UPI (₹)", accessor: (r: SalesRep) => Number(r.upiAmount || 0).toFixed(2) },
       { header: "Cheque (₹)", accessor: (r: SalesRep) => Number(r.chequeAmount || 0).toFixed(2) },
+      { header: "Net Balance (₹)", accessor: (r: SalesRep) => Number(r.inHandBalance ?? 0).toFixed(2) },
       { header: "Bank Transfer (₹)", accessor: (r: SalesRep) => Number(r.bankTransferAmount || 0).toFixed(2) },
       { header: "Total Collected (₹)", accessor: (r: SalesRep) => Number(r.totalCollectedAmount || 0).toFixed(2) },
       { header: "Status", accessor: (r: SalesRep) => r.status },
@@ -268,21 +323,30 @@ export const SalesRepListPage: React.FC = () => {
 
   // Summary Metrics Across Loaded Sales Reps
   const summaryStats = useMemo(() => {
-    let cashAndUpi = 0;
+    let cash = 0;
+    let upi = 0;
+    let upiCount = 0;
     let cheque = 0;
+    let chequeCount = 0;
     let bankTransfer = 0;
     let totalCollected = 0;
 
     salesReps.forEach((r) => {
-      cashAndUpi += Number(r.cashAndUpiAmount ?? 0);
+      cash += Number(r.cashAmount ?? 0);
+      upi += Number(r.upiAmount || 0);
+      upiCount += Number(r.upiCount || 0);
       cheque += Number(r.chequeAmount || 0);
+      chequeCount += Number(r.chequeCount || 0);
       bankTransfer += Number(r.bankTransferAmount || 0);
       totalCollected += Number(r.totalCollectedAmount || 0);
     });
 
     return {
-      cashAndUpi,
+      cash,
+      upi,
+      upiCount,
       cheque,
+      chequeCount,
       bankTransfer,
       totalCollected,
     };
@@ -395,32 +459,94 @@ export const SalesRepListPage: React.FC = () => {
       },
     },
     {
-      header: "TOTAL CASH",
-      width: "minmax(130px, 1fr)",
+      header: "CASH IN-HAND",
+      width: "minmax(120px, 0.9fr)",
       align: "right",
       render: (rep) => {
-        const amt = Number(rep.cashAndUpiAmount ?? rep.inHandBalance ?? 0);
+        const amt = Number(rep.cashAmount ?? 0);
         return (
-          <span className="font-mono text-xs font-bold text-emerald-700 dark:text-emerald-400">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              handleOpenBreakdown(rep, "CASH");
+            }}
+            title="Click to view Cash collection entries"
+            className="font-mono text-xs font-bold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
+          >
+            ₹{amt.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+          </button>
+        );
+      },
+    },
+    {
+      header: "UPI",
+      width: "minmax(120px, 0.9fr)",
+      align: "right",
+      render: (rep) => {
+        const amt = Number(rep.upiAmount || 0);
+        const cnt = Number(rep.upiCount || 0);
+        return (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              handleOpenBreakdown(rep, "UPI");
+            }}
+            title="Click to view UPI collection entries"
+            className="inline-flex items-center justify-end gap-1.5 hover:underline cursor-pointer"
+          >
+            <span className="font-mono text-xs font-bold text-sky-700 dark:text-sky-400">
+              ₹{amt.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+            </span>
+            <span className="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-600 dark:text-sky-400">
+              {cnt}
+            </span>
+          </button>
+        );
+      },
+    },
+    {
+      header: "CHEQUE",
+      width: "minmax(120px, 0.9fr)",
+      align: "right",
+      render: (rep) => {
+        const amt = Number(rep.chequeAmount || 0);
+        const cnt = Number(rep.chequeCount || 0);
+        return (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              handleOpenBreakdown(rep, "CHEQUE");
+            }}
+            title="Click to view Cheque collection entries"
+            className="inline-flex items-center justify-end gap-1.5 hover:underline cursor-pointer"
+          >
+            <span className="font-mono text-xs font-bold text-amber-700 dark:text-amber-400">
+              ₹{amt.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+            </span>
+            <span className="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400">
+              {cnt}
+            </span>
+          </button>
+        );
+      },
+    },
+    {
+      header: "NET BALANCE",
+      width: "minmax(120px, 0.9fr)",
+      align: "right",
+      render: (rep) => {
+        const amt = Number(rep.inHandBalance ?? 0);
+        return (
+          <span className="font-mono text-xs font-bold text-ink">
             ₹{amt.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
           </span>
         );
       },
     },
     /*
-    {
-      header: "CHEQUE",
-      width: "minmax(110px, 0.9fr)",
-      align: "right",
-      render: (rep) => {
-        const amt = Number(rep.chequeAmount || 0);
-        return (
-          <span className="font-mono text-xs font-bold text-amber-700 dark:text-amber-400">
-            ₹{amt.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
-          </span>
-        );
-      },
-    },
     {
       header: "BANK TRANSFER",
       width: "minmax(120px, 0.95fr)",
@@ -526,15 +652,43 @@ export const SalesRepListPage: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 relative">
-            {/* Compact Total Cash (In-Hand) Metric Pill */}
+            {/* Compact Cash, UPI & Cheque Metric Pills */}
             <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-700 dark:text-emerald-400 shadow-2xs">
               <FaReceipt className="w-3.5 h-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
               <div className="flex items-baseline gap-1.5">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
-                  Total Cash:
+                  Cash:
                 </span>
                 <span className="text-xs sm:text-sm font-black font-mono">
-                  ₹{summaryStats.cashAndUpi.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                  ₹{summaryStats.cash.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-sky-500/10 border border-sky-500/25 text-sky-700 dark:text-sky-400 shadow-2xs">
+              <div className="flex items-baseline gap-1.5">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-sky-800 dark:text-sky-300">
+                  UPI:
+                </span>
+                <span className="text-xs sm:text-sm font-black font-mono">
+                  ₹{summaryStats.upi.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                </span>
+                <span className="text-[11px] font-mono font-bold px-1.5 py-0.2 rounded bg-sky-500/20 text-sky-700 dark:text-sky-300">
+                  {summaryStats.upiCount}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-amber-700 dark:text-amber-400 shadow-2xs">
+              <div className="flex items-baseline gap-1.5">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300">
+                  Cheque:
+                </span>
+                <span className="text-xs sm:text-sm font-black font-mono">
+                  ₹{summaryStats.cheque.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                </span>
+                <span className="text-[11px] font-mono font-bold px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-700 dark:text-amber-300">
+                  {summaryStats.chequeCount}
                 </span>
               </div>
             </div>
@@ -821,6 +975,106 @@ export const SalesRepListPage: React.FC = () => {
         confirmText={isDeleting ? "Deleting..." : "Delete"}
         confirmVariant="danger"
       />
+
+      {/* Payment Mode Collection Breakdown Modal */}
+      <CommonModal
+        show={breakdownModal.show}
+        onHide={() => setBreakdownModal((prev) => ({ ...prev, show: false }))}
+        title={
+          breakdownModal.rep
+            ? `${breakdownModal.rep.employee?.fullName || breakdownModal.rep.repCode} (${breakdownModal.rep.repCode}) — ${breakdownModal.mode} Collections`
+            : `${breakdownModal.mode} Collections`
+        }
+        maxWidth="3xl"
+        footer={
+          <div className="flex items-center justify-between w-full">
+            <div className="text-xs text-ink-muted">
+              Total Entries: <strong className="font-mono text-ink">{breakdownModal.entries.length}</strong>
+              <span className="mx-2 text-line-soft">|</span>
+              Total Amount:{" "}
+              <strong className="font-mono text-ink">
+                ₹{breakdownModal.totalAmount.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+              </strong>
+            </div>
+            <CustomButton
+              type="button"
+              variant="secondary"
+              size="sm"
+              text="Close"
+              onClick={() => setBreakdownModal((prev) => ({ ...prev, show: false }))}
+            />
+          </div>
+        }
+      >
+        {breakdownModal.loading ? (
+          <div className="py-10 text-center text-xs text-ink-subtle">Loading collections...</div>
+        ) : breakdownModal.entries.length === 0 ? (
+          <div className="py-10 text-center text-xs text-ink-subtle">
+            No {breakdownModal.mode} collection entries found for this Sales Rep.
+          </div>
+        ) : (
+          <div className="overflow-x-auto border border-line-soft rounded-xl">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-card-2 border-b border-line-soft text-[11px] uppercase tracking-wider text-ink-subtle">
+                  <th className="px-3 py-2.5 font-semibold">Date</th>
+                  <th className="px-3 py-2.5 font-semibold">Customer</th>
+                  <th className="px-3 py-2.5 font-semibold">Method</th>
+                  <th className="px-3 py-2.5 font-semibold text-right">Amount</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line-soft">
+                {breakdownModal.entries.map((entry) => (
+                  <tr key={entry.id} className="hover:bg-card-2/60 transition-colors">
+                    <td className="px-3 py-2.5 font-mono text-ink whitespace-nowrap">
+                      {entry.entryDate}
+                    </td>
+                    <td className="px-3 py-2.5">
+                      <div className="font-semibold text-ink">{entry.customerName}</div>
+                      {entry.customerCode && (
+                        <div className="text-[10px] font-mono text-ink-subtle">{entry.customerCode}</div>
+                      )}
+                    </td>
+                    <td className="px-3 py-2.5">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                            entry.paymentMode === "CASH"
+                              ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                              : entry.paymentMode === "UPI"
+                                ? "bg-sky-500/15 text-sky-600 dark:text-sky-400"
+                                : "bg-amber-500/15 text-amber-600 dark:text-amber-400"
+                          }`}
+                        >
+                          {entry.paymentMode}
+                        </span>
+                        {entry.referenceNo && (
+                          <span className="text-[11px] font-mono text-ink-subtle">
+                            Ref: {entry.referenceNo}
+                          </span>
+                        )}
+                        {entry.chequePhotoUrl && (
+                          <a
+                            href={getImageUrl(entry.chequePhotoUrl)}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-[11px] font-semibold text-amber-500 hover:underline"
+                          >
+                            View Photo
+                          </a>
+                        )}
+                      </div>
+                    </td>
+                    <td className="px-3 py-2.5 font-mono font-bold text-right text-ink whitespace-nowrap">
+                      ₹{entry.collectedAmount.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </CommonModal>
     </div>
   );
 };

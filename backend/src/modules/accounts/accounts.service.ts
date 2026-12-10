@@ -446,9 +446,13 @@ class AccountsService {
 
     const dateFilter: Prisma.VoucherWhereInput = {};
     if (options.startDate || options.endDate) {
+      const start = options.startDate ? new Date(options.startDate) : null;
+      if (start) start.setHours(0, 0, 0, 0);
+      const end = options.endDate ? new Date(options.endDate) : null;
+      if (end) end.setHours(23, 59, 59, 999);
       dateFilter.date = {
-        ...(options.startDate && { gte: new Date(options.startDate) }),
-        ...(options.endDate && { lte: new Date(options.endDate) }),
+        ...(start && { gte: start }),
+        ...(end && { lte: end }),
       };
     }
 
@@ -855,9 +859,13 @@ class AccountsService {
 
     const dateFilter: Prisma.VoucherWhereInput = {};
     if (options.startDate || options.endDate) {
+      const start = options.startDate ? new Date(options.startDate) : null;
+      if (start) start.setHours(0, 0, 0, 0);
+      const end = options.endDate ? new Date(options.endDate) : null;
+      if (end) end.setHours(23, 59, 59, 999);
       dateFilter.date = {
-        ...(options.startDate && { gte: new Date(options.startDate) }),
-        ...(options.endDate && { lte: new Date(options.endDate) }),
+        ...(start && { gte: start }),
+        ...(end && { lte: end }),
       };
     }
 
@@ -1216,12 +1224,93 @@ class AccountsService {
     // Always request full data from trial balance (no filtering there); we do our own here
     const trialBalance = await this.getTrialBalance({ asOnDate: options.asOnDate, showZeroBalance: true });
 
+    // Map every ledger to Busy-style 2-level Balance Sheet hierarchy (primaryGroup + sub-group).
+    // Sales Rep cash & settlement clearing ledgers roll into "Cash-in-hand" under "Current Assets".
+    const classifyBalanceSheetRow = (
+      type: LedgerType,
+      code: string,
+      rawGroup: string | null | undefined
+    ): { primaryGroup: string; group: string } => {
+      const g = (rawGroup || "Others").trim();
+      const lower = g.toLowerCase();
+
+      if (type === "EQUITY") {
+        const sub = lower === "equity" || lower === "opening balance equity" ? "Capital A/c" : g;
+        return { primaryGroup: "Capital Account", group: sub };
+      }
+
+      if (type === "LIABILITY") {
+        if (code === "CRED-001" || lower.includes("creditor")) {
+          return { primaryGroup: "Current Liabilities", group: "Sundry Creditors" };
+        }
+        if (lower.includes("tax") || lower.includes("duties") || lower.includes("gst") || lower.includes("tds") || lower.includes("tcs")) {
+          return { primaryGroup: "Current Liabilities", group: "Duties & Taxes" };
+        }
+        if (lower.includes("loan") || lower.includes("borrow") || lower.includes("overdraft") || lower.includes("bank od")) {
+          return { primaryGroup: "Loans (Liability)", group: g };
+        }
+        return {
+          primaryGroup: "Current Liabilities",
+          group: lower === "current liabilities" ? "Other Current Liabilities" : g,
+        };
+      }
+
+      // ASSET
+      if (code === "DEBT-001" || lower.includes("debtor")) {
+        return { primaryGroup: "Current Assets", group: "Sundry Debtors" };
+      }
+      if (lower.includes("bank")) {
+        return { primaryGroup: "Current Assets", group: "Bank Accounts" };
+      }
+      if (
+        lower === "cash in hand" ||
+        lower === "cash-in-hand" ||
+        lower === "sales representatives" ||
+        lower === "sales rep settlements"
+      ) {
+        return { primaryGroup: "Current Assets", group: "Cash-in-hand" };
+      }
+      if (lower.includes("stock") || lower.includes("inventory")) {
+        return { primaryGroup: "Current Assets", group: "Stock-in-hand" };
+      }
+      if (lower.includes("tax") || lower.includes("duties") || lower.includes("gst") || lower.includes("tds") || lower.includes("tcs")) {
+        return { primaryGroup: "Current Assets", group: "Duties & Taxes (Input)" };
+      }
+      if (
+        lower.includes("fixed") ||
+        lower.includes("machin") ||
+        lower.includes("furniture") ||
+        lower.includes("vehicle") ||
+        lower.includes("equipment") ||
+        lower.includes("building") ||
+        lower.includes("land") ||
+        lower.includes("computer")
+      ) {
+        return { primaryGroup: "Fixed Assets", group: g };
+      }
+      if (lower.includes("invest")) {
+        return { primaryGroup: "Investments", group: g };
+      }
+      return {
+        primaryGroup: "Current Assets",
+        group: lower === "current assets" ? "Other Current Assets" : g,
+      };
+    };
+
     let assets: any[] = [];
     let liabilities: any[] = [];
     let equity: any[] = [];
 
     for (const row of trialBalance.rows) {
-      const item = { code: row.code, name: row.name, group: row.group, balance: row.closingBalance };
+      const classified = classifyBalanceSheetRow(row.type, row.code, row.group);
+      const item = {
+        ledgerId: row.ledgerId,
+        code: row.code,
+        name: row.name,
+        primaryGroup: classified.primaryGroup,
+        group: classified.group,
+        balance: row.closingBalance,
+      };
       if (row.type === "ASSET") assets.push(item);
       else if (row.type === "LIABILITY") liabilities.push(item);
       else if (row.type === "EQUITY") equity.push(item);
@@ -1229,20 +1318,28 @@ class AccountsService {
 
     // Get P&L net profit up to asOnDate and add to equity
     const pnl = await this.getProfitAndLoss({ endDate: options.asOnDate });
-    if (pnl.netProfit !== 0) {
-      equity.push({ code: "NET-PNL", name: "Net Profit / (Loss)", group: "Profit & Loss", balance: pnl.netProfit });
+    if (Math.abs(pnl.netProfit) > 0.0001) {
+      equity.push({
+        code: "NET-PNL",
+        name: "Net Profit / (Loss)",
+        primaryGroup: "Profit & Loss",
+        group: "Profit & Loss",
+        balance: pnl.netProfit,
+      });
     }
 
-    // Apply zero balance filter (default: hide)
-    if (!options.showZeroBalance) {
-      assets = assets.filter((i) => Math.abs(i.balance) > 0.01);
-      liabilities = liabilities.filter((i) => Math.abs(i.balance) > 0.01);
-      equity = equity.filter((i) => Math.abs(i.balance) > 0.01);
-    }
-
+    // Always compute totals across ALL ledgers before hiding tiny/zero rows for display,
+    // otherwise dropping 0.01 residual balances creates an artificial Balance Sheet difference.
     const totalAssets = assets.reduce((s, a) => s + a.balance, 0);
     const totalLiabilities = liabilities.reduce((s, l) => s + l.balance, 0);
-    const totalEquity = equity.reduce((s, e) => s + e.balance, 0);
+    const totalEquity = equity.reduce((s, e) => e + e.balance, 0);
+
+    // Apply zero balance filter (default: hide zero rows)
+    if (!options.showZeroBalance) {
+      assets = assets.filter((i) => Math.abs(i.balance) >= 0.005);
+      liabilities = liabilities.filter((i) => Math.abs(i.balance) >= 0.005);
+      equity = equity.filter((i) => Math.abs(i.balance) >= 0.005);
+    }
 
     // Optional pre-grouped structure
     const groupSection = (items: any[]) => {
@@ -1272,6 +1369,7 @@ class AccountsService {
       totalLiabilities,
       totalEquity,
       totalLiabilitiesAndEquity: totalLiabilities + totalEquity,
+      netProfit: pnl.netProfit,
       isBalanced: Math.abs(totalAssets - (totalLiabilities + totalEquity)) < 0.01,
     };
   }
@@ -1285,9 +1383,13 @@ class AccountsService {
 
     const dateFilter: Prisma.VoucherWhereInput = {};
     if (options.startDate || options.endDate) {
+      const start = options.startDate ? new Date(options.startDate) : null;
+      if (start) start.setHours(0, 0, 0, 0);
+      const end = options.endDate ? new Date(options.endDate) : null;
+      if (end) end.setHours(23, 59, 59, 999);
       dateFilter.date = {
-        ...(options.startDate && { gte: new Date(options.startDate) }),
-        ...(options.endDate && { lte: new Date(options.endDate) }),
+        ...(start && { gte: start }),
+        ...(end && { lte: end }),
       };
     }
 
@@ -1355,17 +1457,19 @@ class AccountsService {
       }
     }
 
-    // Apply zero balance filter
+    // Compute totals before filtering out zero-balance display rows so tiny
+    // rounding balances don't cause Trial Balance / Balance Sheet drift.
+    const totalIncome = incomeAccounts.reduce((sum, a) => sum + a.netAmount, 0);
+    const totalExpense = expenseAccounts.reduce((sum, a) => sum + a.netAmount, 0);
+    const netProfit = totalIncome - totalExpense;
+
+    // Apply zero balance filter for display
     const filteredIncome = options.showZeroBalance
       ? incomeAccounts
-      : incomeAccounts.filter((a) => Math.abs(a.netAmount) > 0.01);
+      : incomeAccounts.filter((a) => Math.abs(a.netAmount) >= 0.005);
     const filteredExpense = options.showZeroBalance
       ? expenseAccounts
-      : expenseAccounts.filter((a) => Math.abs(a.netAmount) > 0.01);
-
-    const totalIncome = filteredIncome.reduce((sum, a) => sum + a.netAmount, 0);
-    const totalExpense = filteredExpense.reduce((sum, a) => sum + a.netAmount, 0);
-    const netProfit = totalIncome - totalExpense;
+      : expenseAccounts.filter((a) => Math.abs(a.netAmount) >= 0.005);
 
     return {
       startDate: options.startDate || null,

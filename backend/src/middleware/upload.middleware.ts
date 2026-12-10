@@ -39,3 +39,9 @@ export const uploadInvoiceImage = multer({
     fileFilter: invoiceFileFilter,
     limits: { fileSize: MAX_FILE_SIZE },
 });
+
+export const uploadChequePhoto = multer({
+    storage: multer.memoryStorage(),
+    fileFilter: imageFilter,
+    limits: { fileSize: MAX_FILE_SIZE },
+});

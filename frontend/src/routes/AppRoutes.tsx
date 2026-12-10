@@ -67,6 +67,7 @@ const SalesRepListPage = lazy(() => import("../modules/sales-rep/pages/SalesRepL
 const SalesRepFormPage = lazy(() => import("../modules/sales-rep/pages/SalesRepFormPage"));
 const SalesRepDailyLogPage = lazy(() => import("../modules/sales-rep/pages/SalesRepDailyLogPage"));
 const SalesRepRemindersPage = lazy(() => import("../modules/sales-rep/pages/SalesRepRemindersPage"));
+const SalesRepChequeTransfersPage = lazy(() => import("../modules/sales-rep/pages/SalesRepChequeTransfersPage"));
 
 const TelecallerDashboardPage = lazy(() => import("../modules/telecaller/pages/TelecallerDashboardPage"));
 const TelecallerListPage = lazy(() => import("../modules/telecaller/pages/TelecallerListPage"));
@@ -236,6 +237,7 @@ const ContraVoucherEditPage = lazy(() => import("../modules/accounts/pages/vouch
 const ContraVoucherModifyPickerPage = lazy(() => import("../modules/accounts/pages/vouchers/ContraVoucherModifyPickerPage"));
 const TrialBalancePage = lazy(() => import("../modules/accounts/pages/reports/TrialBalancePage"));
 const BalanceSheetPage = lazy(() => import("../modules/accounts/pages/reports/BalanceSheetPage"));
+const BalanceSheetGroupPage = lazy(() => import("../modules/accounts/pages/reports/BalanceSheetGroupPage"));
 const ProfitLossPage = lazy(() => import("../modules/accounts/pages/reports/ProfitLossPage"));
 
 const SalesReturnPage = lazy(() =>
@@ -391,6 +393,9 @@ const AppRoutes = () => {
                 <Route path="/sales-reps/reminders" element={<SalesRepRemindersPage />} />
                 <Route path="/sales-reps/:id/reminders" element={<SalesRepRemindersPage />} />
               </Route>
+              <Route element={<ProtectedRoute permission="sales-rep-daily-log.view" />}>
+                <Route path="/sales-reps/cheques" element={<SalesRepChequeTransfersPage />} />
+              </Route>
 
               {/* ---------- Telecaller Management ---------- */}
               <Route element={<ProtectedRoute permission="telecaller-dashboard.view" />}>
@@ -536,6 +541,7 @@ const AppRoutes = () => {
                 <Route path="/accounts/contra-entry" element={<ContraVoucherPage />} />
                 <Route path="/accounts/trial-balance" element={<TrialBalancePage />} />
                 <Route path="/accounts/balance-sheet" element={<BalanceSheetPage />} />
+                <Route path="/accounts/balance-sheet/group" element={<BalanceSheetGroupPage />} />
                 <Route path="/accounts/profit-loss" element={<ProfitLossPage />} />
               </Route>
 

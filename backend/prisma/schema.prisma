@@ -2521,9 +2521,11 @@ model SalesRepDailyEntry {
   customerId      String      @db.Uuid
   entryDate       DateTime    @db.Date
   
-  collectedAmount Decimal     @default(0) @db.Decimal(12, 2)
-  paymentMode     String      @default("CASH") @db.VarChar(30)
-  referenceNo     String?     @db.VarChar(100)
+  collectedAmount   Decimal     @default(0) @db.Decimal(12, 2)
+  paymentMode       String      @default("CASH") @db.VarChar(30)
+  referenceNo       String?     @db.VarChar(100)
+  chequePhotoUrl    String?     @db.Text
+  chequePhotoFileId String?     @db.VarChar(255)
   
   promisedDate    DateTime?   @db.Date
   remarks         String?     @db.Text

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from "react";
+import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   FaCheck,
@@ -11,6 +11,10 @@ import {
   FaMoneyCheckAlt,
   FaBook,
   FaMoneyBillWave,
+  FaCamera,
+  FaQrcode,
+  FaEye,
+  FaTimes,
 } from "react-icons/fa";
 import { toast } from "react-toastify";
 import CustomButton from "../../../components/ui/Button/Button";
@@ -23,6 +27,7 @@ import DatePickerCalendar from "../../../components/ui/DatePickerCalendar/DatePi
 import DecimalCell from "../../../components/form/DecimalCell/DecimalCell";
 import CommonLoader from "../../../components/ui/Loader/CommonLoader";
 import CommonConfirmModal from "../../../components/ui/CommonConfirmModal/CommonConfirmModal";
+import CommonModal from "../../../components/ui/Modal/CommonModal";
 import BusyItemsTable, {
   type BusyColumn,
 } from "../../../components/form/OrderItemsTable/BusyItemsTable";
@@ -30,6 +35,7 @@ import { usePermission } from "../../../hooks/usePermission";
 import { salesRepService } from "../../../services/salesRepService";
 import SalesRepHandoverModal from "../components/SalesRepHandoverModal";
 import { useSocket } from "../../../providers/SocketProvider";
+import { getImageUrl } from "../../../utils/ImageUrls";
 import type {
   SalesRep,
   AllocatedCustomer,
@@ -40,10 +46,8 @@ import type {
 
 const PAYMENT_MODE_OPTIONS: AutocompleteOption[] = [
   { value: "CASH", label: "Cash", selectedLabel: "Cash" },
-  // { value: "UPI", label: "UPI / QR", selectedLabel: "UPI / QR" },
-  // { value: "CHEQUE", label: "Cheque", selectedLabel: "Cheque" },
-  // { value: "BANK_TRANSFER", label: "Bank Transfer", selectedLabel: "Bank Transfer" },
-  // { value: "FOLLOWUP_ONLY", label: "Follow-up Only (₹0)", selectedLabel: "Follow-up Only (₹0)" },
+  { value: "UPI", label: "UPI / QR", selectedLabel: "UPI / QR" },
+  { value: "CHEQUE", label: "Cheque", selectedLabel: "Cheque" },
 ];
 
 const EMPTY_ROW: DailyEntryDraft = {
@@ -51,6 +55,8 @@ const EMPTY_ROW: DailyEntryDraft = {
   collectedAmount: 0,
   paymentMode: "CASH",
   referenceNo: "",
+  chequePhotoUrl: null,
+  chequePhotoFileId: null,
   promisedDate: "",
   remarks: "",
   status: "COMPLETED",
@@ -107,12 +113,17 @@ export const SalesRepDailyLogPage: React.FC = () => {
   const [entries, setEntries] = useState<DailyEntryDraft[]>([]);
   const [loadingEntries, setLoadingEntries] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const isSavingRef = useRef(false);
 
   // Delete modal state
   const [deleteConfirmIndex, setDeleteConfirmIndex] = useState<number | null>(null);
 
   // Cash Handover / Settlement Modal State
   const [showHandoverModal, setShowHandoverModal] = useState(false);
+
+  // Cheque Photo Upload & Preview State
+  const [uploadingRowIndex, setUploadingRowIndex] = useState<number | null>(null);
+  const [previewPhotoUrl, setPreviewPhotoUrl] = useState<string | null>(null);
 
   const { socket } = useSocket();
 
@@ -167,18 +178,22 @@ export const SalesRepDailyLogPage: React.FC = () => {
       const serverEntries: DailyEntryDraft[] = (res.entries || []).map((e: any) => {
         const custBal = Number(e.customer?.outstandingAmount || 0);
         const collectedAmt = Number(e.collectedAmount || 0);
+        const mode = (e.paymentMode || "CASH").toUpperCase();
+        const affectsLedger = mode !== "CHEQUE" && mode !== "FOLLOWUP_ONLY";
         return {
           id: e.id,
           customerId: e.customerId,
           customerCode: e.customer?.customerCode || "",
           customerName: e.customer?.firmName || e.customer?.displayName || "",
           outstandingAmount: custBal,
-          initialOutstanding: custBal + collectedAmt,
+          initialOutstanding: custBal + (affectsLedger ? collectedAmt : 0),
           ledgerId: e.customer?.ledgerId || null,
           city: e.customer?.city || "",
           collectedAmount: collectedAmt,
           paymentMode: e.paymentMode || "CASH",
           referenceNo: e.referenceNo || "",
+          chequePhotoUrl: e.chequePhotoUrl || null,
+          chequePhotoFileId: e.chequePhotoFileId || null,
           promisedDate: e.promisedDate || "",
           remarks: e.remarks || "",
           status: e.status || "COMPLETED",
@@ -338,7 +353,7 @@ export const SalesRepDailyLogPage: React.FC = () => {
     return salesReps.find((r) => r.id === selectedRepId);
   }, [salesReps, selectedRepId]);
 
-  // Summary Calculations (Cash only)
+  // Summary Calculations (Cash, UPI, Cheque)
   const cashAmount = useMemo(() => {
     return entries.reduce((acc, row) => {
       const mode = (row.paymentMode || "CASH").toUpperCase();
@@ -346,23 +361,41 @@ export const SalesRepDailyLogPage: React.FC = () => {
     }, 0);
   }, [entries]);
 
-  // const chequeAmount = useMemo(() => {
-  //   return entries.reduce((acc, row) => {
-  //     const mode = (row.paymentMode || "CASH").toUpperCase();
-  //     return mode === "CHEQUE" ? acc + (Number(row.collectedAmount) || 0) : acc;
-  //   }, 0);
-  // }, [entries]);
+  const upiStats = useMemo(() => {
+    return entries.reduce(
+      (acc, row) => {
+        const mode = (row.paymentMode || "CASH").toUpperCase();
+        const amt = Number(row.collectedAmount) || 0;
+        if (mode === "UPI") {
+          acc.amount += amt;
+          if (amt > 0) acc.count += 1;
+        }
+        return acc;
+      },
+      { amount: 0, count: 0 }
+    );
+  }, [entries]);
+  const upiAmount = upiStats.amount;
 
-  // const bankTransferAmount = useMemo(() => {
-  //   return entries.reduce((acc, row) => {
-  //     const mode = (row.paymentMode || "CASH").toUpperCase();
-  //     return mode === "BANK_TRANSFER" ? acc + (Number(row.collectedAmount) || 0) : acc;
-  //   }, 0);
-  // }, [entries]);
+  const chequeStats = useMemo(() => {
+    return entries.reduce(
+      (acc, row) => {
+        const mode = (row.paymentMode || "CASH").toUpperCase();
+        const amt = Number(row.collectedAmount) || 0;
+        if (mode === "CHEQUE") {
+          acc.amount += amt;
+          if (amt > 0) acc.count += 1;
+        }
+        return acc;
+      },
+      { amount: 0, count: 0 }
+    );
+  }, [entries]);
+  const chequeAmount = chequeStats.amount;
 
   const totalCollectedAmount = useMemo(() => {
-    return cashAmount;
-  }, [cashAmount]);
+    return cashAmount + upiAmount + chequeAmount;
+  }, [cashAmount, upiAmount, chequeAmount]);
 
   const activeVisitsCount = useMemo(() => {
     return entries.filter((row) => row.customerId && row.customerId.trim()).length;
@@ -457,6 +490,9 @@ export const SalesRepDailyLogPage: React.FC = () => {
 
   // Save Day Sheet
   const handleSaveSheet = async () => {
+    if (isSavingRef.current || isSubmitting) {
+      return;
+    }
     if (!canCreate && !canEdit) {
       toast.error("You do not have permission to save or create entries");
       return;
@@ -490,6 +526,23 @@ export const SalesRepDailyLogPage: React.FC = () => {
       return;
     }
 
+    const missingChequePhotoIdx = entries.findIndex(
+      (row) =>
+        row.customerId &&
+        row.customerId.trim() &&
+        row.paymentMode === "CHEQUE" &&
+        Number(row.collectedAmount || 0) > 0 &&
+        !row.chequePhotoUrl
+    );
+    if (missingChequePhotoIdx !== -1) {
+      const r = entries[missingChequePhotoIdx];
+      toast.error(
+        `Row ${missingChequePhotoIdx + 1}${r.customerName ? ` (${r.customerName})` : ""}: Please upload a cheque photo`
+      );
+      return;
+    }
+
+    isSavingRef.current = true;
     setIsSubmitting(true);
     try {
       const payload = {
@@ -500,6 +553,8 @@ export const SalesRepDailyLogPage: React.FC = () => {
           collectedAmount: Number(row.collectedAmount) || 0,
           paymentMode: row.paymentMode,
           referenceNo: row.referenceNo || null,
+          chequePhotoUrl: row.paymentMode === "CHEQUE" ? row.chequePhotoUrl || null : null,
+          chequePhotoFileId: row.paymentMode === "CHEQUE" ? row.chequePhotoFileId || null : null,
           promisedDate: row.promisedDate || null,
           remarks: row.remarks || null,
           status: row.status || "COMPLETED",
@@ -525,6 +580,7 @@ export const SalesRepDailyLogPage: React.FC = () => {
     } catch (err: any) {
       toast.error(err?.response?.data?.message || "Failed to save daily entries");
     } finally {
+      isSavingRef.current = false;
       setIsSubmitting(false);
     }
   };
@@ -532,24 +588,30 @@ export const SalesRepDailyLogPage: React.FC = () => {
   // Keyboard shortcuts: F2 and Ctrl+S to save Day Book sheet
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (showHandoverModal) return;
       if ((e.ctrlKey || e.metaKey) && (e.key === "s" || e.key === "S")) {
         e.preventDefault();
+        e.stopPropagation();
         handleSaveSheet();
       } else if (e.key === "F2") {
         e.preventDefault();
         e.stopPropagation();
+        e.stopImmediatePropagation?.();
         handleSaveSheet();
       }
     };
-    const handleSaveEvent = () => handleSaveSheet();
+    const handleSaveEvent = () => {
+      if (showHandoverModal) return;
+      handleSaveSheet();
+    };
 
-    window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("keydown", handleKeyDown, true);
     window.addEventListener("fkey-save", handleSaveEvent);
     return () => {
-      window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("keydown", handleKeyDown, true);
       window.removeEventListener("fkey-save", handleSaveEvent);
     };
-  }, [handleSaveSheet]);
+  }, [handleSaveSheet, showHandoverModal]);
 
   // ── BusyItemsTable Column Definitions ──────────────────────────────────
   const routeColumns: BusyColumn<DailyEntryDraft>[] = useMemo(() => {
@@ -616,18 +678,29 @@ export const SalesRepDailyLogPage: React.FC = () => {
           const cust = customerMap.get(row.customerId);
           const baseBal = Number(cust?.outstandingAmount ?? row.outstandingAmount ?? 0);
 
-          // Calculate total already saved in DB for this customer on this sheet (if any)
+          // Calculate total already saved in DB for this customer on this sheet (excluding CHEQUE, which doesn't affect customer ledger)
           const savedTotalForCustomer = entries.reduce(
-            (sum, e) => (e.id && e.customerId === row.customerId ? sum + Number(e.collectedAmount || 0) : sum),
+            (sum, e) =>
+              e.id &&
+              e.customerId === row.customerId &&
+              e.paymentMode !== "CHEQUE" &&
+              e.paymentMode !== "FOLLOWUP_ONLY"
+                ? sum + Number(e.collectedAmount || 0)
+                : sum,
             0
           );
           const customerStartingBal = baseBal + savedTotalForCustomer;
 
-          // Deduct collections from prior rows for this customer to get this row's opening balance
+          // Deduct ledger-affecting collections from prior rows for this customer to get this row's opening balance
           const priorCollectedForCust = entries
             .slice(0, index)
             .reduce(
-              (sum, prev) => (prev.customerId === row.customerId ? sum + Number(prev.collectedAmount || 0) : sum),
+              (sum, prev) =>
+                prev.customerId === row.customerId &&
+                prev.paymentMode !== "CHEQUE" &&
+                prev.paymentMode !== "FOLLOWUP_ONLY"
+                  ? sum + Number(prev.collectedAmount || 0)
+                  : sum,
               0
             );
 
@@ -700,6 +773,7 @@ export const SalesRepDailyLogPage: React.FC = () => {
                 update({
                   paymentMode: mode,
                   collectedAmount: mode === "FOLLOWUP_ONLY" ? 0 : row.collectedAmount,
+                  ...(mode !== "CHEQUE" ? { chequePhotoUrl: null, chequePhotoFileId: null } : {}),
                 });
               }}
             />
@@ -733,7 +807,7 @@ export const SalesRepDailyLogPage: React.FC = () => {
                   e.preventDefault();
                   e.stopPropagation();
                   const next = document.querySelector<HTMLElement>(
-                    `[data-r="${index}"][data-c="5"] input:not([disabled]), [data-r="${index}"][data-c="5"] [data-nav]:not([disabled]), [data-r="${index}"][data-c="6"] input:not([disabled])`
+                    `[data-r="${index}"][data-c="5"] [data-nav]:not([disabled]), [data-r="${index}"][data-c="6"] input:not([disabled]), [data-r="${index}"][data-c="6"] [data-nav]:not([disabled]), [data-r="${index}"][data-c="7"] input:not([disabled])`
                   );
                   if (next) {
                     next.focus();
@@ -743,7 +817,7 @@ export const SalesRepDailyLogPage: React.FC = () => {
                   e.preventDefault();
                   e.stopPropagation();
                   const next = document.querySelector<HTMLElement>(
-                    `[data-r="${index}"][data-c="5"] input:not([disabled]), [data-r="${index}"][data-c="5"] [data-nav]:not([disabled]), [data-r="${index}"][data-c="6"] input:not([disabled])`
+                    `[data-r="${index}"][data-c="5"] [data-nav]:not([disabled]), [data-r="${index}"][data-c="6"] input:not([disabled]), [data-r="${index}"][data-c="6"] [data-nav]:not([disabled]), [data-r="${index}"][data-c="7"] input:not([disabled])`
                   );
                   if (next) next.focus();
                 } else if (e.key === "ArrowLeft" && (e.currentTarget.selectionStart === 0 || isCash)) {
@@ -757,6 +831,161 @@ export const SalesRepDailyLogPage: React.FC = () => {
               }}
               className="w-full bg-transparent text-[12px] text-ink outline-none border-none p-0 disabled:opacity-30 disabled:cursor-not-allowed font-mono"
             />
+          );
+        },
+      },
+      {
+        key: "chequePhoto",
+        header: "Cheque Photo",
+        width: "145px",
+        align: "center",
+        render: (row, index, update) => {
+          const isCheque = row.paymentMode === "CHEQUE";
+          if (!isCheque) {
+            return <span className="text-xs text-ink-subtle">—</span>;
+          }
+
+          const editable = isRowEditable(row);
+          const isUploading = uploadingRowIndex === index;
+
+          const moveNextFromPhoto = () => {
+            const next = document.querySelector<HTMLElement>(
+              `[data-r="${index}"][data-c="6"] input:not([disabled]), [data-r="${index}"][data-c="6"] [data-nav]:not([disabled]), [data-r="${index}"][data-c="7"] input:not([disabled])`
+            );
+            if (next) {
+              next.focus();
+              try { (next as HTMLInputElement).select?.(); } catch {}
+            }
+          };
+
+          const movePrevFromPhoto = () => {
+            const prev = document.querySelector<HTMLElement>(
+              `[data-r="${index}"][data-c="4"] input:not([disabled]), [data-r="${index}"][data-c="3"] input:not([disabled]), [data-r="${index}"][data-c="3"] [data-nav]:not([disabled])`
+            );
+            if (prev) {
+              prev.focus();
+              try { (prev as HTMLInputElement).select?.(); } catch {}
+            }
+          };
+
+          if (row.chequePhotoUrl) {
+            return (
+              <div className="flex items-center justify-center gap-1.5">
+                <button
+                  type="button"
+                  data-nav
+                  onClick={() => setPreviewPhotoUrl(getImageUrl(row.chequePhotoUrl!))}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === "Tab" || e.key === "ArrowRight") {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      moveNextFromPhoto();
+                    } else if (e.key === " ") {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setPreviewPhotoUrl(getImageUrl(row.chequePhotoUrl!));
+                    } else if (e.key === "ArrowLeft") {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      movePrevFromPhoto();
+                    }
+                  }}
+                  title="View Cheque Photo (Space or Click to preview, Enter for next field)"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400 hover:bg-amber-500/25 text-[11px] font-semibold transition-colors focus:outline-none focus:ring-1 focus:ring-amber-500"
+                >
+                  <FaEye className="w-3 h-3" />
+                  <span>View</span>
+                </button>
+                {editable && (
+                  <button
+                    type="button"
+                    data-nav
+                    onClick={() => update({ chequePhotoUrl: null, chequePhotoFileId: null })}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === "Tab" || e.key === "ArrowRight") {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        moveNextFromPhoto();
+                      } else if (e.key === "ArrowLeft") {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        movePrevFromPhoto();
+                      }
+                    }}
+                    title="Remove Cheque Photo"
+                    className="p-1 rounded text-rose-500 hover:bg-rose-500/10 transition-colors focus:outline-none focus:ring-1 focus:ring-rose-500"
+                  >
+                    <FaTimes className="w-3 h-3" />
+                  </button>
+                )}
+              </div>
+            );
+          }
+
+          if (!editable) {
+            return <span className="text-[11px] text-ink-subtle">No photo</span>;
+          }
+
+          return (
+            <div className="flex items-center justify-center">
+              <button
+                type="button"
+                data-nav
+                data-enter-click
+                disabled={isUploading}
+                onClick={(e) => {
+                  e.currentTarget.parentElement
+                    ?.querySelector<HTMLInputElement>('input[type="file"]')
+                    ?.click();
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    // Let the native <button> activation fire onClick as a trusted user gesture to open the file dialog
+                    e.stopPropagation();
+                  } else if (e.key === "Tab" || e.key === "ArrowRight") {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    moveNextFromPhoto();
+                  } else if (e.key === "ArrowLeft") {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    movePrevFromPhoto();
+                  }
+                }}
+                className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1 rounded-md border border-dashed border-amber-500/50 bg-amber-500/10 text-amber-600 dark:text-amber-400 hover:bg-amber-500/20 text-[11px] font-semibold cursor-pointer transition-colors focus:outline-none focus:ring-1 focus:ring-amber-500 disabled:opacity-50"
+              >
+                <FaCamera className="w-3 h-3 shrink-0" />
+                <span>{isUploading ? "Uploading..." : "Upload"}</span>
+              </button>
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                className="sr-only"
+                tabIndex={-1}
+                disabled={isUploading}
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  if (!file || !selectedRepId) return;
+                  setUploadingRowIndex(index);
+                  try {
+                    const saved = await salesRepService.uploadChequePhoto(selectedRepId, file);
+                    update({ chequePhotoUrl: saved.url, chequePhotoFileId: saved.fileId });
+                    toast.success("Cheque photo uploaded");
+                    setTimeout(() => {
+                      const viewBtn = document.querySelector<HTMLElement>(
+                        `[data-r="${index}"][data-c="5"] [data-nav]:not([disabled])`
+                      );
+                      viewBtn?.focus();
+                    }, 50);
+                  } catch (err: any) {
+                    toast.error(err?.response?.data?.message || "Failed to upload cheque photo");
+                  } finally {
+                    setUploadingRowIndex(null);
+                  }
+                }}
+              />
+            </div>
           );
         },
       },
@@ -785,7 +1014,7 @@ export const SalesRepDailyLogPage: React.FC = () => {
                   e.preventDefault();
                   e.stopPropagation();
                   const next = document.querySelector<HTMLElement>(
-                    `[data-r="${index}"][data-c="6"] input:not([disabled]), [data-r="${index}"][data-c="6"] [data-nav]:not([disabled])`
+                    `[data-r="${index}"][data-c="7"] input:not([disabled]), [data-r="${index}"][data-c="7"] [data-nav]:not([disabled])`
                   );
                   if (next) {
                     next.focus();
@@ -798,7 +1027,7 @@ export const SalesRepDailyLogPage: React.FC = () => {
                   const prev = document.querySelector<HTMLElement>(
                     isCash
                       ? `[data-r="${index}"][data-c="3"] input:not([disabled]), [data-r="${index}"][data-c="2"] input:not([disabled])`
-                      : `[data-r="${index}"][data-c="4"] input:not([disabled]), [data-r="${index}"][data-c="3"] input:not([disabled])`
+                      : `[data-r="${index}"][data-c="5"] [data-nav]:not([disabled]), [data-r="${index}"][data-c="4"] input:not([disabled]), [data-r="${index}"][data-c="3"] input:not([disabled])`
                   );
                   if (prev) prev.focus();
                 }
@@ -857,7 +1086,7 @@ export const SalesRepDailyLogPage: React.FC = () => {
                   e.preventDefault();
                   e.stopPropagation();
                   const prev = document.querySelector<HTMLElement>(
-                    `[data-r="${index}"][data-c="5"] input:not([disabled]), [data-r="${index}"][data-c="5"] [data-nav]:not([disabled]), [data-r="${index}"][data-c="4"] input:not([disabled]), [data-r="${index}"][data-c="3"] input:not([disabled])`
+                    `[data-r="${index}"][data-c="6"] input:not([disabled]), [data-r="${index}"][data-c="6"] [data-nav]:not([disabled]), [data-r="${index}"][data-c="4"] input:not([disabled]), [data-r="${index}"][data-c="3"] input:not([disabled])`
                   );
                   if (prev) prev.focus();
                 }
@@ -1131,8 +1360,8 @@ export const SalesRepDailyLogPage: React.FC = () => {
           {/* Right Breakdown Metrics & Save */}
           <div className="flex flex-wrap items-center gap-3 sm:gap-4">
             {/* Unified Breakdown Segment Bar */}
-            <div className="flex flex-wrap items-center rounded-xl border border-line bg-card px-3 py-1.5 shadow-2xs">
-              {/* 1. Cash (Commented out)
+            <div className="flex flex-wrap items-center rounded-xl border border-line bg-card px-3 py-1.5 shadow-2xs divide-x divide-line">
+              {/* 1. Cash */}
               <div className="flex items-center gap-2 pr-3.5 py-0.5">
                 <div className="flex items-center justify-center w-6 h-6 rounded-md bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 shrink-0">
                   <FaWallet className="w-3 h-3" />
@@ -1146,42 +1375,45 @@ export const SalesRepDailyLogPage: React.FC = () => {
                   </span>
                 </div>
               </div>
-              */}
 
-              {/* 2. Cheque (Commented out)
+              {/* 2. UPI */}
               <div className="flex items-center gap-2 px-3.5 py-0.5">
+                <div className="flex items-center justify-center w-6 h-6 rounded-md bg-sky-500/15 text-sky-600 dark:text-sky-400 shrink-0">
+                  <FaQrcode className="w-3 h-3" />
+                </div>
+                <div className="flex flex-col">
+                  <span className="text-[10px] uppercase font-bold text-ink-subtle tracking-tight leading-tight flex items-center gap-1">
+                    <span>UPI</span>
+                    <span className="font-mono text-[9px] px-1 rounded bg-sky-500/15 text-sky-600 dark:text-sky-400">
+                      {upiStats.count}
+                    </span>
+                  </span>
+                  <span className="font-mono text-xs font-bold text-sky-700 dark:text-sky-400 leading-tight">
+                    ₹{upiAmount.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                  </span>
+                </div>
+              </div>
+
+              {/* 3. Cheque (Not added to Customer Ledger) */}
+              <div className="flex items-center gap-2 px-3.5 py-0.5" title="Cheque amounts are tracked here and do not update the Customer Ledger">
                 <div className="flex items-center justify-center w-6 h-6 rounded-md bg-amber-500/15 text-amber-600 dark:text-amber-400 shrink-0">
                   <FaMoneyCheckAlt className="w-3 h-3" />
                 </div>
                 <div className="flex flex-col">
-                  <span className="text-[10px] uppercase font-bold text-ink-subtle tracking-tight leading-tight">
-                    Cheque
+                  <span className="text-[10px] uppercase font-bold text-ink-subtle tracking-tight leading-tight flex items-center gap-1">
+                    <span>Cheque</span>
+                    <span className="font-mono text-[9px] px-1 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400">
+                      {chequeStats.count}
+                    </span>
                   </span>
                   <span className="font-mono text-xs font-bold text-amber-700 dark:text-amber-400 leading-tight">
                     ₹{chequeAmount.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
                   </span>
                 </div>
               </div>
-              */}
 
-              {/* 3. Main Bank Transfer (Commented out)
-              <div className="flex items-center gap-2 px-3.5 py-0.5">
-                <div className="flex items-center justify-center w-6 h-6 rounded-md bg-sky-500/15 text-sky-600 dark:text-sky-400 shrink-0">
-                  <FaUniversity className="w-3 h-3" />
-                </div>
-                <div className="flex flex-col">
-                  <span className="text-[10px] uppercase font-bold text-ink-subtle tracking-tight leading-tight">
-                    Bank Transfer
-                  </span>
-                  <span className="font-mono text-xs font-bold text-sky-700 dark:text-sky-400 leading-tight">
-                    ₹{bankTransferAmount.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
-                  </span>
-                </div>
-              </div>
-              */}
-
-              {/* Day Total Only */}
-              <div className="flex items-center gap-2 px-2 py-0.5">
+              {/* 4. Day Total */}
+              <div className="flex items-center gap-2 pl-3.5 pr-1 py-0.5">
                 <div className="flex flex-col text-right">
                   <span className="text-[10px] uppercase font-extrabold text-accent tracking-tight leading-tight">
                     Day Total
@@ -1228,6 +1460,33 @@ export const SalesRepDailyLogPage: React.FC = () => {
           loadDailyEntries();
         }}
       />
+
+      {/* Cheque Photo Preview Modal */}
+      <CommonModal
+        show={Boolean(previewPhotoUrl)}
+        onHide={() => setPreviewPhotoUrl(null)}
+        title="Cheque Photo"
+        maxWidth="3xl"
+        footer={
+          <CustomButton
+            type="button"
+            variant="secondary"
+            size="sm"
+            text="Close"
+            onClick={() => setPreviewPhotoUrl(null)}
+          />
+        }
+      >
+        {previewPhotoUrl && (
+          <div className="flex items-center justify-center max-h-[70vh] overflow-auto rounded-xl bg-black/15 p-2">
+            <img
+              src={previewPhotoUrl}
+              alt="Cheque Photo"
+              className="max-h-[66vh] w-auto object-contain rounded-lg"
+            />
+          </div>
+        )}
+      </CommonModal>
     </div>
   );
 };

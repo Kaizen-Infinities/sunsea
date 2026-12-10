@@ -233,16 +233,29 @@ const IndiaPhoneInput: React.FC<IndiaPhoneInputProps> = (props) => {
     const inputRef = useRef<HTMLInputElement>(null);
     const wasOpened = useRef(false);
 
-    // close dropdown on outside click
+    const commitDraftRef = useRef<() => boolean>(() => false);
+
+    // close dropdown on outside click (auto-commit valid 10-digit draft)
     useEffect(() => {
         const handleClickOutside = (e: MouseEvent) => {
             if (wrapperRef.current && !wrapperRef.current.contains(e.target as Node)) {
+                commitDraftRef.current();
+                setIsOpen(false);
+            }
+        };
+        const handleF2Capture = (e: KeyboardEvent) => {
+            if (e.key === 'F2' && isOpen) {
+                commitDraftRef.current();
                 setIsOpen(false);
             }
         };
         document.addEventListener('mousedown', handleClickOutside);
-        return () => document.removeEventListener('mousedown', handleClickOutside);
-    }, []);
+        window.addEventListener('keydown', handleF2Capture, true);
+        return () => {
+            document.removeEventListener('mousedown', handleClickOutside);
+            window.removeEventListener('keydown', handleF2Capture, true);
+        };
+    }, [isOpen]);
 
     // multi mode: auto-focus input when dropdown opens
     useEffect(() => {
@@ -373,6 +386,12 @@ const IndiaPhoneInput: React.FC<IndiaPhoneInputProps> = (props) => {
             setDraftValue('');
             setDraftError(null);
             return true;
+        };
+
+        commitDraftRef.current = () => {
+            const digits = draftValue.replace(/\D/g, '');
+            if (digits.length !== 10) return false;
+            return commitDraft();
         };
 
         const handleRemove = (idx: number) => {
