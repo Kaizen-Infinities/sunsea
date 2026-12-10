@@ -4,6 +4,7 @@ export const StorageFolder = [
   "employees",
   "suppliers",
   "invoices",
+  "cheques",
 ] as const;
 export type StorageFolder = (typeof StorageFolder)[number];
 

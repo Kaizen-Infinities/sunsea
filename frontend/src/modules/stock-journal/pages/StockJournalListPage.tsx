@@ -360,7 +360,7 @@ export const StockJournalListPage: React.FC = () => {
                 onClick={() => navigate("/inventory/stock-journal/create")}
               />
             )}
-            {canExport && (
+            {/* {canExport && (
               <CustomButton
                 variant="secondary"
                 size="sm"
@@ -368,7 +368,7 @@ export const StockJournalListPage: React.FC = () => {
                 text="Export Excel"
                 onClick={handleExport}
               />
-            )}
+            )} */}
           </div>
         </div>
 

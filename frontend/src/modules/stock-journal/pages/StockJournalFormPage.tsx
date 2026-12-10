@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { toast } from "react-toastify";
-import { FaSave, FaCheckCircle } from "react-icons/fa";
+import { FaSave, FaCheckCircle, FaPaste } from "react-icons/fa";
 import BackButton from "../../../components/ui/BackButton/BackButton";
 import CustomButton from "../../../components/ui/Button/Button";
 import TextInput from "../../../components/form/TextInput/TextInput";
@@ -19,6 +19,10 @@ import { storeService } from "../../../services/storeService";
 import { rawMaterialService } from "../../../services/rawMaterialService";
 import { productService } from "../../../services/productService";
 import { salesProductService } from "../../../services/salesProductService";
+import {
+  readStockJournalClipboard,
+  type StockJournalClipboardPayload,
+} from "../../../utils/stockJournalClipboard";
 import {
   STOCK_JOURNAL_TYPES,
   STOCK_JOURNAL_ITEM_TYPES,
@@ -60,6 +64,8 @@ export const StockJournalFormPage: React.FC = () => {
   const { id } = useParams<{ id?: string }>();
   const isEdit = Boolean(id);
   const formRef = useRef<HTMLDivElement>(null);
+  const destSectionRef = useRef<HTMLDivElement>(null);
+  const sourceSectionRef = useRef<HTMLDivElement>(null);
   const handleFormKeyDown = useFormKeyboardNav(formRef);
 
   const [loading, setLoading] = useState(true);
@@ -73,12 +79,29 @@ export const StockJournalFormPage: React.FC = () => {
   const [auditData, setAuditData] = useState<AuditData | null>(null);
 
   const [stores, setStores] = useState<any[]>([]);
+  const [fromStoreId, setFromStoreId] = useState("");
+  const [toStoreId, setToStoreId] = useState("");
   const [rawMaterials, setRawMaterials] = useState<any[]>([]);
   const [products, setProducts] = useState<any[]>([]);
   const [salesProducts, setSalesProducts] = useState<any[]>([]);
 
   const [sourceRows, setSourceRows] = useState<JournalSheetRow[]>([createEmptyRow()]);
   const [destRows, setDestRows] = useState<JournalSheetRow[]>([createEmptyRow()]);
+  const [clipboardData, setClipboardData] = useState<StockJournalClipboardPayload | null>(() =>
+    readStockJournalClipboard()
+  );
+
+  useEffect(() => {
+    const syncClipboard = () => setClipboardData(readStockJournalClipboard());
+    window.addEventListener("focus", syncClipboard);
+    window.addEventListener("storage", syncClipboard);
+    window.addEventListener("stock-journal-clipboard-updated", syncClipboard);
+    return () => {
+      window.removeEventListener("focus", syncClipboard);
+      window.removeEventListener("storage", syncClipboard);
+      window.removeEventListener("stock-journal-clipboard-updated", syncClipboard);
+    };
+  }, []);
 
   const isReadOnly = isEdit && status !== "DRAFT";
 
@@ -134,11 +157,17 @@ export const StockJournalFormPage: React.FC = () => {
 
           const src = (j.items || []).filter((i) => i.side === "SOURCE").map(mapRow);
           const dst = (j.items || []).filter((i) => i.side === "DESTINATION").map(mapRow);
-          setSourceRows(src.length > 0 ? src : [createEmptyRow(defStore)]);
-          setDestRows(dst.length > 0 ? dst : [createEmptyRow(defStore)]);
+          const loadedFromStore = src[0]?.storeId || defStore;
+          const loadedToStore = dst[0]?.storeId || defStore;
+          setFromStoreId(loadedFromStore);
+          setToStoreId(loadedToStore);
+          setSourceRows(src.length > 0 ? src : [createEmptyRow(loadedFromStore)]);
+          setDestRows(dst.length > 0 ? dst : [createEmptyRow(loadedToStore)]);
         } else {
           const nextNo = await stockJournalService.getNextNumber().catch(() => "");
           setJournalNo(nextNo);
+          setFromStoreId(defStore);
+          setToStoreId(defStore);
           setSourceRows([createEmptyRow(defStore)]);
           setDestRows([createEmptyRow(defStore)]);
         }
@@ -245,25 +274,6 @@ export const StockJournalFormPage: React.FC = () => {
         ),
       },
       {
-        key: "storeId",
-        header: sideLabel === "src" ? "From Store" : "To Store",
-        width: "190px",
-        render: (row, _idx, update) => (
-          <select
-            value={row.storeId}
-            disabled={isReadOnly}
-            onChange={(e) => update({ storeId: e.target.value })}
-            className="w-full bg-transparent text-[13px] text-ink outline-none border-none cursor-pointer h-full"
-          >
-            {storeOptions.map((opt) => (
-              <option key={opt.value} value={opt.value} className="bg-card text-ink">
-                {opt.label}
-              </option>
-            ))}
-          </select>
-        ),
-      },
-      {
         key: "quantity",
         header: "Qty",
         width: "90px",
@@ -349,19 +359,84 @@ export const StockJournalFormPage: React.FC = () => {
     [getItemOptions, resolveItemDefaults, storeOptions, isReadOnly]
   );
 
+  const handlePasteFromClipboard = useCallback(
+    (side: "DESTINATION" | "SOURCE") => {
+      const data = readStockJournalClipboard();
+      if (!data || data.items.length === 0) {
+        toast.warning("No copied Sales Return items found.");
+        return;
+      }
+
+      const activeStore =
+        data.storeId ||
+        (side === "DESTINATION" ? toStoreId : fromStoreId) ||
+        stores[0]?.storeId ||
+        "";
+
+      if (data.storeId) {
+        if (side === "DESTINATION") setToStoreId(data.storeId);
+        else setFromStoreId(data.storeId);
+      }
+      if (!narration.trim() && data.narration) {
+        setNarration(data.narration);
+      }
+
+      const mappedRows: JournalSheetRow[] = data.items.map((it) => {
+        let resolvedType: StockJournalItemType = it.itemType;
+        if (
+          resolvedType === "FINISHED_GOOD" &&
+          !products.some((p) => String(p.id) === String(it.itemId)) &&
+          salesProducts.some((sp) => String(sp.id) === String(it.itemId))
+        ) {
+          resolvedType = "SALES_PRODUCT";
+        }
+        const defs = resolveItemDefaults(resolvedType, it.itemId);
+        return {
+          itemType: resolvedType,
+          itemId: it.itemId,
+          storeId: activeStore,
+          quantity: it.quantity,
+          uom: it.uom || defs.uom,
+          rate: Number(it.rate) > 0 ? it.rate : defs.rate,
+          remarks: it.remarks || "",
+        };
+      });
+
+      const mergeRows = (prev: JournalSheetRow[]) => {
+        const filled = prev.filter((r) => r.itemId && Number(r.quantity) > 0);
+        return [...filled, ...mappedRows];
+      };
+
+      if (side === "DESTINATION") {
+        setDestRows(mergeRows);
+      } else {
+        setSourceRows(mergeRows);
+      }
+
+      toast.success(
+        `Pasted ${mappedRows.length} item(s) into ${side === "DESTINATION" ? "Destination" : "Source"}`
+      );
+    },
+    [toStoreId, fromStoreId, stores, products, salesProducts, narration, resolveItemDefaults]
+  );
+
   const sourceColumns = useMemo(() => buildColumns("src"), [buildColumns]);
   const destColumns = useMemo(() => buildColumns("dst"), [buildColumns]);
 
-  const toPayloadItems = (rows: JournalSheetRow[], side: "SOURCE" | "DESTINATION") =>
+  const toPayloadItems = (
+    rows: JournalSheetRow[],
+    side: "SOURCE" | "DESTINATION",
+    selectedStoreId: string
+  ) =>
     rows
-      .filter((r) => r.itemId && Number(r.quantity) > 0 && r.storeId)
+      .filter((r) => r.itemId && Number(r.quantity) > 0 && (selectedStoreId || r.storeId))
       .map((r) => ({
         side,
         itemType: r.itemType,
         rawMaterialId: r.itemType === "RAW_MATERIAL" ? r.itemId : null,
         productItemId: r.itemType === "FINISHED_GOOD" ? r.itemId : null,
         salesProductId: r.itemType === "SALES_PRODUCT" ? r.itemId : null,
-        storeId: r.storeId,
+        storeId: selectedStoreId || r.storeId,
         quantity: Number(r.quantity),
         rate: Number(r.rate) || 0,
         uom: r.uom || null,
@@ -372,8 +447,8 @@ export const StockJournalFormPage: React.FC = () => {
     async (targetStatus: "DRAFT" | "POSTED") => {
       if (saving || isReadOnly) return;
       const items = [
-        ...toPayloadItems(sourceRows, "SOURCE"),
-        ...toPayloadItems(destRows, "DESTINATION"),
+        ...toPayloadItems(sourceRows, "SOURCE", fromStoreId),
+        ...toPayloadItems(destRows, "DESTINATION", toStoreId),
       ];
       if (items.length === 0) {
         toast.warning("Please enter at least one valid item with Store and Quantity.");
@@ -417,7 +492,20 @@ export const StockJournalFormPage: React.FC = () => {
   );
 
   useFormShortcuts({
-    onSave: () => handleSubmit("POSTED"),
+    onSave: () => {
+      const active = document.activeElement;
+      if (active && destSectionRef.current?.contains(active)) {
+        const firstSourceInput = sourceSectionRef.current?.querySelector<HTMLElement>(
+          'input:not([disabled]), select:not([disabled]), [data-nav]:not([disabled])'
+        );
+        if (firstSourceInput) {
+          sourceSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+          firstSourceInput.focus();
+          return;
+        }
+      }
+      handleSubmit("POSTED");
+    },
   });
 
   if (loading) {
@@ -457,7 +545,7 @@ export const StockJournalFormPage: React.FC = () => {
         </div>
 
         {/* Voucher Header Fields */}
-        <div className="grid grid-cols-1 gap-4 p-5 border-b border-line sm:grid-cols-2 lg:grid-cols-4 bg-card-2/30">
+        <div className="grid grid-cols-1 gap-4 p-5 border-b border-line sm:grid-cols-2 lg:grid-cols-3 bg-card-2/30">
           <TextInput
             label="Journal No"
             name="journalNo"
@@ -481,6 +569,30 @@ export const StockJournalFormPage: React.FC = () => {
             onChange={(e) => setJournalType(e.target.value as StockJournalType)}
             options={STOCK_JOURNAL_TYPES}
           />
+          <SelectInput
+            label="From Store (Source) *"
+            name="fromStoreId"
+            value={fromStoreId}
+            disabled={isReadOnly}
+            onChange={(e) => {
+              const val = e.target.value;
+              setFromStoreId(val);
+              setSourceRows((prev) => prev.map((r) => ({ ...r, storeId: val })));
+            }}
+            options={storeOptions}
+          />
+          <SelectInput
+            label="To Store (Destination) *"
+            name="toStoreId"
+            value={toStoreId}
+            disabled={isReadOnly}
+            onChange={(e) => {
+              const val = e.target.value;
+              setToStoreId(val);
+              setDestRows((prev) => prev.map((r) => ({ ...r, storeId: val })));
+            }}
+            options={storeOptions}
+          />
           <TextInput
             label="Narration / Remarks"
             name="narration"
@@ -491,32 +603,37 @@ export const StockJournalFormPage: React.FC = () => {
           />
         </div>
 
-        {/* Source (Stock Out / Consumed) */}
-        <div className="p-5 space-y-2 border-b border-line">
-          <div className="flex items-center justify-between">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-rose-500">
-              Source — Stock Out / Consumed
-            </h3>
-            <span className="text-xs font-mono text-ink-subtle">
-              Qty: <strong>{srcTot.qty}</strong> • Value:{" "}
-              <strong>₹{srcTot.amt.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</strong>
-            </span>
-          </div>
-          <BusyItemsTable
-            columns={sourceColumns}
-            rows={sourceRows}
-            onChange={setSourceRows}
-            emptyRow={createEmptyRow(defStore)}
-            editable={!isReadOnly}
-          />
-        </div>
-
-        {/* Destination (Stock In / Generated) */}
-        <div className="p-5 space-y-2 border-b border-line">
-          <div className="flex items-center justify-between">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-emerald-500">
-              Destination — Stock In / Generated
-            </h3>
+        {/* Destination (Stock In / Generated) — Top */}
+        <div ref={destSectionRef} className="p-5 space-y-2 border-b border-line">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-2.5">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-emerald-500">
+                Destination — Stock In / Generated
+              </h3>
+              {!isReadOnly && (
+                <button
+                  type="button"
+                  onClick={() => handlePasteFromClipboard("DESTINATION")}
+                  title={
+                    clipboardData
+                      ? `Paste ${clipboardData.items.length} item(s) from ${clipboardData.refNo || "Sales Return"}`
+                      : "Copy a Sales Return first, then click Paste"
+                  }
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold border transition-colors cursor-pointer ${
+                    clipboardData
+                      ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/25 border-emerald-500/30"
+                      : "bg-card-2 text-ink-subtle hover:text-ink border-line-soft opacity-70"
+                  }`}
+                >
+                  <FaPaste className="w-3 h-3" />
+                  <span>
+                    {clipboardData
+                      ? `Paste from Return (${clipboardData.items.length})`
+                      : "Paste from Return"}
+                  </span>
+                </button>
+              )}
+            </div>
             <span className="text-xs font-mono text-ink-subtle">
               Qty: <strong>{dstTot.qty}</strong> • Value:{" "}
               <strong>₹{dstTot.amt.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</strong>
@@ -526,7 +643,52 @@ export const StockJournalFormPage: React.FC = () => {
             columns={destColumns}
             rows={destRows}
             onChange={setDestRows}
-            emptyRow={createEmptyRow(defStore)}
+            emptyRow={createEmptyRow(toStoreId || defStore)}
+            editable={!isReadOnly}
+          />
+        </div>
+
+        {/* Source (Stock Out / Consumed) — Below Destination */}
+        <div ref={sourceSectionRef} className="p-5 space-y-2 border-b border-line">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-2.5">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-rose-500">
+                Source — Stock Out / Consumed
+              </h3>
+              {!isReadOnly && (
+                <button
+                  type="button"
+                  onClick={() => handlePasteFromClipboard("SOURCE")}
+                  title={
+                    clipboardData
+                      ? `Paste ${clipboardData.items.length} item(s) from ${clipboardData.refNo || "Sales Return"}`
+                      : "Copy a Sales Return first, then click Paste"
+                  }
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold border transition-colors cursor-pointer ${
+                    clipboardData
+                      ? "bg-rose-500/15 text-rose-500 hover:bg-rose-500/25 border-rose-500/30"
+                      : "bg-card-2 text-ink-subtle hover:text-ink border-line-soft opacity-70"
+                  }`}
+                >
+                  <FaPaste className="w-3 h-3" />
+                  <span>
+                    {clipboardData
+                      ? `Paste from Return (${clipboardData.items.length})`
+                      : "Paste from Return"}
+                  </span>
+                </button>
+              )}
+            </div>
+            <span className="text-xs font-mono text-ink-subtle">
+              Qty: <strong>{srcTot.qty}</strong> • Value:{" "}
+              <strong>₹{srcTot.amt.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</strong>
+            </span>
+          </div>
+          <BusyItemsTable
+            columns={sourceColumns}
+            rows={sourceRows}
+            onChange={setSourceRows}
+            emptyRow={createEmptyRow(fromStoreId || defStore)}
             editable={!isReadOnly}
           />
         </div>

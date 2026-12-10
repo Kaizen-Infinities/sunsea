@@ -36,23 +36,35 @@ export const removeCustomersSchema = z.object({
   customerIds: z.array(z.string()).min(1, "Please select at least one customer to remove"),
 });
 
-export const dailyEntryItemSchema = z.object({
-  id: z.string().optional(),
-  customerId: z.string().min(1, "Customer is required"),
-  collectedAmount: z
-    .union([z.number(), z.string()])
-    .transform((val) => Math.max(0, Number(val) || 0))
-    .default(0),
-  paymentMode: z
-    .enum(["CASH", "CHEQUE", "UPI", "BANK_TRANSFER", "FOLLOWUP_ONLY"])
-    .default("CASH"),
-  referenceNo: z.string().trim().optional().nullable(),
-  promisedDate: z.string().optional().nullable(),
-  remarks: z.string().trim().optional().nullable(),
-  status: z
-    .enum(["COMPLETED", "PENDING_FOLLOWUP", "CANCELLED", "RESOLVED", "PENDING"])
-    .default("COMPLETED"),
-});
+export const dailyEntryItemSchema = z
+  .object({
+    id: z.string().optional(),
+    customerId: z.string().min(1, "Customer is required"),
+    collectedAmount: z
+      .union([z.number(), z.string()])
+      .transform((val) => Math.max(0, Number(val) || 0))
+      .default(0),
+    paymentMode: z
+      .enum(["CASH", "CHEQUE", "UPI", "BANK_TRANSFER", "FOLLOWUP_ONLY"])
+      .default("CASH"),
+    referenceNo: z.string().trim().optional().nullable(),
+    chequePhotoUrl: z.string().trim().optional().nullable(),
+    chequePhotoFileId: z.string().trim().optional().nullable(),
+    promisedDate: z.string().optional().nullable(),
+    remarks: z.string().trim().optional().nullable(),
+    status: z
+      .enum(["COMPLETED", "CHEQUE_PENDING", "PENDING_FOLLOWUP", "CANCELLED", "RESOLVED", "PENDING"])
+      .default("COMPLETED"),
+  })
+  .refine(
+    (data) => {
+      if (data.paymentMode === "CHEQUE" && data.collectedAmount > 0) {
+        return Boolean(data.chequePhotoUrl && data.chequePhotoUrl.trim().length > 0);
+      }
+      return true;
+    },
+    { message: "Cheque photo upload is required when payment mode is Cheque", path: ["chequePhotoUrl"] }
+  );
 
 export const saveDailyEntriesSchema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Date must be in YYYY-MM-DD format"),
@@ -77,10 +89,14 @@ export const recordHandoverSchema = z
     referenceNo: z.string().trim().optional().nullable(),
     remarks: z.string().trim().optional().nullable(),
     expenseRemarks: z.string().trim().optional().nullable(),
+    chequeEntryIds: z.array(z.string()).optional().default([]),
   })
   .refine(
-    (data) => data.amount > 0 || data.expenseAmount > 0,
-    "Please enter either a Transfer Amount or an Expense Amount greater than 0"
+    (data) =>
+      data.amount > 0 ||
+      data.expenseAmount > 0 ||
+      (Array.isArray(data.chequeEntryIds) && data.chequeEntryIds.length > 0),
+    "Please enter a Transfer Amount, Expense Amount, or select at least one Pending Cheque"
   );
 
 export const createReminderSchema = z.object({

@@ -4,6 +4,7 @@ import { ApiResponse } from "../../utils/ApiResponse";
 import { ApiError } from "../../utils/ApiError";
 import { prisma } from "../../config/prisma";
 import { getIO } from "../../socket/socket";
+import { saveFile } from "../../services/storage";
 import salesRepService from "./sales-rep.service";
 import {
   createSalesRepSchema,
@@ -175,12 +176,34 @@ export class SalesRepController {
     return res.status(200).json(new ApiResponse("My customers fetched", result));
   });
 
+  getCollectionEntries = asyncHandler(async (req: Request, res: Response) => {
+    const companyId = await getCompanyId(req);
+    const id = getParamId(req);
+    const paymentMode = typeof req.query.paymentMode === "string" ? req.query.paymentMode : undefined;
+    const result = await salesRepService.getCollectionEntries(companyId, id, paymentMode);
+    return res.status(200).json(new ApiResponse("Collection entries fetched successfully", result));
+  });
+
   getDailyEntries = asyncHandler(async (req: Request, res: Response) => {
     const companyId = await getCompanyId(req);
     const id = getParamId(req);
     const date = typeof req.query.date === "string" ? req.query.date : new Date().toISOString().split("T")[0];
     const result = await salesRepService.getDailyEntries(companyId, id, date);
     return res.status(200).json(new ApiResponse("Daily entries fetched successfully", result));
+  });
+
+  uploadChequePhoto = asyncHandler(async (req: Request, res: Response) => {
+    if (!req.file?.buffer) {
+      throw new ApiError(400, "Please upload a valid cheque photo (JPG, PNG, or WEBP)");
+    }
+    const ext = req.file.mimetype.split("/")[1] || "jpg";
+    const saved = await saveFile({
+      buffer: req.file.buffer,
+      originalName: req.file.originalname || `cheque-${Date.now()}.${ext}`,
+      mimetype: req.file.mimetype,
+      folder: "cheques",
+    });
+    return res.status(200).json(new ApiResponse("Cheque photo uploaded successfully", saved));
   });
 
   saveDailyEntries = asyncHandler(async (req: Request, res: Response) => {

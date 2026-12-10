@@ -536,6 +536,15 @@ function BusyItemsTable<T extends Record<string, any>>({
         }
       }
     } else if (e.key === "Enter") {
+      const currentCell = tableRef.current?.querySelector(`[data-r="${r}"][data-c="${c}"]`) as HTMLElement | null;
+      const actionBtn = currentCell?.querySelector<HTMLElement>("[data-enter-click]:not([disabled])");
+      if (actionBtn) {
+        e.preventDefault();
+        e.stopPropagation();
+        actionBtn.click();
+        return;
+      }
+
       e.preventDefault();
       e.stopPropagation();
 

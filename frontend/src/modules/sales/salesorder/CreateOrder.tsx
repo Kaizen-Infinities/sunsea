@@ -1556,6 +1556,12 @@ const SalesOrderForm: React.FC = () => {
                             )} />
                         </div>
 
+                        <div>
+                            <Controller name="narration" control={control} render={({ field }) => (
+                                <TextInput horizontal label="Narration" name={field.name} value={field.value ?? ""} onChange={field.onChange} onBlur={field.onBlur} placeholder="Optional notes / remarks..." error={errors.narration?.message} />
+                            )} />
+                        </div>
+
                         {/* Employee Role & Employee dropdowns — shown for SALES_PERSON, TELE_CALLING, WALK_IN, WHATSAPP */}
                         {ORDER_SOURCE_NEEDS_EMPLOYEE.includes(orderSource ?? "") && (
                             <>
