@@ -236,6 +236,7 @@ const ContraVoucherEditPage = lazy(() => import("../modules/accounts/pages/vouch
 const ContraVoucherModifyPickerPage = lazy(() => import("../modules/accounts/pages/vouchers/ContraVoucherModifyPickerPage"));
 const TrialBalancePage = lazy(() => import("../modules/accounts/pages/reports/TrialBalancePage"));
 const BalanceSheetPage = lazy(() => import("../modules/accounts/pages/reports/BalanceSheetPage"));
+const BalanceSheetGroupPage = lazy(() => import("../modules/accounts/pages/reports/BalanceSheetGroupPage"));
 const ProfitLossPage = lazy(() => import("../modules/accounts/pages/reports/ProfitLossPage"));
 
 const SalesReturnPage = lazy(() =>
@@ -536,6 +537,7 @@ const AppRoutes = () => {
                 <Route path="/accounts/contra-entry" element={<ContraVoucherPage />} />
                 <Route path="/accounts/trial-balance" element={<TrialBalancePage />} />
                 <Route path="/accounts/balance-sheet" element={<BalanceSheetPage />} />
+                <Route path="/accounts/balance-sheet/group" element={<BalanceSheetGroupPage />} />
                 <Route path="/accounts/profit-loss" element={<ProfitLossPage />} />
               </Route>
 

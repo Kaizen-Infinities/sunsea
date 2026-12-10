@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useCallback, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import {
+  FaArrowLeft,
   FaBalanceScale,
   FaSync,
   FaPrint,
@@ -9,6 +10,7 @@ import {
   FaLayerGroup,
   FaCheckSquare,
   FaGlobe,
+  FaSearch,
 } from "react-icons/fa";
 import apiClient from "../../../../api/apiClient";
 import DatePickerCalendar from "../../../../components/ui/DatePickerCalendar/DatePickerCalendar";
@@ -42,20 +44,57 @@ interface TBData {
 
 type ViewMode = "all" | "group" | "selected";
 type AccountBy = "name" | "code";
+type ViewStyle = "grouped" | "alphabetical";
 
 type Options = {
+  viewStyle: ViewStyle;
   accountBy: AccountBy;
   showZeroBalance: boolean;
   showParentGroup: boolean;
 };
 
-const OPTIONS_KEY = "sunsea:trial-balance:options:v1";
+const OPTIONS_KEY = "sunsea:trial-balance:options:v2";
 
 const isoDate = (d: Date) => d.toISOString().split("T")[0];
 const _today = new Date();
 const DEFAULT_END = isoDate(_today);
 
+const fyStartForDate = (iso: string): string => {
+  const parts = iso.split("-").map(Number);
+  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) {
+    const y = _today.getMonth() < 3 ? _today.getFullYear() - 1 : _today.getFullYear();
+    return `${y}-04-01`;
+  }
+  const [y, m] = parts;
+  const fyYear = m < 4 ? y - 1 : y;
+  return `${fyYear}-04-01`;
+};
+
+const normalizeTBGroup = (row: Pick<TBRow, "code" | "group">): string => {
+  const g = (row.group || "Others").trim();
+  const lower = g.toLowerCase();
+  if (row.code === "DEBT-001" || lower.includes("debtor")) return "Sundry Debtors";
+  if (row.code === "CRED-001" || lower.includes("creditor")) return "Sundry Creditors";
+  if (
+    lower === "cash in hand" ||
+    lower === "cash-in-hand" ||
+    lower === "sales representatives" ||
+    lower === "sales rep settlements"
+  ) {
+    return "Cash-in-hand";
+  }
+  if (lower === "equity" || lower === "opening balance equity" || lower === "capital a/c") {
+    return "Capital A/c";
+  }
+  if (lower === "tax liabilities" || lower === "duties & taxes") return "Duties & Taxes";
+  if (lower === "tax assets" || lower === "duties & taxes (input)") return "Duties & Taxes (Input)";
+  if (lower === "direct income" && row.code === "SRT-001") return "Sales";
+  if (lower === "direct expenses" && row.code === "PRT-001") return "Purchase";
+  return g;
+};
+
 const DEFAULT_OPTIONS: Options = {
+  viewStyle: "grouped",
   accountBy: "name",
   showZeroBalance: false,
   showParentGroup: true,
@@ -83,7 +122,7 @@ const TrialBalancePage: React.FC = () => {
   const navigate = useNavigate();
 
   // ─── Ledger list (cached, socket-synced) — used by Group picker ──
-  const ledgersFetcher = useCallback(async (_signal: AbortSignal) => {
+  const ledgersFetcher = useCallback(async () => {
     const res = await accountService.fetchLedgers({ page: 1, limit: 1000 });
     const list = res.ledgers || [];
     return { data: list, total: list.length };
@@ -115,6 +154,8 @@ const TrialBalancePage: React.FC = () => {
   const [asOnDate, setAsOnDate] = useState<string>(DEFAULT_END);
   const [viewMode, setViewMode] = useState<ViewMode>("all");
   const [selectedGroup, setSelectedGroup] = useState<string | null>(null);
+  const [drillGroup, setDrillGroup] = useState<string | null>(null);
+  const [tableSearch, setTableSearch] = useState<string>("");
   const [selectedLedgerIds, setSelectedLedgerIds] = useState<Set<number>>(new Set());
   const [options, setOptions] = useState<Options>(() => {
     const saved = loadSavedOptions();
@@ -218,18 +259,23 @@ const TrialBalancePage: React.FC = () => {
     socketModule: "voucher",
     fetcher,
   });
-// F5 = refresh (centralised via usePageShortcuts).  usePageShortcuts({ onRefresh: refresh });
+  usePageShortcuts({ onRefresh: refresh });
 
-  // ─── Filtered rows (apply Group / Selected filter client-side) ──
+  // ─── Filtered rows (apply Group / Selected / Drill-Group filter client-side) ──
+  const isGroupedSummary = viewMode === "all" && options.viewStyle === "grouped" && !drillGroup;
+
   const filteredRows = useMemo<TBRow[]>(() => {
     if (!data) return [];
     let rows = data.rows;
-    if (viewMode === "group" && selectedGroup) {
+    if (viewMode === "all" && drillGroup) {
+      const target = drillGroup.toLowerCase();
+      rows = rows.filter((r) => normalizeTBGroup(r).toLowerCase() === target);
+    } else if (viewMode === "group" && selectedGroup) {
       // Include ledgers whose group matches, OR whose customer grade/type matches
       // (matches the LedgerStatement pseudo-group behaviour).
       rows = rows.filter((r) => {
         const l = ledgers.find((x) => x.id === r.ledgerId) as any;
-        if (r.group === selectedGroup) return true;
+        if (r.group === selectedGroup || normalizeTBGroup(r) === selectedGroup) return true;
         if (l?.customer?.customerGrade?.name === selectedGroup) return true;
         if (l?.customer?.customerType?.name === selectedGroup) return true;
         return false;
@@ -237,14 +283,53 @@ const TrialBalancePage: React.FC = () => {
     } else if (viewMode === "selected") {
       rows = rows.filter((r) => selectedLedgerIds.has(r.ledgerId));
     }
+
+    const q = tableSearch.trim().toLowerCase();
+    if (q && !isGroupedSummary) {
+      rows = rows.filter(
+        (r) =>
+          (r.name || "").toLowerCase().includes(q) ||
+          (r.code || "").toLowerCase().includes(q) ||
+          normalizeTBGroup(r).toLowerCase().includes(q)
+      );
+    }
     return rows;
-  }, [data, viewMode, selectedGroup, selectedLedgerIds, ledgers]);
+  }, [data, viewMode, drillGroup, selectedGroup, selectedLedgerIds, ledgers, tableSearch, isGroupedSummary]);
+
+  type GroupedSummaryRow = {
+    group: string;
+    accountCount: number;
+    debitBalance: number;
+    creditBalance: number;
+  };
+
+  const groupedSummaryRows = useMemo<GroupedSummaryRow[]>(() => {
+    if (!isGroupedSummary || !data) return [];
+    const map = new Map<string, GroupedSummaryRow>();
+    for (const r of data.rows) {
+      const g = normalizeTBGroup(r);
+      const cur = map.get(g) || { group: g, accountCount: 0, debitBalance: 0, creditBalance: 0 };
+      cur.accountCount += 1;
+      cur.debitBalance += r.debitBalance;
+      cur.creditBalance += r.creditBalance;
+      map.set(g, cur);
+    }
+    const q = tableSearch.trim().toLowerCase();
+    return Array.from(map.values())
+      .filter((g) => !q || g.group.toLowerCase().includes(q))
+      .sort((a, b) => a.group.localeCompare(b.group));
+  }, [isGroupedSummary, data, tableSearch]);
 
   const totals = useMemo(() => {
+    if (isGroupedSummary) {
+      const dr = groupedSummaryRows.reduce((s, r) => s + r.debitBalance, 0);
+      const cr = groupedSummaryRows.reduce((s, r) => s + r.creditBalance, 0);
+      return { dr, cr, diff: dr - cr };
+    }
     const dr = filteredRows.reduce((s, r) => s + r.debitBalance, 0);
     const cr = filteredRows.reduce((s, r) => s + r.creditBalance, 0);
     return { dr, cr, diff: dr - cr };
-  }, [filteredRows]);
+  }, [isGroupedSummary, groupedSummaryRows, filteredRows]);
 
   // ─── Commit / F2 / Esc ──────────────────────────────────────────
   const commitOptions = useCallback(() => {
@@ -252,6 +337,8 @@ const TrialBalancePage: React.FC = () => {
     if (viewMode === "selected" && draftLedgerIds.size === 0) return;
     setAsOnDate(draftAsOnDate);
     setOptions(draftOptions);
+    setDrillGroup(null);
+    setTableSearch("");
     if (viewMode === "group") setSelectedGroup(draftGroup);
     if (viewMode === "selected") setSelectedLedgerIds(new Set(draftLedgerIds));
     setShowOptionsDialog(false);
@@ -266,6 +353,8 @@ const TrialBalancePage: React.FC = () => {
   const showModeDialogRef = useRef(showModeDialog);
   useEffect(() => { showOptionsDialogRef.current = showOptionsDialog; }, [showOptionsDialog]);
   useEffect(() => { showModeDialogRef.current = showModeDialog; }, [showModeDialog]);
+  const drillGroupRef = useRef(drillGroup);
+  useEffect(() => { drillGroupRef.current = drillGroup; }, [drillGroup]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "F2" && showOptionsDialogRef.current) {
@@ -280,11 +369,11 @@ const TrialBalancePage: React.FC = () => {
       if (showModeDialogRef.current) return;
       e.preventDefault();
       e.stopPropagation();
-      // Options dialog open → leave the page (one Esc past the modal
-      // exits to previous history entry).
-      // Table view Esc → OPEN filter modal so operator can adjust.
       if (showOptionsDialogRef.current) {
         navigate(-1);
+      } else if (drillGroupRef.current) {
+        setDrillGroup(null);
+        setTableSearch("");
       } else {
         setShowOptionsDialog(true);
       }
@@ -293,16 +382,33 @@ const TrialBalancePage: React.FC = () => {
     return () => window.removeEventListener("keydown", onKey);
   }, [commitOptions, navigate]);
 
+  const openLedgerDirect = useCallback(
+    (ledgerId: number) => {
+      const from = fyStartForDate(asOnDate);
+      navigate(`/accounts/ledger-statement?fmt=std&mode=one&acc=${ledgerId}&from=${from}&to=${asOnDate}`);
+    },
+    [navigate, asOnDate]
+  );
+
   // ─── Cell-level keyboard nav (↑↓←→) ─────────────────────────────
-  // Columns: 0=Account, [Parent Group if showParentGroup], Debit, Credit, Notes.
+  // Columns: 0=Account/Group, [Parent Group/Accounts if showParentGroup], Debit, Credit, Notes.
+  const activeRowCount = isGroupedSummary ? groupedSummaryRows.length : filteredRows.length;
   const tbColCount = 4 + (options.showParentGroup ? 1 : 0);
   const { rowIdx, colIdx, setCell, setRowIdx } = useTableCellNav({
-    rowCount: filteredRows.length,
+    rowCount: activeRowCount,
     colCount: tbColCount,
     onEnter: (r) => {
+      if (isGroupedSummary) {
+        const gRow = groupedSummaryRows[r];
+        if (gRow) {
+          setDrillGroup(gRow.group);
+          setTableSearch("");
+          setRowIdx(0);
+        }
+        return;
+      }
       if (filteredRows[r]) {
-        const row = filteredRows[r];
-        navigate(`/accounts/ledger-statement?fmt=std&mode=one&acc=${row.ledgerId}&from=${asOnDate}&to=${asOnDate}&step=options`);
+        openLedgerDirect(filteredRows[r].ledgerId);
       }
     },
     disabled: showOptionsDialog || showModeDialog,
@@ -315,18 +421,46 @@ const TrialBalancePage: React.FC = () => {
 
   // ─── Print / Export ─────────────────────────────────────────────
   const handlePrint = () => window.print();
+  const csvCell = (val: string) => `"${val.replace(/"/g, '""')}"`;
   const exportCSV = () => {
-    if (!filteredRows.length) return;
+    if (activeRowCount === 0) return;
     const lines: string[][] = [];
-    lines.push(["Trial Balance"]);
-    lines.push(["As On:", displayDate(asOnDate)]);
+    lines.push([csvCell("Trial Balance")]);
+    lines.push([csvCell("As On:"), csvCell(displayDate(asOnDate))]);
     lines.push([]);
-    lines.push(["Account", "Parent Group", "Debit Bal.", "Credit Bal.", "Notes"]);
-    for (const r of filteredRows) {
-      lines.push([r.name, r.group, fmt(r.debitBalance), fmt(r.creditBalance), ""]);
+    if (isGroupedSummary) {
+      lines.push(["Group", "Accounts", "Debit Bal.", "Credit Bal."].map(csvCell));
+      for (const g of groupedSummaryRows) {
+        lines.push([
+          csvCell(g.group),
+          String(g.accountCount),
+          Math.abs(g.debitBalance) < 0.01 ? "0.00" : g.debitBalance.toFixed(2),
+          Math.abs(g.creditBalance) < 0.01 ? "0.00" : g.creditBalance.toFixed(2),
+        ]);
+      }
+      lines.push([]);
+      lines.push([csvCell("TOTAL"), "", totals.dr.toFixed(2), totals.cr.toFixed(2)]);
+    } else {
+      const headers = options.showParentGroup
+        ? ["Account", "Parent Group", "Debit Bal.", "Credit Bal.", "Notes"]
+        : ["Account", "Debit Bal.", "Credit Bal.", "Notes"];
+      lines.push(headers.map(csvCell));
+      for (const r of filteredRows) {
+        const dr = Math.abs(r.debitBalance) < 0.01 ? "0.00" : r.debitBalance.toFixed(2);
+        const cr = Math.abs(r.creditBalance) < 0.01 ? "0.00" : r.creditBalance.toFixed(2);
+        lines.push(
+          options.showParentGroup
+            ? [csvCell(r.name), csvCell(normalizeTBGroup(r)), dr, cr, ""]
+            : [csvCell(r.name), dr, cr, ""]
+        );
+      }
+      lines.push([]);
+      lines.push(
+        options.showParentGroup
+          ? ["", csvCell("TOTAL"), totals.dr.toFixed(2), totals.cr.toFixed(2), ""]
+          : [csvCell("TOTAL"), totals.dr.toFixed(2), totals.cr.toFixed(2), ""]
+      );
     }
-    lines.push([]);
-    lines.push(["", "TOTAL", totals.dr.toFixed(2), totals.cr.toFixed(2), ""]);
     const csv = lines.map((r) => r.join(",")).join("\n");
     const blob = new Blob([csv], { type: "text/csv" });
     const url = URL.createObjectURL(blob);
@@ -339,7 +473,11 @@ const TrialBalancePage: React.FC = () => {
 
   const scopeLabel =
     viewMode === "all"
-      ? "All Accounts"
+      ? drillGroup
+        ? `Group: ${drillGroup}`
+        : options.viewStyle === "grouped"
+          ? "All Accounts (Grouped)"
+          : "All Accounts"
       : viewMode === "group"
         ? `Group: ${selectedGroup ?? ""}`
         : `Selected: ${selectedLedgerIds.size} accounts`;
@@ -351,7 +489,16 @@ const TrialBalancePage: React.FC = () => {
     <div data-escape-guarded className="w-full flex-1 flex flex-col min-h-0 p-2 font-sans text-ink">
       {/* Top action bar — hidden while dialogs are open. */}
       {!showOptionsDialog && !showModeDialog && (
-      <div className="bg-card rounded border border-line px-3 py-1.5 mb-2 flex items-center gap-3">
+      <div className="bg-card rounded border border-line px-3 py-1.5 mb-2 flex items-center gap-2 flex-wrap">
+        {drillGroup && (
+          <button
+            onClick={() => { setDrillGroup(null); setTableSearch(""); }}
+            className="flex items-center gap-1 px-2 py-1 bg-card-2 hover:bg-line text-ink rounded text-[13px] font-semibold border border-line"
+            title="Back to Grouped Trial Balance (Esc)"
+          >
+            <FaArrowLeft className="text-[11px]" /> Back
+          </button>
+        )}
         <h3 className="text-sm font-bold text-ink flex items-center gap-2 mr-2">
           <FaBalanceScale className="text-red-500 text-sm" /> Trial Balance
         </h3>
@@ -366,6 +513,16 @@ const TrialBalancePage: React.FC = () => {
           </span>
         )}
         <div className="flex items-center gap-1.5 ml-auto">
+          <div className="relative">
+            <FaSearch className="absolute left-2 top-1/2 -translate-y-1/2 text-ink-subtle text-[11px]" />
+            <input
+              type="text"
+              value={tableSearch}
+              onChange={(e) => setTableSearch(e.target.value)}
+              placeholder={isGroupedSummary ? "Filter groups..." : "Filter accounts..."}
+              className="pl-6 pr-2 py-1 text-[13px] bg-card-2 border border-line rounded text-ink placeholder:text-ink-subtle focus:outline-none focus:border-red-500 w-44"
+            />
+          </div>
           <button
             onClick={() => setShowOptionsDialog(true)}
             className="flex items-center gap-1 px-2 py-1 bg-card-2 hover:bg-line text-ink-muted rounded text-[13px] font-semibold border border-line"
@@ -418,9 +575,13 @@ const TrialBalancePage: React.FC = () => {
                 <table className="w-full text-left border-collapse table-fixed">
                   <thead className="sticky top-0 z-10">
                     <tr className="bg-head border-b-2 border-line">
-                      <th className="px-3 py-1 text-[13px] font-bold text-ink border-r border-line bg-head w-[36%]">Account</th>
+                      <th className="px-3 py-1 text-[13px] font-bold text-ink border-r border-line bg-head w-[36%]">
+                        {isGroupedSummary ? "Account Group" : "Account"}
+                      </th>
                       {options.showParentGroup && (
-                        <th className="px-3 py-1 text-[13px] font-bold text-ink border-r border-line bg-head w-[24%]">Parent Group</th>
+                        <th className="px-3 py-1 text-[13px] font-bold text-ink border-r border-line bg-head w-[24%]">
+                          {isGroupedSummary ? "Accounts" : "Parent Group"}
+                        </th>
                       )}
                       <th className="px-3 py-1 text-[13px] font-bold text-right text-ink border-r border-line bg-head w-[14%]">Debit Bal.</th>
                       <th className="px-3 py-1 text-[13px] font-bold text-right text-ink border-r border-line bg-head w-[14%]">Credit Bal.</th>
@@ -428,7 +589,44 @@ const TrialBalancePage: React.FC = () => {
                     </tr>
                   </thead>
                   <tbody>
-                    {filteredRows.map((r, i) => {
+                    {isGroupedSummary
+                      ? groupedSummaryRows.map((g, i) => {
+                          const isHl = rowIdx === i;
+                          const rowCls = isHl ? "bg-black text-white" : "";
+                          return (
+                            <tr
+                              key={g.group}
+                              data-tb-row={i}
+                              onClick={() => {
+                                setRowIdx(i);
+                                setDrillGroup(g.group);
+                                setTableSearch("");
+                              }}
+                              className="border-b border-line-soft/60 hover:bg-card-2/40 cursor-pointer"
+                              title={`Click (or Enter) to view ${g.group} accounts`}
+                            >
+                              <td className={`px-3 py-1 text-[13px] font-bold uppercase border-r border-line-soft/50 ${rowCls}`}>
+                                <span className="flex items-center justify-between gap-2">
+                                  <span>{g.group}</span>
+                                  <span className="text-[11px] opacity-45 font-normal">→</span>
+                                </span>
+                              </td>
+                              {options.showParentGroup && (
+                                <td className={`px-3 py-1 text-[13px] border-r border-line-soft/50 text-ink-muted ${rowCls}`}>
+                                  {g.accountCount} {g.accountCount === 1 ? "account" : "accounts"}
+                                </td>
+                              )}
+                              <td className={`px-3 py-1 text-[13px] text-right font-mono font-semibold border-r border-line-soft/50 ${rowCls}`}>
+                                {fmt(g.debitBalance)}
+                              </td>
+                              <td className={`px-3 py-1 text-[13px] text-right font-mono font-semibold border-r border-line-soft/50 ${rowCls}`}>
+                                {fmt(g.creditBalance)}
+                              </td>
+                              <td className={`px-3 py-1 text-[13px] text-ink-subtle ${rowCls}`}>&nbsp;</td>
+                            </tr>
+                          );
+                        })
+                      : filteredRows.map((r, i) => {
                       const isHl = rowIdx === i;
                       const rowCls = isHl ? "bg-black text-white" : "";
                       // Column indices with conditional Parent Group:
@@ -437,7 +635,7 @@ const TrialBalancePage: React.FC = () => {
                       const grpCol = options.showParentGroup ? cursor++ : -1;
                       const drCol = cursor++;
                       const crCol = cursor++;
-                      const notesCol = cursor++;
+                      const notesCol = cursor;
                       const ringFor = (col: number) =>
                         isHl && col >= 0 && colIdx === col
                           ? " ring-2 ring-yellow-400 ring-inset"
@@ -452,17 +650,17 @@ const TrialBalancePage: React.FC = () => {
                           data-tb-row={i}
                           onClick={() => {
                             setRowIdx(i);
-                            navigate(`/accounts/ledger-statement?fmt=std&mode=one&acc=${r.ledgerId}&from=${asOnDate}&to=${asOnDate}&step=options`);
+                            openLedgerDirect(r.ledgerId);
                           }}
                           className="border-b border-line-soft/60 hover:bg-card-2/40 cursor-pointer"
-                          title="Click (or Enter) to drill into ledger statement"
+                          title="Click (or Enter) to open full ledger directly"
                         >
                           <td onClick={clickFor(accCol)} className={`px-3 py-0.5 text-[13px] border-r border-line-soft/50 uppercase ${rowCls}${ringFor(accCol)}`}>
                             {options.accountBy === "code" ? r.code : r.name}
                           </td>
                           {options.showParentGroup && (
                             <td onClick={clickFor(grpCol)} className={`px-3 py-0.5 text-[13px] border-r border-line-soft/50 uppercase text-ink-muted ${rowCls}${ringFor(grpCol)}`}>
-                              {r.group}
+                              {normalizeTBGroup(r)}
                             </td>
                           )}
                           <td onClick={clickFor(drCol)} className={`px-3 py-0.5 text-[13px] text-right font-mono border-r border-line-soft/50 ${rowCls}${ringFor(drCol)}`}>
@@ -478,7 +676,7 @@ const TrialBalancePage: React.FC = () => {
                       );
                     })}
                     {/* Filler rows so the grid always looks full. */}
-                    {Array.from({ length: Math.max(0, 25 - filteredRows.length) }).map((_, i) => (
+                    {Array.from({ length: Math.max(0, 25 - activeRowCount) }).map((_, i) => (
                       <tr key={`tb-empty-${i}`} className="border-b border-line-soft/60">
                         <td className="px-3 py-0.5 border-r border-line-soft/50">&nbsp;</td>
                         {options.showParentGroup && (
@@ -510,12 +708,18 @@ const TrialBalancePage: React.FC = () => {
 
               {/* Difference + keyboard hints strip */}
               <div className="px-3 py-1 text-[13px] border-t border-line bg-card-2/40 flex items-center gap-3 shrink-0">
-                {Math.abs(totals.diff) > 0.01 ? (
-                  <span className="text-red-600 font-semibold">
-                    Difference in Trial Balance: ₹{fmt(Math.abs(totals.diff))} {totals.diff > 0 ? "Dr" : "Cr"}
-                  </span>
+                {viewMode === "all" && !drillGroup ? (
+                  Math.abs(totals.diff) > 0.01 ? (
+                    <span className="text-red-600 font-semibold">
+                      Difference in Trial Balance: ₹{fmt(Math.abs(totals.diff))} {totals.diff > 0 ? "Dr" : "Cr"}
+                    </span>
+                  ) : (
+                    <span className="text-emerald-600 font-semibold">✓ Balanced</span>
+                  )
                 ) : (
-                  <span className="text-emerald-600 font-semibold">✓ Balanced</span>
+                  <span className="text-ink-muted font-semibold">
+                    {activeRowCount} {activeRowCount === 1 ? "account" : "accounts"}
+                  </span>
                 )}
                 <span className="ml-auto flex items-center gap-2 italic text-ink-subtle">
                   <span><kbd className="px-1 border border-line rounded bg-card">↑ ↓</kbd> nav</span>
@@ -737,6 +941,23 @@ const TrialBalancePage: React.FC = () => {
                   onChange={(e) => setDraftAsOnDate(e.target.value)}
                 />
               </div>
+
+              {/* Display Style (Grouped vs Alphabetical, only for All Accounts) */}
+              {viewMode === "all" && (
+                <>
+                  <label className="col-span-9 text-ink-subtle font-semibold">Trial Balance Format</label>
+                  <div className="col-span-3">
+                    <select
+                      value={draftOptions.viewStyle}
+                      onChange={(e) => setOpt("viewStyle", e.target.value as ViewStyle)}
+                      className="w-full px-1 py-0.5 border border-line bg-card rounded text-[13px] text-ink focus:ring-1 focus:ring-red-500/40 focus:border-red-500 focus:outline-none"
+                    >
+                      <option value="grouped">Grouped</option>
+                      <option value="alphabetical">Alphabetical</option>
+                    </select>
+                  </div>
+                </>
+              )}
 
               {/* Account to be shown by (Name / Code) */}
               <label className="col-span-9 text-ink-subtle font-semibold">Account to be shown by</label>

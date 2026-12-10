@@ -8,6 +8,7 @@ import {
     SalesOrderStatus,
 } from "./sales-order.validation";
 import { logAudit } from "../../utils/auditLog.util";
+import creditCheckService from "./creditCheckService";
 
 // ─── Shared zero constant ──────────────────────────────────────────────────────
 
@@ -222,6 +223,14 @@ class SalesOrderService {
         const createAdjustedTax  = createTotalTax.mul(createDiscRatio);
         const createBillSundry   = calcBillSundryTotal((data as any).billSundry);
         const createNetAmount    = createTaxable.add(createAdjustedTax).add(createBillSundry);
+
+        if (!isQuotation && !data.orderNo?.startsWith("QT-")) {
+            await creditCheckService.assertCreditLimitAllowed(
+                data.customerId,
+                Number(createNetAmount),
+                { context: "Sales Order" }
+            );
+        }
 
         const gstOrder = await prisma.salesOrder.create({
             data: {
@@ -547,6 +556,19 @@ class SalesOrderService {
             };
         }
 
+        const isQuotationOrder = (existing.orderNo && existing.orderNo.startsWith("QT-")) ||
+            existingStatus === "QUOTED" ||
+            data.status === "QUOTED" ||
+            Boolean((data as any).isQuotation);
+        if (!isQuotationOrder) {
+            const effectiveNet = Number(updateData.netAmount ?? existing.netAmount ?? 0);
+            await creditCheckService.assertCreditLimitAllowed(
+                existing.customerId,
+                effectiveNet,
+                { context: "Sales Order" }
+            );
+        }
+
         const updated = await prisma.salesOrder.update({ where: { id }, data: updateData, include: INCLUDE_GST });
 
         // If a quotation is being confirmed and has a source SO, mark the source as QUOTED
@@ -652,6 +674,15 @@ class SalesOrderService {
         if (!["DRAFT", "QUOTATION_IN_PROGRESS"].includes(currentStatus)) {
             throw new ApiError(409, `Cannot confirm order with status ${currentStatus}`);
         }
+        const isQuotationOrder = (existing.orderNo && existing.orderNo.startsWith("QT-")) ||
+            (existing.items as any[])?.some((i: any) => i.quotationUnitPrice !== null && i.quotationUnitPrice !== undefined);
+        if (!isQuotationOrder) {
+            await creditCheckService.assertCreditLimitAllowed(
+                existing.customerId,
+                Number((existing as any).netAmount || 0),
+                { context: "Sales Order" }
+            );
+        }
         const updated = await this.updateStatus(id, "CONFIRMED", permissions);
         const customerName = (updated as any).customer?.firmName || (updated as any).customer?.displayName || updated.orderNo;
         const isQuotation = (updated.orderNo && updated.orderNo.startsWith("QT-")) ||
@@ -667,6 +698,11 @@ class SalesOrderService {
         if (!["CUSTOMER_APPROVED", "CONFIRMED"].includes(currentStatus)) {
             throw new ApiError(409, `Cannot convert order with status ${currentStatus} to sales order`);
         }
+        await creditCheckService.assertCreditLimitAllowed(
+            existing.customerId,
+            Number((existing as any).netAmount || 0),
+            { context: "Sales Order" }
+        );
         const quoteItems = await prisma.salesOrderItem.findMany({
             where: { salesOrderId: id },
             select: { id: true, quotationUnitPrice: true, unitPrice: true },
