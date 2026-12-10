@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_strings.dart';
 import '../../../core/routes/app_routes.dart';
@@ -35,8 +36,8 @@ class DashboardPage extends StatefulWidget {
 
   const DashboardPage({
     super.key,
-    this.allocatedDistrict = 'Madurai',
-    this.allocatedLocations = const ['Madurai'],
+    this.allocatedDistrict = '',
+    this.allocatedLocations = const [],
     this.initialAssignedCustomers,
   });
 
@@ -51,8 +52,9 @@ class _DashboardPageState extends State<DashboardPage> {
   late String _selectedLocation;
   late List<String> _allocatedLocations;
   List<CustomerModel> _assignedCustomers = [];
-  InHandBalanceModel _inHandBalance = InHandBalanceModel.sanjayDefault;
+  InHandBalanceModel _inHandBalance = InHandBalanceModel.empty();
   DailyEntriesData? _dailyData;
+  DateTime? _lastBackPressedAt;
 
   @override
   void initState() {
@@ -82,34 +84,47 @@ class _DashboardPageState extends State<DashboardPage> {
   Future<void> _loadDashboardData([UserModel? userArg]) async {
     final user = userArg ?? AuthService.currentLoggedInUser;
     if (user != null && (user.token?.isNotEmpty ?? false) && ApiClient.globalAuthToken != null) {
-      try {
-        final results = await Future.wait([
-          _customerService.fetchAssignedCustomers(user: user),
-          _dashboardService.fetchInHandBalance(user: user),
-          _dashboardService.fetchDailyEntries(user: user),
-        ]);
-        final customers = results[0] as List<CustomerModel>;
-        final balance = results[1] as InHandBalanceModel;
-        final dailyData = results[2] as DailyEntriesData;
+      final results = await Future.wait<dynamic>([
+        _customerService.fetchAssignedCustomers(user: user).then<List<CustomerModel>?>((v) => v).catchError((e) {
+          debugPrint('⚠️ [DashboardPage] Failed to fetch assigned customers: $e');
+          return null;
+        }),
+        _dashboardService.fetchInHandBalance(user: user).then<InHandBalanceModel?>((v) => v).catchError((e) {
+          debugPrint('⚠️ [DashboardPage] Failed to fetch in-hand balance: $e');
+          return null;
+        }),
+        _dashboardService.fetchDailyEntries(user: user).then<DailyEntriesData?>((v) => v).catchError((e) {
+          debugPrint('⚠️ [DashboardPage] Failed to fetch daily entries: $e');
+          return null;
+        }),
+      ]);
 
-        if (mounted) {
-          setState(() {
+      final customers = results[0] as List<CustomerModel>?;
+      final balance = results[1] as InHandBalanceModel?;
+      final dailyData = results[2] as DailyEntriesData?;
+
+      if (mounted) {
+        setState(() {
+          if (balance != null) {
             _inHandBalance = balance;
-            _dailyData = dailyData;
+          }
+          _dailyData = dailyData;
+          if (customers != null) {
             if (customers.isNotEmpty) {
-              final distinctLocs = customers.map((c) => c.location).toSet().toList();
+              final distinctLocs = customers.map((c) => c.location).where((l) => l.trim().isNotEmpty).toSet().toList();
               _assignedCustomers = customers;
               _allocatedLocations = distinctLocs;
-              if (!distinctLocs.any((l) => l.toLowerCase() == _selectedLocation.toLowerCase())) {
+              if (distinctLocs.isNotEmpty &&
+                  !distinctLocs.any((l) => l.toLowerCase() == _selectedLocation.toLowerCase())) {
                 _selectedLocation = distinctLocs.first;
               }
             } else if (widget.initialAssignedCustomers == null) {
               _assignedCustomers = [];
+              _allocatedLocations = const [];
+              _selectedLocation = '';
             }
-          });
-        }
-      } catch (e) {
-        debugPrint('⚠️ [DashboardPage] Failed to load dashboard data: $e');
+          }
+        });
       }
     }
   }
@@ -155,7 +170,7 @@ class _DashboardPageState extends State<DashboardPage> {
               ),
               const SizedBox(height: 10),
               Text(
-                user?.name.isNotEmpty == true ? user!.name : 'Arun Kumar',
+                user?.name.isNotEmpty == true ? user!.name : 'Sales Representative',
                 style: const TextStyle(
                   fontSize: 17,
                   fontWeight: FontWeight.bold,
@@ -163,7 +178,7 @@ class _DashboardPageState extends State<DashboardPage> {
                 ),
               ),
               Text(
-                user?.email.isNotEmpty == true ? user!.email : 'arun.kumar@sunsea.in',
+                user?.email.isNotEmpty == true ? user!.email : '—',
                 style: const TextStyle(
                   fontSize: 13,
                   color: Color(0xFF64748B),
@@ -178,7 +193,7 @@ class _DashboardPageState extends State<DashboardPage> {
                   border: Border.all(color: const Color(0xFFBFDBFE)),
                 ),
                 child: Text(
-                  '${user?.role ?? "Sales Representative"}${user?.employeeId != null ? " • ID: ${user!.employeeId}" : " • ID: 1158"}',
+                  '${user?.role ?? "Sales Representative"}${user?.employeeId != null && user!.employeeId!.isNotEmpty ? " • ID: ${user.employeeId}" : ""}',
                   style: const TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w600,
@@ -858,7 +873,32 @@ class _DashboardPageState extends State<DashboardPage> {
     final user = ModalRoute.of(context)?.settings.arguments as UserModel? ??
         AuthService.currentLoggedInUser;
 
-    return Scaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        if (_currentNavIndex != 0) {
+          setState(() => _currentNavIndex = 0);
+          return;
+        }
+        final now = DateTime.now();
+        if (_lastBackPressedAt == null ||
+            now.difference(_lastBackPressedAt!) > const Duration(seconds: 2)) {
+          _lastBackPressedAt = now;
+          ScaffoldMessenger.of(context)
+            ..hideCurrentSnackBar()
+            ..showSnackBar(
+              const SnackBar(
+                content: Text('Press back again to exit Sunsea ERP'),
+                duration: Duration(seconds: 2),
+                behavior: SnackBarBehavior.floating,
+              ),
+            );
+          return;
+        }
+        SystemNavigator.pop();
+      },
+      child: Scaffold(
       backgroundColor:
           _currentNavIndex == 1 ? Colors.white : const Color(0xFFF8FAFC),
       bottomNavigationBar: DashboardBottomNav(
@@ -951,6 +991,7 @@ class _DashboardPageState extends State<DashboardPage> {
                     ),
                   ),
                 ),
+      ),
     );
   }
 
@@ -1005,110 +1046,17 @@ class _DashboardPageState extends State<DashboardPage> {
   }
 
   Widget _buildMetricCards(bool isRealUser) {
-    if (isRealUser) {
-      return Column(
-        children: [
-          // Row 1: Live In-Hand Cash & Today's Collection
-          IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // 💵 Live In-Hand Cash Card
-                Expanded(
-                  child: MetricCard(
-                    onTap: _showInHandBalanceDetailsSheet,
-                    backgroundColor: AppColors.cardMintBg,
-                    borderColor: AppColors.cardMintBorder,
-                    icon: Container(
-                      width: 30,
-                      height: 30,
-                      decoration: const BoxDecoration(
-                        color: AppColors.cardMintIconBg,
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Center(
-                        child: Icon(
-                          Icons.account_balance_wallet_rounded,
-                          color: AppColors.cardMintText,
-                          size: 16,
-                        ),
-                      ),
-                    ),
-                    title: 'Live In-Hand Cash',
-                    value: _inHandBalance.formattedInHand,
-                    footer: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          'Available in-hand',
-                          style: TextStyle(
-                            color: Color(0xFF16A34A),
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        SizedBox(width: 4),
-                        Icon(Icons.touch_app, size: 11, color: Color(0xFF16A34A)),
-                      ],
-                    ),
-                  ),
-                ),
-
-                const SizedBox(width: 10),
-
-                // 📋 Today's Collection Card
-                Expanded(
-                  child: MetricCard(
-                    onTap: () => setState(() => _currentNavIndex = 2),
-                    backgroundColor: AppColors.cardBlueBg,
-                    borderColor: AppColors.cardBlueBorder,
-                    icon: Container(
-                      width: 30,
-                      height: 30,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFDBEAFE).withValues(alpha: 0.7),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.receipt_long_rounded,
-                        color: AppColors.cardBlueIcon,
-                        size: 18,
-                      ),
-                    ),
-                    title: "Today's Collection",
-                    value: _dailyData != null && _dailyData!.summary.totalCollected > 0
-                        ? _dailyData!.summary.formattedTotalCollected
-                        : _inHandBalance.formattedTotalCollected,
-                    footer: Text(
-                      '${_dailyData?.summary.totalVisits ?? _inHandBalance.totalVisits} Visits',
-                      style: const TextStyle(
-                        color: Color(0xFF2563EB),
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-        ],
-      );
-    }
-
-    // Default metric cards for unit tests
     return Column(
       children: [
-        // Row 1: Today's Collection & Today's Customers
+        // Row 1: Live In-Hand Cash & Today's Collection
         IntrinsicHeight(
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Today's Collection Card
+              // 💵 Live In-Hand Cash Card
               Expanded(
                 child: MetricCard(
-                  onTap: () => setState(() => _currentNavIndex = 2),
+                  onTap: _showInHandBalanceDetailsSheet,
                   backgroundColor: AppColors.cardMintBg,
                   borderColor: AppColors.cardMintBorder,
                   icon: Container(
@@ -1119,34 +1067,28 @@ class _DashboardPageState extends State<DashboardPage> {
                       shape: BoxShape.circle,
                     ),
                     child: const Center(
-                      child: Text(
-                        '₹',
-                        style: TextStyle(
-                          color: AppColors.cardMintText,
-                          fontSize: 15,
-                          fontWeight: FontWeight.bold,
-                        ),
+                      child: Icon(
+                        Icons.account_balance_wallet_rounded,
+                        color: AppColors.cardMintText,
+                        size: 16,
                       ),
                     ),
                   ),
-                  title: "Today's Collection",
-                  value: '₹ 42,500',
-                  footer: Row(
+                  title: 'Live In-Hand Cash',
+                  value: _inHandBalance.formattedInHand,
+                  footer: const Row(
                     mainAxisSize: MainAxisSize.min,
-                    children: const [
-                      Icon(
-                        Icons.arrow_drop_up_rounded,
-                        color: Color(0xFF16A34A),
-                        size: 18,
-                      ),
+                    children: [
                       Text(
-                        '12% vs yesterday',
+                        'Available in-hand',
                         style: TextStyle(
                           color: Color(0xFF16A34A),
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
+                      SizedBox(width: 4),
+                      Icon(Icons.touch_app, size: 11, color: Color(0xFF16A34A)),
                     ],
                   ),
                 ),
@@ -1154,10 +1096,10 @@ class _DashboardPageState extends State<DashboardPage> {
 
               const SizedBox(width: 10),
 
-              // Today's Customers Card
+              // 📋 Today's Collection Card
               Expanded(
                 child: MetricCard(
-                  onTap: () => setState(() => _currentNavIndex = 1),
+                  onTap: () => setState(() => _currentNavIndex = 2),
                   backgroundColor: AppColors.cardBlueBg,
                   borderColor: AppColors.cardBlueBorder,
                   icon: Container(
@@ -1168,91 +1110,19 @@ class _DashboardPageState extends State<DashboardPage> {
                       shape: BoxShape.circle,
                     ),
                     child: const Icon(
-                      Icons.groups_rounded,
+                      Icons.receipt_long_rounded,
                       color: AppColors.cardBlueIcon,
                       size: 18,
                     ),
                   ),
-                  title: "Today's Customers",
-                  value: '10',
-                  footer: const Text(
-                    '4 / 10 collected',
-                    style: TextStyle(
-                      color: Color(0xFF16A34A),
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-
-        const SizedBox(height: 10),
-
-        // Row 2: Pending Payments & Today's Reminders
-        IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Pending Payments Card
-              Expanded(
-                child: MetricCard(
-                  backgroundColor: AppColors.cardPeachBg,
-                  borderColor: AppColors.cardPeachBorder,
-                  icon: Container(
-                    width: 30,
-                    height: 30,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFFFEDD5).withValues(alpha: 0.8),
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(
-                      Icons.access_time_filled_rounded,
-                      color: AppColors.cardPeachIcon,
-                      size: 18,
-                    ),
-                  ),
-                  title: 'Pending Payments',
-                  value: '6',
-                  footer: const Text(
-                    '₹ 85,000',
-                    style: TextStyle(
-                      color: Color(0xFFEA580C),
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-              ),
-
-              const SizedBox(width: 10),
-
-              // Today's Reminders Card
-              Expanded(
-                child: MetricCard(
-                  backgroundColor: AppColors.cardRoseBg,
-                  borderColor: AppColors.cardRoseBorder,
-                  icon: Container(
-                    width: 30,
-                    height: 30,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFFEE2E2).withValues(alpha: 0.8),
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(
-                      Icons.notifications_active_rounded,
-                      color: AppColors.cardRoseIcon,
-                      size: 18,
-                    ),
-                  ),
-                  title: "Today's Reminders",
-                  value: '3 Due Today',
-                  footer: const Text(
-                    '2 Overdue',
-                    style: TextStyle(
-                      color: Color(0xFFDC2626),
+                  title: "Today's Collection",
+                  value: _dailyData != null && _dailyData!.summary.totalCollected > 0
+                      ? _dailyData!.summary.formattedTotalCollected
+                      : _inHandBalance.formattedTotalCollected,
+                  footer: Text(
+                    '${_dailyData?.summary.totalVisits ?? _inHandBalance.totalVisits} Visits',
+                    style: const TextStyle(
+                      color: Color(0xFF2563EB),
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
                     ),

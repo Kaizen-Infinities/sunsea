@@ -42,9 +42,41 @@ class DailyRouteService {
       _apiClient.setAuthToken(effectiveToken);
     }
 
-    // Try resolving dynamically from /sales-reps endpoint
+    String? empId = activeUser?.employeeId;
+    String? userEmail = activeUser?.email.toLowerCase().trim();
+    String? userName = activeUser?.name.toLowerCase().trim();
+
+    // If employeeId wasn't included in login response, resolve it from /employees/me
+    if ((empId == null || empId.isEmpty) &&
+        effectiveToken != null &&
+        effectiveToken.isNotEmpty) {
+      try {
+        final meRes = await _apiClient.get(ApiConstants.employeesMe);
+        if (meRes is Map<String, dynamic>) {
+          final meData = meRes['data'] is Map<String, dynamic>
+              ? meRes['data'] as Map<String, dynamic>
+              : meRes;
+          final resolvedEmpId = meData['id']?.toString();
+          if (resolvedEmpId != null && resolvedEmpId.isNotEmpty) {
+            empId = resolvedEmpId;
+          }
+          final meEmail = meData['email']?.toString().toLowerCase().trim();
+          if (meEmail != null && meEmail.isNotEmpty) {
+            userEmail = meEmail;
+          }
+          final meName = meData['fullName']?.toString().toLowerCase().trim();
+          if (meName != null && meName.isNotEmpty) {
+            userName = meName;
+          }
+        }
+      } catch (e) {
+        debugPrint('⚠️ [DailyRouteService] Could not fetch /employees/me: $e');
+      }
+    }
+
+    // Resolve dynamically from /sales-reps endpoint (strictly matching this user)
     try {
-      final response = await _apiClient.get('/sales-reps');
+      final response = await _apiClient.get('/sales-reps?pageSize=100');
       if (response is Map<String, dynamic>) {
         final data = response['data'];
         List<dynamic> repList = [];
@@ -55,35 +87,37 @@ class DailyRouteService {
         }
 
         if (repList.isNotEmpty) {
-          final empId = activeUser?.employeeId;
-          final userEmail = activeUser?.email.toLowerCase().trim();
-          final userName = activeUser?.name.toLowerCase().trim();
-
           Map<String, dynamic>? matchedRep;
           for (final item in repList) {
             if (item is Map<String, dynamic>) {
               final repEmpId = item['employeeId']?.toString();
               final empObj = item['employee'] as Map<String, dynamic>?;
+              final empObjId = empObj?['id']?.toString();
               final empEmail = empObj?['email']?.toString().toLowerCase().trim();
               final empName = empObj?['fullName']?.toString().toLowerCase().trim();
 
-              if (empId != null && repEmpId == empId) {
+              if (empId != null &&
+                  empId.isNotEmpty &&
+                  (repEmpId == empId || empObjId == empId)) {
                 matchedRep = item;
                 break;
               }
-              if (userEmail != null && empEmail == userEmail) {
+              if (userEmail != null &&
+                  userEmail.isNotEmpty &&
+                  empEmail == userEmail) {
                 matchedRep = item;
                 break;
               }
-              if (userName != null && empName == userName) {
+              if (userName != null &&
+                  userName.isNotEmpty &&
+                  empName == userName) {
                 matchedRep = item;
                 break;
               }
             }
           }
 
-          final chosenRep = matchedRep ?? (repList.first as Map<String, dynamic>);
-          final resolvedId = chosenRep['id']?.toString();
+          final resolvedId = matchedRep?['id']?.toString();
           if (resolvedId != null && resolvedId.isNotEmpty) {
             debugPrint('🎯 [DailyRouteService] Dynamically resolved Sales Rep ID: $resolvedId');
             return resolvedId;
@@ -94,7 +128,7 @@ class DailyRouteService {
       debugPrint('⚠️ [DailyRouteService] Error resolving dynamic sales rep ID: $e');
     }
 
-    return ApiConstants.sanjaySalesRepId;
+    return '';
   }
 
   /// Fetches daily entries & collection sheet for the sales rep.
@@ -119,52 +153,32 @@ class DailyRouteService {
       token: effectiveToken,
     );
 
+    if (effectiveRepId.isEmpty) {
+      throw ApiException('Sales Representative profile not found for this account.');
+    }
+
     final effectiveDate = (date != null && date.trim().isNotEmpty)
         ? date.trim()
         : DateTime.now().toIso8601String().split('T')[0];
 
     final primaryEndpoint = ApiConstants.salesRepDailyEntries(effectiveRepId, date: effectiveDate);
 
-    try {
-      debugPrint('🗺️ [DailyRouteService] Fetching daily entries from $primaryEndpoint...');
-      final response = await _apiClient.get(primaryEndpoint);
+    debugPrint('🗺️ [DailyRouteService] Fetching daily entries from $primaryEndpoint...');
+    final response = await _apiClient.get(primaryEndpoint);
 
-      if (response is Map<String, dynamic>) {
-        final payload = response['data'] is Map<String, dynamic>
-            ? response['data'] as Map<String, dynamic>
-            : response;
+    if (response is Map<String, dynamic>) {
+      final payload = response['data'] is Map<String, dynamic>
+          ? response['data'] as Map<String, dynamic>
+          : response;
 
-        if (payload.containsKey('entries') || payload.containsKey('summary')) {
-          final data = DailyEntriesData.fromJson(payload);
-          debugPrint('✅ [DailyRouteService] Successfully loaded ${data.entries.length} entries for $effectiveDate');
-          return data;
-        }
-      }
-    } catch (e) {
-      debugPrint('⚠️ [DailyRouteService] Primary endpoint failed: $e, trying /v1 fallback...');
-      try {
-        final fallbackEndpoint = '/v1/sales-reps/$effectiveRepId/daily-entries?date=$effectiveDate';
-        final fallbackResponse = await _apiClient.get(fallbackEndpoint);
-
-        if (fallbackResponse is Map<String, dynamic>) {
-          final payload = fallbackResponse['data'] is Map<String, dynamic>
-              ? fallbackResponse['data'] as Map<String, dynamic>
-              : fallbackResponse;
-
-          if (payload.containsKey('entries') || payload.containsKey('summary')) {
-            final data = DailyEntriesData.fromJson(payload);
-            debugPrint('✅ [DailyRouteService] Successfully loaded daily entries from /v1 fallback');
-            return data;
-          }
-        }
-      } catch (fallbackErr) {
-        debugPrint('⚠️ [DailyRouteService] Fallback also failed: $fallbackErr');
+      if (payload.containsKey('entries') || payload.containsKey('summary')) {
+        final data = DailyEntriesData.fromJson(payload);
+        debugPrint('✅ [DailyRouteService] Successfully loaded ${data.entries.length} entries for $effectiveDate');
+        return data;
       }
     }
 
-    // Default to Sanjay live sample entries
-    debugPrint('ℹ️ [DailyRouteService] Using Sanjay default daily route fallback for $effectiveDate');
-    return DailyEntriesData.sampleSanjayEntries;
+    throw ApiException('Unexpected response format from server.');
   }
 
   /// Saves / submits daily entries to the backend.

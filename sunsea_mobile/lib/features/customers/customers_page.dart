@@ -22,7 +22,7 @@ class CustomersPage extends StatefulWidget {
   const CustomersPage({
     super.key,
     this.user,
-    this.assignedLocation = 'Madurai',
+    this.assignedLocation = '',
     this.allocatedLocations,
     this.customCustomers,
     this.onBack,
@@ -46,7 +46,7 @@ class _CustomersPageState extends State<CustomersPage> {
     if (widget.customCustomers != null) {
       _allCustomers = widget.customCustomers!;
     } else {
-      _allCustomers = CustomerModel.sampleCustomers;
+      _allCustomers = const [];
     }
 
     final lowerAssigned = widget.assignedLocation.trim().toLowerCase();

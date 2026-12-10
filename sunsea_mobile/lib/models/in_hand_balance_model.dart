@@ -56,14 +56,14 @@ class InHandBalanceModel {
     required this.repCode,
     required this.fullName,
     required this.empCode,
-    this.ledgerId = 25,
+    this.ledgerId = 0,
     required this.totalCollected,
     required this.totalHandedOver,
     required this.inHandBalance,
     this.recentHandovers = const [],
-    this.totalVisits = 2,
-    this.pendingRemindersCount = 1,
-    this.nextReminderDate = 'Oct 10, 2026',
+    this.totalVisits = 0,
+    this.pendingRemindersCount = 0,
+    this.nextReminderDate = '',
   });
 
   String get formattedInHand => formatCurrency(inHandBalance);
@@ -112,33 +112,39 @@ class InHandBalanceModel {
     }
 
     return InHandBalanceModel(
-      repId: rep?['id']?.toString() ?? json['salesRepId']?.toString() ?? '40d29d5c-5ad2-49de-b5fe-0fe2fe46d46f',
-      repCode: rep?['repCode']?.toString() ?? 'SR-001',
-      fullName: rep?['fullName']?.toString() ?? 'sanjay',
-      empCode: rep?['empCode']?.toString() ?? '1002',
-      ledgerId: (rep?['ledgerId'] as num?)?.toInt() ?? 25,
+      repId: rep?['id']?.toString() ?? json['salesRepId']?.toString() ?? '',
+      repCode: rep?['repCode']?.toString() ?? '',
+      fullName: rep?['fullName']?.toString() ?? '',
+      empCode: rep?['empCode']?.toString() ?? '',
+      ledgerId: (rep?['ledgerId'] as num?)?.toInt() ?? 0,
       totalCollected: collected,
       totalHandedOver: handedOver,
       inHandBalance: inHand,
       recentHandovers: handovers,
-      totalVisits: (json['totalVisits'] as num?)?.toInt() ?? 2,
-      pendingRemindersCount: (json['pendingRemindersCount'] as num?)?.toInt() ?? 1,
-      nextReminderDate: json['nextReminderDate']?.toString() ?? 'Oct 10, 2026',
+      totalVisits: (json['totalVisits'] as num?)?.toInt() ?? 0,
+      pendingRemindersCount: (json['pendingRemindersCount'] as num?)?.toInt() ?? 0,
+      nextReminderDate: json['nextReminderDate']?.toString() ?? '',
     );
   }
 
-  static const InHandBalanceModel sanjayDefault = InHandBalanceModel(
-    repId: '40d29d5c-5ad2-49de-b5fe-0fe2fe46d46f',
-    repCode: 'SR-001',
-    fullName: 'sanjay',
-    empCode: '1002',
-    ledgerId: 25,
-    totalCollected: 1000.0,
-    totalHandedOver: 0.0,
-    inHandBalance: 1000.0,
-    recentHandovers: [],
-    totalVisits: 2,
-    pendingRemindersCount: 1,
-    nextReminderDate: 'Oct 10, 2026',
-  );
+  factory InHandBalanceModel.empty({
+    String repId = '',
+    String repCode = '',
+    String fullName = '',
+    String empCode = '',
+  }) =>
+      InHandBalanceModel(
+        repId: repId,
+        repCode: repCode,
+        fullName: fullName,
+        empCode: empCode,
+        ledgerId: 0,
+        totalCollected: 0.0,
+        totalHandedOver: 0.0,
+        inHandBalance: 0.0,
+        recentHandovers: const [],
+        totalVisits: 0,
+        pendingRemindersCount: 0,
+        nextReminderDate: '',
+      );
 }

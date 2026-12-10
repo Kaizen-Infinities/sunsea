@@ -19,11 +19,10 @@ class DashboardHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final topPadding = MediaQuery.paddingOf(context).top;
-    final isSanjay = user?.name.toLowerCase().contains('sanjay') == true;
-    final userName = user?.name.isNotEmpty == true ? user!.name : 'Arun Kumar';
+    final userName = user?.name.isNotEmpty == true ? user!.name : 'Sales Rep';
     final userRole = user?.role?.isNotEmpty == true ? user!.role! : 'Sales Representative';
-    final repSuffix = isSanjay
-        ? ' • SR-001'
+    final repSuffix = (user?.repCode != null && user!.repCode!.isNotEmpty)
+        ? ' • ${user!.repCode}'
         : (user?.employeeId != null && user!.employeeId!.isNotEmpty)
             ? ' • ID: ${user!.employeeId}'
             : '';

@@ -6,7 +6,6 @@ import '../../models/route_stop_model.dart';
 import '../../services/customer_service.dart';
 import '../../services/daily_route_service.dart';
 import '../../widgets/daily_entry_summary_dialog.dart';
-import '../../core/constants/api_constants.dart';
 import '../../services/auth_service.dart';
 import '../../services/dashboard_service.dart';
 import '../dashboard/widgets/cash_handover_sheet.dart';
@@ -54,16 +53,16 @@ class _MyRoutePageState extends State<MyRoutePage> {
     setState(() => _isLoading = true);
 
     try {
-      final results = await Future.wait([
-        _dailyRouteService.fetchDailyEntries(date: dateStr),
+      final results = await Future.wait<dynamic>([
+        _dailyRouteService.fetchDailyEntries(date: dateStr).then<DailyEntriesData?>((v) => v).catchError((e) {
+          debugPrint('⚠️ [MyRoutePage] Daily entries error: $e');
+          return null;
+        }),
         _customerService.fetchAssignedCustomers(),
       ]);
 
-      final data = results[0] as DailyEntriesData;
-      var assignedCustomers = results[1] as List<CustomerModel>;
-      if (assignedCustomers.isEmpty) {
-        assignedCustomers = CustomerModel.sanjayAssignedCustomers;
-      }
+      final data = results[0] as DailyEntriesData?;
+      final assignedCustomers = results[1] as List<CustomerModel>;
 
       if (mounted) {
         setState(() {
@@ -72,7 +71,7 @@ class _MyRoutePageState extends State<MyRoutePage> {
 
           // 1. Group daily collection entries by customerId
           final Map<String, DailyEntryItem> entriesMap = {};
-          for (final item in data.entries) {
+          for (final item in data?.entries ?? const <DailyEntryItem>[]) {
             final cid = item.customerId;
             if (!entriesMap.containsKey(cid)) {
               entriesMap[cid] = item;
@@ -274,17 +273,28 @@ class _MyRoutePageState extends State<MyRoutePage> {
 
   Future<void> _openTransferCash() async {
     final repId = _dailyData?.salesRep?.id ??
-        AuthService.currentLoggedInUser?.salesRepId ??
-        ApiConstants.sanjaySalesRepId;
-    final inHand = await DashboardService().fetchInHandBalance(repId: repId);
-    if (!mounted) return;
-    CashHandoverSheet.show(
-      context,
-      inHandBalance: inHand,
-      onSuccess: (updated) {
-        _fetchDailyEntries();
-      },
-    );
+        AuthService.currentLoggedInUser?.salesRepId;
+    try {
+      final inHand = await DashboardService().fetchInHandBalance(repId: repId);
+      if (!mounted) return;
+      CashHandoverSheet.show(
+        context,
+        inHandBalance: inHand,
+        onSuccess: (updated) {
+          _fetchDailyEntries();
+        },
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: const Color(0xFFDC2626),
+          content: Text(
+            e.toString().replaceFirst('ApiException: ', '').replaceFirst('Exception: ', ''),
+          ),
+        ),
+      );
+    }
   }
 
   List<RouteStopModel> get _stopsForSelectedDay =>

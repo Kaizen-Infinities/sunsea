@@ -31,7 +31,7 @@ class DashboardService {
     );
   }
 
-  /// Fetches live in-hand cash balance for the specified sales rep or defaults to Sanjay.
+  /// Fetches live in-hand cash balance for the logged-in sales rep.
   Future<InHandBalanceModel> fetchInHandBalance({
     String? repId,
     String? token,
@@ -46,55 +46,34 @@ class DashboardService {
       _apiClient.setAuthToken(effectiveToken);
     }
 
-    final effectiveRepId = (repId != null && repId.isNotEmpty)
-        ? repId
-        : (user?.salesRepId != null && user!.salesRepId!.isNotEmpty)
-            ? user.salesRepId!
-            : ApiConstants.sanjaySalesRepId;
+    final effectiveRepId = await _dailyRouteService.resolveEffectiveRepId(
+      repId: repId,
+      user: user,
+      token: effectiveToken,
+    );
+    if (effectiveRepId.isEmpty) {
+      throw ApiException('Sales Representative profile not found for this account.');
+    }
+
     final primaryEndpoint = ApiConstants.salesRepInHandBalance(effectiveRepId);
 
-    try {
-      debugPrint('💵 [DashboardService] Fetching in-hand balance from $primaryEndpoint...');
-      final response = await _apiClient.get(primaryEndpoint);
+    debugPrint('💵 [DashboardService] Fetching in-hand balance from $primaryEndpoint...');
+    final response = await _apiClient.get(primaryEndpoint);
 
-      if (response is Map<String, dynamic>) {
-        final payload = response['data'] is Map<String, dynamic>
-            ? response['data'] as Map<String, dynamic>
-            : response;
-        if (payload.containsKey('salesRep') ||
-            payload.containsKey('inHandBalance') ||
-            payload.containsKey('currentInHandBalance') ||
-            payload.containsKey('totalCollectedCash')) {
-          debugPrint('✅ [DashboardService] Successfully fetched in-hand balance: ₹${payload["inHandBalance"]}');
-          return InHandBalanceModel.fromApiJson(payload);
-        }
-      }
-    } catch (e) {
-      debugPrint('⚠️ [DashboardService] Primary endpoint failed: $e, trying /v1 fallback...');
-      try {
-        final fallbackEndpoint = '/v1/sales-reps/$effectiveRepId/in-hand-balance';
-        final fallbackResponse = await _apiClient.get(fallbackEndpoint);
-
-        if (fallbackResponse is Map<String, dynamic>) {
-          final payload = fallbackResponse['data'] is Map<String, dynamic>
-              ? fallbackResponse['data'] as Map<String, dynamic>
-              : fallbackResponse;
-          if (payload.containsKey('salesRep') ||
-              payload.containsKey('inHandBalance') ||
-              payload.containsKey('currentInHandBalance') ||
-              payload.containsKey('totalCollectedCash')) {
-            debugPrint('✅ [DashboardService] Successfully fetched in-hand balance from /v1 fallback');
-            return InHandBalanceModel.fromApiJson(payload);
-          }
-        }
-      } catch (fallbackErr) {
-        debugPrint('⚠️ [DashboardService] Fallback also failed: $fallbackErr');
+    if (response is Map<String, dynamic>) {
+      final payload = response['data'] is Map<String, dynamic>
+          ? response['data'] as Map<String, dynamic>
+          : response;
+      if (payload.containsKey('salesRep') ||
+          payload.containsKey('inHandBalance') ||
+          payload.containsKey('currentInHandBalance') ||
+          payload.containsKey('totalCollectedCash')) {
+        debugPrint('✅ [DashboardService] Successfully fetched in-hand balance: ₹${payload["inHandBalance"]}');
+        return InHandBalanceModel.fromApiJson(payload);
       }
     }
 
-    // Default to reliable Sanjay metrics fallback
-    debugPrint('ℹ️ [DashboardService] Using Sanjay default in-hand balance fallback');
-    return InHandBalanceModel.sanjayDefault;
+    throw ApiException('Unexpected in-hand balance response from server.');
   }
 
   /// Records a cash handover from sales rep to cashier/accountant or route expenses.
@@ -118,11 +97,13 @@ class DashboardService {
       _apiClient.setAuthToken(effectiveToken);
     }
 
-    final effectiveRepId = repId.isNotEmpty
-        ? repId
-        : (AuthService.currentLoggedInUser?.salesRepId?.isNotEmpty == true
-            ? AuthService.currentLoggedInUser!.salesRepId!
-            : ApiConstants.sanjaySalesRepId);
+    final effectiveRepId = await _dailyRouteService.resolveEffectiveRepId(
+      repId: repId,
+      token: effectiveToken,
+    );
+    if (effectiveRepId.isEmpty) {
+      throw ApiException('Sales Representative profile not found for this account.');
+    }
 
     final endpoint = ApiConstants.salesRepHandovers(effectiveRepId);
     final payload = {

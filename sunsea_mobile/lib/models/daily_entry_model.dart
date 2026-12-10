@@ -17,9 +17,9 @@ class DailySalesRepInfo {
   factory DailySalesRepInfo.fromJson(Map<String, dynamic> json) {
     return DailySalesRepInfo(
       id: json['id']?.toString() ?? '',
-      repCode: json['repCode']?.toString() ?? 'SR-001',
-      fullName: json['fullName']?.toString() ?? 'sanjay',
-      empCode: json['empCode']?.toString() ?? '1002',
+      repCode: json['repCode']?.toString() ?? '',
+      fullName: json['fullName']?.toString() ?? '',
+      empCode: json['empCode']?.toString() ?? '',
     );
   }
 }

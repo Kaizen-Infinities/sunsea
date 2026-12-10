@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import '../../../core/constants/api_constants.dart';
 import '../../../models/in_hand_balance_model.dart';
 import '../../../services/auth_service.dart';
 import '../../../services/dashboard_service.dart';
@@ -195,7 +194,7 @@ class _CashHandoverSheetState extends State<CashHandoverSheet> {
 
     final repId = widget.inHandBalance.repId.isNotEmpty
         ? widget.inHandBalance.repId
-        : (AuthService.currentLoggedInUser?.salesRepId ?? ApiConstants.sanjaySalesRepId);
+        : (AuthService.currentLoggedInUser?.salesRepId ?? '');
 
     try {
       final dateStr = _formatDate(_selectedDate);
@@ -281,6 +280,8 @@ class _CashHandoverSheetState extends State<CashHandoverSheet> {
   Widget build(BuildContext context) {
     final mediaQuery = MediaQuery.of(context);
     final bottomInset = mediaQuery.viewInsets.bottom;
+    final bottomSafePadding =
+        bottomInset > 0 ? 14.0 : mediaQuery.viewPadding.bottom + 16.0;
     final screenHeight = mediaQuery.size.height;
 
     return AnimatedPadding(
@@ -818,7 +819,7 @@ class _CashHandoverSheetState extends State<CashHandoverSheet> {
 
             // ── 4. Bottom Pinned Action Bar ──
             Container(
-              padding: const EdgeInsets.fromLTRB(18, 10, 18, 14),
+              padding: EdgeInsets.fromLTRB(18, 12, 18, bottomSafePadding),
               decoration: const BoxDecoration(
                 color: Colors.white,
                 border: Border(top: BorderSide(color: Color(0xFFF1F5F9), width: 1.2)),

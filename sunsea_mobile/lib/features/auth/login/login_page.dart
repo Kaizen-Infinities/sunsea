@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_strings.dart';
+import '../../../core/routes/app_routes.dart';
 import 'login_controller.dart';
 import 'widgets/login_button.dart';
 import 'widgets/login_form.dart';
@@ -35,7 +36,17 @@ class _LoginPageState extends State<LoginPage> {
   Widget build(BuildContext context) {
     final isKeyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
 
-    return Scaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        if (Navigator.of(context).canPop()) {
+          Navigator.of(context).pop();
+        } else {
+          Navigator.of(context).pushReplacementNamed(AppRoutes.welcome);
+        }
+      },
+      child: Scaffold(
       backgroundColor: AppColors.surfaceVariant,
       body: GestureDetector(
         onTap: () => FocusScope.of(context).unfocus(),
@@ -93,7 +104,8 @@ class _LoginPageState extends State<LoginPage> {
           ),
         ),
       ),
-    );
+    ),
+  );
   }
 
   Widget _buildFormContent(BuildContext context) {
