@@ -1,6 +1,6 @@
 import { formatDate } from "../../../../utils/dateUtils";
 import React, { useEffect, useState, useMemo, useCallback } from "react";
-import { FaArrowLeft, FaPrint, FaDownload, FaCircleNotch } from "react-icons/fa";
+import { FaArrowLeft, FaPrint, FaDownload, FaCircleNotch, FaCopy } from "react-icons/fa";
 import { useNavigate, useParams, useLocation } from "react-router-dom";
 import { toast } from "react-toastify";
 import { useSelector, useDispatch } from "react-redux";
@@ -9,6 +9,7 @@ import { useSocketSync } from "../../../../hooks/useSocketSync";
 import SearchInput from "../../../../components/ui/SearchInput/SearchInput";
 import CustomButton from "../../../../components/ui/Button/Button";
 import { fetchCompany } from "../../../../features/company/companySlice";
+import { copySavedSalesReturnToStockJournal } from "../../../../utils/stockJournalClipboard";
 
 // ─── Formatting helpers ─────────────────────────────────────────────────────
 const formatMoney = (val: number | null | undefined) => {
@@ -306,6 +307,19 @@ const SalesReturnView: React.FC = () => {
                                 Credit Note #{salesReturn.returnNo}
                             </h2>
                             <div className="flex items-center gap-3">
+                                <CustomButton
+                                    text="Copy for Stock Journal"
+                                    icon={FaCopy}
+                                    variant="secondary"
+                                    onClick={() => {
+                                        const count = copySavedSalesReturnToStockJournal(salesReturn as any);
+                                        if (count === 0) {
+                                            toast.warning("No valid items found in this Sales Return to copy.");
+                                            return;
+                                        }
+                                        toast.success(`Copied ${count} item(s) from ${salesReturn.returnNo} — paste in Stock Journal!`);
+                                    }}
+                                />
                                 <CustomButton text="Print (F10)" icon={FaPrint} variant="primary" onClick={() => window.print()} />
                                 <CustomButton text="Download PDF" icon={FaDownload} variant="secondary" onClick={handleDownloadPdf} />
                             </div>

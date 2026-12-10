@@ -3,6 +3,7 @@ import { ApiError } from "../../utils/ApiError";
 import { VoucherType, Prisma } from "@prisma/client";
 import { accountsService } from "../accounts/accounts.service";
 import { STANDARD_LEDGER_CODES } from "../accounts/standardLedgers";
+import { deleteFile } from "../../services/storage";
 
 function getStrVal(v: any): string {
   if (!v) return "";
@@ -209,6 +210,7 @@ export class SalesRepService {
             select: {
               collectedAmount: true,
               paymentMode: true,
+              status: true,
             },
           },
         },
@@ -264,8 +266,11 @@ export class SalesRepService {
     }
 
     const formattedData = data.map((rep) => {
-      let cashAndUpi = 0;
+      let cashAmount = 0;
+      let upiAmount = 0;
+      let upiCount = 0;
       let cheque = 0;
+      let chequeCount = 0;
       let bankTransfer = 0;
       let totalCollected = 0;
 
@@ -274,31 +279,42 @@ export class SalesRepService {
           const amt = Number(entry.collectedAmount || 0);
           totalCollected += amt;
           const mode = (entry.paymentMode || "").toUpperCase();
-          if (mode === "CASH" || mode === "UPI") {
-            cashAndUpi += amt;
+          if (mode === "CASH") {
+            cashAmount += amt;
+          } else if (mode === "UPI") {
+            upiAmount += amt;
+            if (amt > 0) upiCount += 1;
           } else if (mode === "CHEQUE") {
-            cheque += amt;
+            if (entry.status !== "CHEQUE_HANDED_OVER") {
+              cheque += amt;
+              if (amt > 0) chequeCount += 1;
+            }
           } else if (mode === "BANK_TRANSFER") {
             bankTransfer += amt;
           } else {
-            cashAndUpi += amt;
+            cashAmount += amt;
           }
         }
       }
 
       const repLedger = ledgerMap.get(`REP-${rep.repCode.toUpperCase()}`);
-      const netInHand = repLedger && netInHandMap.has(repLedger.id)
+      const netInHand = repLedger
         ? Math.max(0, netInHandMap.get(repLedger.id) || 0)
-        : Math.max(0, cashAndUpi);
+        : Math.max(0, cashAmount);
+      const netCashOnly = Math.max(0, netInHand - upiAmount);
 
       const { dailyEntries, ...rest } = rep as any;
       return {
         ...rest,
         employeeId: String(rep.employeeId),
         allocatedCustomerCount: rep._count?.allocatedCustomers || 0,
+        cashAmount: netCashOnly,
+        upiAmount,
+        upiCount,
         cashAndUpiAmount: netInHand,
         inHandBalance: netInHand,
         chequeAmount: cheque,
+        chequeCount,
         bankTransferAmount: bankTransfer,
         totalCollectedAmount: totalCollected,
         ledgerId: repLedger?.id || null,
@@ -312,8 +328,12 @@ export class SalesRepService {
       };
     });
 
-    const totalCashAndUpi = formattedData.reduce((sum, r) => sum + Number(r.cashAndUpiAmount || 0), 0);
+    const totalCash = formattedData.reduce((sum, r) => sum + Number(r.cashAmount || 0), 0);
+    const totalUpi = formattedData.reduce((sum, r) => sum + Number(r.upiAmount || 0), 0);
+    const totalUpiCount = formattedData.reduce((sum, r) => sum + Number(r.upiCount || 0), 0);
+    const totalCashAndUpi = totalCash;
     let totalCheque = 0;
+    const totalChequeCount = formattedData.reduce((sum, r) => sum + Number(r.chequeCount || 0), 0);
     let totalBankTransfer = 0;
     let grandTotalCollected = 0;
 
@@ -335,8 +355,12 @@ export class SalesRepService {
       pageSize,
       totalPages: Math.ceil(total / pageSize),
       summary: {
+        totalCash,
+        totalUpi,
+        totalUpiCount,
         totalCashAndUpi,
         totalCheque,
+        totalChequeCount,
         totalBankTransfer,
         grandTotalCollected,
       },
@@ -1104,6 +1128,74 @@ export class SalesRepService {
     return allocations.map((a) => formatCustomer(a.customer)).filter(Boolean);
   }
 
+  async getCollectionEntries(companyId: string, repId: string, paymentMode?: string) {
+    const rep = await prisma.salesRep.findFirst({
+      where: { id: repId, companyId },
+      select: {
+        id: true,
+        repCode: true,
+        employee: { select: { fullName: true, empCode: true } },
+      },
+    });
+
+    if (!rep) {
+      throw new ApiError(404, "Sales Rep not found");
+    }
+
+    const modeFilter = paymentMode?.trim().toUpperCase();
+    const where: any = {
+      companyId,
+      salesRepId: repId,
+      collectedAmount: { gt: 0 },
+    };
+    if (modeFilter) {
+      where.paymentMode = modeFilter;
+    }
+
+    const rows = await prisma.salesRepDailyEntry.findMany({
+      where,
+      include: {
+        customer: {
+          select: {
+            id: true,
+            customerCode: true,
+            firmName: true,
+            displayName: true,
+          },
+        },
+      },
+      orderBy: [{ entryDate: "desc" }, { createdAt: "desc" }],
+    });
+
+    const entries = rows.map((r) => ({
+      id: r.id,
+      entryDate: r.entryDate.toISOString().split("T")[0],
+      customerId: r.customerId,
+      customerCode: r.customer?.customerCode || "",
+      customerName: r.customer?.firmName || r.customer?.displayName || "—",
+      paymentMode: r.paymentMode,
+      collectedAmount: Number(r.collectedAmount || 0),
+      referenceNo: r.referenceNo || null,
+      chequePhotoUrl: r.chequePhotoUrl || null,
+      remarks: r.remarks || null,
+      status: r.status,
+    }));
+
+    const totalAmount = entries.reduce((sum, e) => sum + e.collectedAmount, 0);
+
+    return {
+      salesRep: {
+        id: rep.id,
+        repCode: rep.repCode,
+        fullName: rep.employee?.fullName || "",
+      },
+      paymentMode: modeFilter || "ALL",
+      totalAmount,
+      count: entries.length,
+      entries,
+    };
+  }
+
   /**
    * Get Daily Collection / Route Sheet for a Sales Rep on a specific date
    */
@@ -1146,7 +1238,8 @@ export class SalesRepService {
     });
 
     let totalCollected = 0;
-    let cashAndUpiAmount = 0;
+    let cashAmount = 0;
+    let upiAmount = 0;
     let chequeAmount = 0;
     let bankTransferAmount = 0;
     let totalReminders = 0;
@@ -1155,8 +1248,10 @@ export class SalesRepService {
       const amt = Number(e.collectedAmount || 0);
       totalCollected += amt;
       const mode = (e.paymentMode || "CASH").toUpperCase();
-      if (mode === "CASH" || mode === "UPI") {
-        cashAndUpiAmount += amt;
+      if (mode === "CASH") {
+        cashAmount += amt;
+      } else if (mode === "UPI") {
+        upiAmount += amt;
       } else if (mode === "CHEQUE") {
         chequeAmount += amt;
       } else if (mode === "BANK_TRANSFER") {
@@ -1172,6 +1267,8 @@ export class SalesRepService {
         collectedAmount: amt,
         paymentMode: e.paymentMode,
         referenceNo: e.referenceNo || "",
+        chequePhotoUrl: e.chequePhotoUrl || null,
+        chequePhotoFileId: e.chequePhotoFileId || null,
         promisedDate: e.promisedDate ? e.promisedDate.toISOString().split("T")[0] : null,
         remarks: e.remarks || "",
         status: e.status,
@@ -1189,10 +1286,12 @@ export class SalesRepService {
       date: dateStr,
       summary: {
         totalCollected,
-        cashAndUpiAmount,
+        cashAmount,
+        upiAmount,
+        cashAndUpiAmount: cashAmount + upiAmount,
         chequeAmount,
         bankTransferAmount,
-        repInHandAmount: cashAndUpiAmount,
+        repInHandAmount: cashAmount,
         totalVisits: entries.length,
         totalReminders,
       },
@@ -1215,6 +1314,8 @@ export class SalesRepService {
         collectedAmount?: number;
         paymentMode?: string;
         referenceNo?: string | null;
+        chequePhotoUrl?: string | null;
+        chequePhotoFileId?: string | null;
         promisedDate?: string | null;
         remarks?: string | null;
         status?: string;
@@ -1263,6 +1364,8 @@ export class SalesRepService {
       where: { code: STANDARD_LEDGER_CODES.BANK },
     });
 
+    const filesToDelete: string[] = [];
+
     await prisma.$transaction(async (tx) => {
       // Find max sequence for receipt vouchers to allocate sequentially
       const existingVouchers = await tx.voucher.findMany({
@@ -1295,11 +1398,29 @@ export class SalesRepService {
             ? new Date(item.promisedDate)
             : null;
 
+        const newMode = (item.paymentMode || "CASH").toUpperCase();
         const newAmount = Math.max(0, Number(item.collectedAmount || 0));
-        const contraLedgerId = repLedger?.id || cashLedger?.id;
+        // Cheque collections are logged for tracking & photo proof only; they must NOT be added/credited to the customer ledger.
+        const affectsCustomerLedger = newMode !== "CHEQUE" && newMode !== "FOLLOWUP_ONLY";
+        const newLedgerImpact = affectsCustomerLedger ? newAmount : 0;
+
+        // Cash & UPI debit Sales Rep Ledger (so both appear in Rep Ledger); Bank Transfer debits Main Bank Account directly.
+        const contraLedgerId =
+          newMode === "BANK_TRANSFER"
+            ? bankLedger?.id || repLedger?.id || cashLedger?.id
+            : repLedger?.id || cashLedger?.id;
+
+        const nextChequePhotoUrl = newMode === "CHEQUE" ? item.chequePhotoUrl || null : null;
+        const nextChequePhotoFileId = newMode === "CHEQUE" ? item.chequePhotoFileId || null : null;
+        const nextStatus =
+          newMode === "CHEQUE" && newAmount > 0
+            ? "CHEQUE_PENDING"
+            : item.status === "CHEQUE_PENDING"
+              ? "COMPLETED"
+              : item.status || "COMPLETED";
 
         let entryId: string;
-        let prevAmount = 0;
+        let prevLedgerImpact = 0;
         let prevCustomerId: string | null = null;
 
         if (item.id) {
@@ -1309,8 +1430,18 @@ export class SalesRepService {
           });
 
           if (prevEntry) {
-            prevAmount = Math.max(0, Number(prevEntry.collectedAmount || 0));
+            const prevAmt = Math.max(0, Number(prevEntry.collectedAmount || 0));
+            const prevMode = (prevEntry.paymentMode || "CASH").toUpperCase();
+            const prevAffectedLedger = prevMode !== "CHEQUE" && prevMode !== "FOLLOWUP_ONLY";
+            prevLedgerImpact = prevAffectedLedger ? prevAmt : 0;
             prevCustomerId = prevEntry.customerId;
+
+            if (
+              prevEntry.chequePhotoUrl &&
+              prevEntry.chequePhotoUrl !== nextChequePhotoUrl
+            ) {
+              filesToDelete.push(prevEntry.chequePhotoFileId || prevEntry.chequePhotoUrl);
+            }
           }
 
           await tx.salesRepDailyEntry.updateMany({
@@ -1323,11 +1454,13 @@ export class SalesRepService {
               customerId: item.customerId,
               entryDate: targetDate,
               collectedAmount: newAmount,
-              paymentMode: item.paymentMode || "CASH",
+              paymentMode: newMode,
               referenceNo: item.referenceNo || null,
+              chequePhotoUrl: nextChequePhotoUrl,
+              chequePhotoFileId: nextChequePhotoFileId,
               promisedDate,
               remarks: item.remarks || null,
-              status: item.status || "COMPLETED",
+              status: nextStatus,
             },
           });
           entryId = item.id;
@@ -1340,18 +1473,20 @@ export class SalesRepService {
               customerId: item.customerId,
               entryDate: targetDate,
               collectedAmount: newAmount,
-              paymentMode: item.paymentMode || "CASH",
+              paymentMode: newMode,
               referenceNo: item.referenceNo || null,
+              chequePhotoUrl: nextChequePhotoUrl,
+              chequePhotoFileId: nextChequePhotoFileId,
               promisedDate,
               remarks: item.remarks || null,
-              status: item.status || "COMPLETED",
+              status: nextStatus,
             },
           });
           entryId = created.id;
         }
 
-        // 1. Update customer outstanding amount in database & auto-resolve pending reminders
-        if (newAmount > 0) {
+        // 1. Update customer outstanding amount in database & auto-resolve pending reminders (only for ledger-affecting modes)
+        if (newLedgerImpact > 0) {
           // Auto-resolve any previous open reminders for this customer when payment is collected
           await tx.salesRepDailyEntry.updateMany({
             where: {
@@ -1367,22 +1502,22 @@ export class SalesRepService {
 
         if (prevCustomerId && prevCustomerId !== item.customerId) {
           // Customer was changed: revert previous customer balance
-          if (prevAmount > 0) {
+          if (prevLedgerImpact > 0) {
             await tx.customer.update({
               where: { id: prevCustomerId },
-              data: { outstandingAmount: { increment: prevAmount } },
+              data: { outstandingAmount: { increment: prevLedgerImpact } },
             });
           }
           // Decrement new customer balance
-          if (newAmount > 0) {
+          if (newLedgerImpact > 0) {
             await tx.customer.update({
               where: { id: item.customerId },
-              data: { outstandingAmount: { decrement: newAmount } },
+              data: { outstandingAmount: { decrement: newLedgerImpact } },
             });
           }
         } else {
-          // Same customer or new entry: adjust the net difference
-          const diff = newAmount - prevAmount;
+          // Same customer or new entry: adjust the net ledger difference
+          const diff = newLedgerImpact - prevLedgerImpact;
           if (diff !== 0) {
             await tx.customer.update({
               where: { id: item.customerId },
@@ -1394,7 +1529,7 @@ export class SalesRepService {
         // 2. Ensure customer ledger exists
         const custLedger = await accountsService.ensureCustomerLedger(customer, tx);
 
-        // 3. Manage linked double-entry Receipt Voucher
+        // 3. Manage linked double-entry Receipt Voucher (skipped for CHEQUE)
         const linkedVoucher = await tx.voucher.findFirst({
           where: {
             refDocType: "SALES_REP_COLLECTION",
@@ -1406,8 +1541,8 @@ export class SalesRepService {
         const repDisplayName = rep.employee?.fullName || rep.repCode;
         const refNote = item.referenceNo ? ` [Ref: ${item.referenceNo}]` : "";
 
-        if (newAmount > 0 && contraLedgerId && custLedger) {
-          const narration = `Collection of ₹${newAmount.toFixed(2)} received from ${customer.firmName} (${customer.customerCode}) by ${repDisplayName}${refNote}`;
+        if (newLedgerImpact > 0 && contraLedgerId && custLedger) {
+          const narration = `Collection of ₹${newLedgerImpact.toFixed(2)} received from ${customer.firmName} (${customer.customerCode}) by ${repDisplayName}${refNote}`;
 
           if (linkedVoucher) {
             // Update existing voucher
@@ -1426,15 +1561,15 @@ export class SalesRepService {
                 {
                   voucherId: linkedVoucher.id,
                   debitLedgerId: contraLedgerId,
-                  debitAmount: new Prisma.Decimal(newAmount),
+                  debitAmount: new Prisma.Decimal(newLedgerImpact),
                   creditAmount: new Prisma.Decimal(0),
-                  narration: `Received via ${item.paymentMode || "CASH"} by ${repDisplayName}`,
+                  narration: `Received via ${newMode} by ${repDisplayName}`,
                 },
                 {
                   voucherId: linkedVoucher.id,
                   creditLedgerId: custLedger.id,
                   debitAmount: new Prisma.Decimal(0),
-                  creditAmount: new Prisma.Decimal(newAmount),
+                  creditAmount: new Prisma.Decimal(newLedgerImpact),
                   narration: `Collection credited for ${customer.firmName}`,
                 },
               ],
@@ -1457,14 +1592,14 @@ export class SalesRepService {
                   create: [
                     {
                       debitLedgerId: contraLedgerId,
-                      debitAmount: new Prisma.Decimal(newAmount),
+                      debitAmount: new Prisma.Decimal(newLedgerImpact),
                       creditAmount: new Prisma.Decimal(0),
-                      narration: `Received via ${item.paymentMode || "CASH"} by ${repDisplayName}`,
+                      narration: `Received via ${newMode} by ${repDisplayName}`,
                     },
                     {
                       creditLedgerId: custLedger.id,
                       debitAmount: new Prisma.Decimal(0),
-                      creditAmount: new Prisma.Decimal(newAmount),
+                      creditAmount: new Prisma.Decimal(newLedgerImpact),
                       narration: `Collection credited for ${customer.firmName}`,
                     },
                   ],
@@ -1472,13 +1607,17 @@ export class SalesRepService {
               },
             });
           }
-        } else if (newAmount === 0 && linkedVoucher) {
-          // Amount cleared to 0: delete voucher and journal items
+        } else if (newLedgerImpact === 0 && linkedVoucher) {
+          // Amount cleared to 0 or switched to CHEQUE: delete voucher and journal items
           await tx.journalItem.deleteMany({ where: { voucherId: linkedVoucher.id } });
           await tx.voucher.delete({ where: { id: linkedVoucher.id } });
         }
       }
     });
+
+    for (const oldFile of filesToDelete) {
+      await deleteFile(oldFile);
+    }
 
     return await this.getDailyEntries(companyId, repId, payload.date);
   }
@@ -1497,10 +1636,12 @@ export class SalesRepService {
     }
 
     const collectedAmt = Math.max(0, Number(existing.collectedAmount || 0));
+    const existingMode = (existing.paymentMode || "CASH").toUpperCase();
+    const affectedLedger = existingMode !== "CHEQUE" && existingMode !== "FOLLOWUP_ONLY";
 
     await prisma.$transaction(async (tx) => {
-      // 1. Revert customer outstanding
-      if (collectedAmt > 0 && existing.customerId) {
+      // 1. Revert customer outstanding only if this entry had affected the customer ledger
+      if (affectedLedger && collectedAmt > 0 && existing.customerId) {
         await tx.customer.update({
           where: { id: existing.customerId },
           data: { outstandingAmount: { increment: collectedAmt } },
@@ -1525,6 +1666,10 @@ export class SalesRepService {
         where: { id: entryId },
       });
     });
+
+    if (existing.chequePhotoFileId || existing.chequePhotoUrl) {
+      await deleteFile(existing.chequePhotoFileId || existing.chequePhotoUrl);
+    }
 
     return { success: true, message: "Entry deleted successfully" };
   }
@@ -1863,6 +2008,71 @@ export class SalesRepService {
 
     const inHandBalance = Math.max(0, totalCollected - totalHandedOver);
 
+    const modeBreakdown = await prisma.salesRepDailyEntry.groupBy({
+      by: ["paymentMode"],
+      where: {
+        companyId,
+        salesRepId: repId,
+        collectedAmount: { gt: 0 },
+        status: { not: "CHEQUE_HANDED_OVER" },
+      },
+      _sum: { collectedAmount: true },
+      _count: { id: true },
+    });
+
+    const pendingChequeRows = await prisma.salesRepDailyEntry.findMany({
+      where: {
+        companyId,
+        salesRepId: repId,
+        paymentMode: "CHEQUE",
+        collectedAmount: { gt: 0 },
+        status: { not: "CHEQUE_HANDED_OVER" },
+      },
+      include: {
+        customer: {
+          select: {
+            customerCode: true,
+            firmName: true,
+            displayName: true,
+          },
+        },
+      },
+      orderBy: [{ entryDate: "desc" }, { createdAt: "desc" }],
+    });
+
+    const pendingCheques = pendingChequeRows.map((c) => ({
+      id: c.id,
+      entryDate: c.entryDate.toISOString().split("T")[0],
+      customerName: c.customer?.firmName || c.customer?.displayName || "—",
+      customerCode: c.customer?.customerCode || "",
+      collectedAmount: Number(c.collectedAmount || 0),
+      referenceNo: c.referenceNo || null,
+      chequePhotoUrl: c.chequePhotoUrl || null,
+    }));
+
+    let cashAmount = 0;
+    let upiAmount = 0;
+    let upiCount = 0;
+    let chequeAmount = 0;
+    let chequeCount = 0;
+    let cashCount = 0;
+
+    for (const row of modeBreakdown) {
+      const m = (row.paymentMode || "").toUpperCase();
+      const amt = Number(row._sum?.collectedAmount || 0);
+      const cnt = Number(row._count?.id || 0);
+      if (m === "UPI") {
+        upiAmount += amt;
+        upiCount += cnt;
+      } else if (m === "CHEQUE") {
+        chequeAmount += amt;
+        chequeCount += cnt;
+      } else if (m === "CASH") {
+        cashAmount += amt;
+        cashCount += cnt;
+      }
+    }
+
     return {
       salesRep: {
         id: rep.id,
@@ -1874,6 +2084,13 @@ export class SalesRepService {
       totalCollected,
       totalHandedOver,
       inHandBalance,
+      cashAmount,
+      cashCount,
+      upiAmount,
+      upiCount,
+      chequeAmount,
+      chequeCount,
+      pendingCheques,
       recentHandovers,
     };
   }
@@ -1894,6 +2111,7 @@ export class SalesRepService {
       referenceNo?: string | null;
       remarks?: string | null;
       expenseRemarks?: string | null;
+      chequeEntryIds?: string[];
     },
     userId?: string | null
   ) {
@@ -1908,23 +2126,30 @@ export class SalesRepService {
       throw new ApiError(404, "Sales Rep not found");
     }
 
-    const transferAmount = Number(payload.amount || 0);
+    const chequeEntryIds = Array.isArray(payload.chequeEntryIds)
+      ? payload.chequeEntryIds.filter(Boolean)
+      : [];
+    const paymentMode = payload.paymentMode || "UPI";
+    const isChequeHandover = paymentMode === "Cheque" && chequeEntryIds.length > 0;
+    const transferAmount = isChequeHandover ? 0 : Number(payload.amount || 0);
     const expenseAmount = Number(payload.expenseAmount || 0);
     const totalDeduction = transferAmount + expenseAmount;
 
-    if (totalDeduction <= 0) {
-      throw new ApiError(400, "Please enter either a Transfer Amount or an Expense Amount greater than 0");
+    if (totalDeduction <= 0 && chequeEntryIds.length === 0) {
+      throw new ApiError(400, "Please enter a Transfer Amount, Expense Amount, or select at least one Pending Cheque");
     }
 
     const currentBalance = await this.getInHandBalance(companyId, repId);
-    if (currentBalance.inHandBalance <= 0) {
-      throw new ApiError(400, `Cannot record transfer or expense. Current in-hand cash balance is ₹0.00`);
-    }
-    if (totalDeduction > currentBalance.inHandBalance) {
-      throw new ApiError(
-        400,
-        `Total deduction (₹${totalDeduction.toLocaleString("en-IN", { minimumFractionDigits: 2 })}) exceeds available in-hand cash balance (₹${currentBalance.inHandBalance.toLocaleString("en-IN", { minimumFractionDigits: 2 })})`
-      );
+    if (totalDeduction > 0) {
+      if (currentBalance.inHandBalance <= 0) {
+        throw new ApiError(400, `Cannot record transfer or expense. Current transferable (Cash + UPI) balance is ₹0.00`);
+      }
+      if (totalDeduction > currentBalance.inHandBalance) {
+        throw new ApiError(
+          400,
+          `Total deduction (₹${totalDeduction.toLocaleString("en-IN", { minimumFractionDigits: 2 })}) exceeds available transferable (Cash + UPI) balance (₹${currentBalance.inHandBalance.toLocaleString("en-IN", { minimumFractionDigits: 2 })})`
+        );
+      }
     }
 
     const transferDate = new Date(payload.date);
@@ -1933,7 +2158,6 @@ export class SalesRepService {
     }
 
     const transferredTo = payload.transferredTo?.trim() || "Sunsea Main Account";
-    const paymentMode = payload.paymentMode || "UPI";
     const repDisplayName = rep.employee?.fullName ? `${rep.employee.fullName} (${rep.repCode})` : rep.repCode;
     const refNote = payload.referenceNo ? ` [Ref: ${payload.referenceNo.trim()}]` : "";
     const remarksNote = payload.remarks ? ` - ${payload.remarks.trim()}` : "";
@@ -1943,8 +2167,36 @@ export class SalesRepService {
     const expenseLedger = await accountsService.ensureSalesRepExpenseLedger();
 
     const createdVouchers: any[] = [];
+    let handedOverChequeTotal = 0;
 
     await prisma.$transaction(async (tx) => {
+      // 0. Pending Cheque Handover (does not affect Cash+UPI ledger or Customer Ledger)
+      if (chequeEntryIds.length > 0) {
+        const pendingRows = await tx.salesRepDailyEntry.findMany({
+          where: {
+            id: { in: chequeEntryIds },
+            companyId,
+            salesRepId: repId,
+            paymentMode: "CHEQUE",
+            status: { not: "CHEQUE_HANDED_OVER" },
+          },
+        });
+        if (pendingRows.length === 0) {
+          throw new ApiError(400, "Selected pending cheque(s) were not found or already handed over");
+        }
+        for (const chq of pendingRows) {
+          handedOverChequeTotal += Number(chq.collectedAmount || 0);
+          const tag = `[Cheque handed over on ${payload.date} to ${transferredTo}${refNote}]`;
+          const nextRemarks = chq.remarks ? `${chq.remarks} | ${tag}` : tag;
+          await tx.salesRepDailyEntry.update({
+            where: { id: chq.id },
+            data: {
+              status: "CHEQUE_HANDED_OVER",
+              remarks: nextRemarks,
+            },
+          });
+        }
+      }
       // 1. Handover Transfer Voucher (if transferAmount > 0)
       if (transferAmount > 0) {
         const existingVouchers = await tx.voucher.findMany({
@@ -2048,6 +2300,7 @@ export class SalesRepService {
     const updatedBalance = await this.getInHandBalance(companyId, repId);
 
     const messageParts: string[] = [];
+    if (handedOverChequeTotal > 0) messageParts.push(`Cheque Handover: ₹${handedOverChequeTotal.toLocaleString("en-IN", { minimumFractionDigits: 2 })} to ${transferredTo}`);
     if (transferAmount > 0) messageParts.push(`Transfer: ₹${transferAmount.toLocaleString("en-IN", { minimumFractionDigits: 2 })} to ${transferredTo}`);
     if (expenseAmount > 0) messageParts.push(`Expense: ₹${expenseAmount.toLocaleString("en-IN", { minimumFractionDigits: 2 })}`);
 

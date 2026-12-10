@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { FaSave, FaUndo, FaCheck, FaArrowLeft, FaPrint, FaDownload, FaTimes } from "react-icons/fa";
+import { FaSave, FaUndo, FaCheck, FaArrowLeft, FaPrint, FaDownload, FaTimes, FaCopy } from "react-icons/fa";
 import { toast } from "react-toastify";
 import { returnService, type SalesReturn } from "../../../../services/returnService";
 import { formatDate } from "../../../../utils/dateUtils";
@@ -21,6 +21,7 @@ import DatePickerCalendar from "../../../../components/ui/DatePickerCalendar/Dat
 import BusyItemsTable, { type BusyColumn, type SundryRow, DEFAULT_SUNDRY_OPTIONS } from "../../../../components/form/OrderItemsTable/BusyItemsTable";
 import DecimalCell from "../../../../components/form/DecimalCell/DecimalCell";
 import { formatAmount } from "../../../../utils/pricingUtils";
+import { saveStockJournalClipboard } from "../../../../utils/stockJournalClipboard";
 
 interface ReturnComponent {
   componentProductId: number;
@@ -1722,7 +1723,42 @@ export const SalesReturnCreatePage: React.FC = () => {
           </div>
 
           {/* Footer Actions */}
-          <div className="flex justify-end gap-3 px-6 py-4 border-t border-line">
+          <div className="flex flex-wrap justify-end gap-3 px-6 py-4 border-t border-line">
+            <CustomButton
+              text="Copy for Stock Journal"
+              icon={FaCopy}
+              variant="secondary"
+              type="button"
+              onClick={() => {
+                const validLines = lines.filter((l) => l.productId && Number(l.quantity) > 0);
+                if (validLines.length === 0) {
+                  toast.warning("Please add at least one item with quantity > 0 before copying.");
+                  return;
+                }
+                const refNo = isEditMode && originalReturnNo ? originalReturnNo : previewReturnNo;
+                saveStockJournalClipboard({
+                  source: "SALES_RETURN",
+                  copiedAt: new Date().toISOString(),
+                  refNo,
+                  storeId: storeId || "",
+                  narration: narration.trim() || (refNo ? `From Sales Return ${refNo}` : "From Sales Return"),
+                  items: validLines.map((l) => {
+                    const isSalesProd = salesProductsList.some(
+                      (sp: any) => String(sp.id) === String(l.productId)
+                    );
+                    return {
+                      itemType: isSalesProd ? "SALES_PRODUCT" : "FINISHED_GOOD",
+                      itemId: String(l.productId),
+                      quantity: String(l.quantity),
+                      uom: l.uom || "",
+                      rate: String(l.unitPrice || 0),
+                      remarks: l.reason || (refNo ? `Return ${refNo}` : "Sales Return"),
+                    };
+                  }),
+                });
+                toast.success(`Copied ${validLines.length} item(s) — open Stock Journal and click Paste!`);
+              }}
+            />
             <CustomButton
               text="Print"
               icon={FaPrint}

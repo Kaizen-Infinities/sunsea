@@ -1,7 +1,7 @@
 import { formatDate } from "../../../../utils/dateUtils";
 import React, { useState, useCallback, useMemo, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
-import { FaPlus, FaTimes, FaSort, FaArrowUp, FaArrowDown, FaWhatsapp } from "react-icons/fa";
+import { FaPlus, FaTimes, FaSort, FaArrowUp, FaArrowDown, FaWhatsapp, FaCopy } from "react-icons/fa";
 import { toast } from "react-toastify";
 import { Mail } from "lucide-react";
 
@@ -28,6 +28,7 @@ import { usePermission } from "../../../../hooks/usePermission";
 import { usePageShortcuts } from "../../../../hooks/usePageShortcuts";
 import { useTableKeyboardNav } from "../../../../hooks/useTableKeyboardNav";
 import { formatAmount } from "../../../../utils/pricingUtils";
+import { copySavedSalesReturnToStockJournal } from "../../../../utils/stockJournalClipboard";
 
 type SortOrder = "default" | "asc" | "desc";
 const SORT_STORAGE_KEY = "sunsea_sales_return_sort";
@@ -404,6 +405,29 @@ export const SalesReturnPage: React.FC = () => {
           <EditButton onClick={() => navigate(`/sales-returns/edit/${item.id}`)} />
           <EmailButton onClick={() => handleOpenEmailModal(item)} />
           <WhatsappButton onClick={() => handleOpenWhatsappModal(item)} />
+          <button
+            type="button"
+            title="Copy items for Stock Journal"
+            onClick={async () => {
+              try {
+                const detail =
+                  Array.isArray(item.items) && item.items.length > 0
+                    ? item
+                    : await returnService.fetchSalesReturnById(String(item.id));
+                const count = copySavedSalesReturnToStockJournal(detail as any);
+                if (count === 0) {
+                  toast.warning("No valid items found in this Sales Return to copy.");
+                  return;
+                }
+                toast.success(`Copied ${count} item(s) from ${item.returnNo || "Sales Return"} — paste in Stock Journal!`);
+              } catch {
+                toast.error("Failed to copy Sales Return items");
+              }
+            }}
+            className="w-8 h-8 rounded-lg flex items-center justify-center bg-amber-500/10 text-amber-500 hover:bg-amber-500/20 border border-amber-500/20 transition-colors cursor-pointer"
+          >
+            <FaCopy className="w-3.5 h-3.5" />
+          </button>
         </div>
       ),
     },
