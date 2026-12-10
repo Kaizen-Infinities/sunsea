@@ -44,8 +44,8 @@ const envSchema = z.object({
     .optional()
     .default("http://localhost:5000"),
 
-  // File storage: "local" (default, served from UPLOAD_DIR at /uploads) or "imagekit".
-  STORAGE_DRIVER: z.enum(["local", "imagekit"]).default("local"),
+  // File storage: "imagekit" (default) or "local" (served from UPLOAD_DIR at /uploads).
+  STORAGE_DRIVER: z.enum(["local", "imagekit"]).default("imagekit"),
 
   // Root directory for locally stored uploads.
   UPLOAD_DIR: z
