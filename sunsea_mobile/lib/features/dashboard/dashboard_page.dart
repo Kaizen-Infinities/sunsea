@@ -687,6 +687,445 @@ class _DashboardPageState extends State<DashboardPage> {
     );
   }
 
+  String _formatDateYmd(DateTime dt) {
+    return '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
+  }
+
+  String _formatDayDisplay(DateTime dt) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final target = DateTime(dt.year, dt.month, dt.day);
+    const months = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    ];
+    final dateLabel = '${dt.day.toString().padLeft(2, '0')} ${months[dt.month - 1]} ${dt.year}';
+    if (target == today) return 'Today • $dateLabel';
+    if (target == today.subtract(const Duration(days: 1))) {
+      return 'Yesterday • $dateLabel';
+    }
+    return dateLabel;
+  }
+
+  void _showUpiDayByDaySheet() {
+    final user = ModalRoute.of(context)?.settings.arguments as UserModel? ??
+        AuthService.currentLoggedInUser;
+    final now = DateTime.now();
+    final days = List.generate(
+      7,
+      (i) => DateTime(now.year, now.month, now.day).subtract(Duration(days: i)),
+    );
+
+    final Map<String, DailyEntriesData?> dayData = {
+      for (final d in days) _formatDateYmd(d): null,
+    };
+    final todayKey = _formatDateYmd(days.first);
+    if (_dailyData != null) {
+      dayData[todayKey] = _dailyData;
+    }
+
+    bool isLoadingDays = true;
+    bool startedFetch = false;
+    String? expandedDateKey = todayKey;
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          if (!startedFetch) {
+            startedFetch = true;
+            Future.wait(
+              days.map((d) async {
+                final key = _formatDateYmd(d);
+                try {
+                  final res = await _dashboardService.fetchDailyEntries(
+                    date: key,
+                    user: user,
+                  );
+                  return MapEntry<String, DailyEntriesData?>(key, res);
+                } catch (_) {
+                  return MapEntry<String, DailyEntriesData?>(key, dayData[key]);
+                }
+              }),
+            ).then((entries) {
+              if (!ctx.mounted) return;
+              setSheetState(() {
+                for (final e in entries) {
+                  dayData[e.key] = e.value;
+                }
+                isLoadingDays = false;
+              });
+            });
+          }
+
+          double totalUpiAmount = 0.0;
+          int totalUpiCount = 0;
+          for (final d in days) {
+            final item = dayData[_formatDateYmd(d)];
+            if (item != null) {
+              totalUpiAmount += item.upiAmount;
+              totalUpiCount += item.upiCount;
+            }
+          }
+
+          final screenHeight = MediaQuery.sizeOf(ctx).height;
+          final bottomPadding = MediaQuery.viewPaddingOf(ctx).bottom;
+
+          return SafeArea(
+            top: false,
+            child: Container(
+              constraints: BoxConstraints(maxHeight: screenHeight * 0.85),
+              padding: EdgeInsets.fromLTRB(18, 14, 18, 18 + bottomPadding),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFCBD5E1),
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF5F3FF),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: const Icon(
+                          Icons.qr_code_2_rounded,
+                          color: Color(0xFF7C3AED),
+                          size: 20,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      const Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'UPI Collections (Day by Day)',
+                              style: TextStyle(
+                                fontSize: 16.5,
+                                fontWeight: FontWeight.bold,
+                                color: Color(0xFF0F172A),
+                              ),
+                            ),
+                            Text(
+                              'Last 7 days UPI amount & transaction count',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: Color(0xFF64748B),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.calendar_month_rounded, color: Color(0xFF7C3AED), size: 20),
+                        tooltip: 'Check specific date',
+                        onPressed: () async {
+                          final picked = await showDatePicker(
+                            context: ctx,
+                            initialDate: now,
+                            firstDate: DateTime(2025, 1, 1),
+                            lastDate: DateTime(2030, 12, 31),
+                          );
+                          if (picked == null || !ctx.mounted) return;
+                          final pickedKey = _formatDateYmd(picked);
+                          setSheetState(() => isLoadingDays = true);
+                          try {
+                            final res = await _dashboardService.fetchDailyEntries(
+                              date: pickedKey,
+                              user: user,
+                            );
+                            if (!ctx.mounted) return;
+                            setSheetState(() {
+                              if (!days.any((d) => _formatDateYmd(d) == pickedKey)) {
+                                days.insert(0, picked);
+                              }
+                              dayData[pickedKey] = res;
+                              expandedDateKey = pickedKey;
+                              isLoadingDays = false;
+                            });
+                          } catch (_) {
+                            if (ctx.mounted) {
+                              setSheetState(() => isLoadingDays = false);
+                            }
+                          }
+                        },
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.close_rounded, color: Color(0xFF64748B), size: 20),
+                        onPressed: () => Navigator.pop(ctx),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+
+                  // Summary Banner
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFFF5F3FF), Color(0xFFEDE9FE)],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: const Color(0xFFDDD6FE)),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                '7-Day Total UPI',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFF6D28D9),
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                DailyEntriesSummary.formatCurrency(totalUpiAmount),
+                                style: const TextStyle(
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w900,
+                                  color: Color(0xFF4C1D95),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: const Color(0xFFDDD6FE)),
+                          ),
+                          child: Column(
+                            children: [
+                              Text(
+                                '$totalUpiCount',
+                                style: const TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w900,
+                                  color: Color(0xFF7C3AED),
+                                ),
+                              ),
+                              const Text(
+                                'Total Count',
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFF64748B),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  if (isLoadingDays) ...[
+                    const SizedBox(height: 8),
+                    const LinearProgressIndicator(
+                      minHeight: 2,
+                      color: Color(0xFF7C3AED),
+                      backgroundColor: Color(0xFFEDE9FE),
+                    ),
+                  ],
+
+                  const SizedBox(height: 12),
+
+                  Flexible(
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: days.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 8),
+                      itemBuilder: (_, idx) {
+                        final dt = days[idx];
+                        final key = _formatDateYmd(dt);
+                        final data = dayData[key];
+                        final count = data?.upiCount ?? 0;
+                        final amountLabel = data?.formattedUpiAmount ?? '₹0';
+                        final upiItems = data?.upiEntries ?? const <DailyEntryItem>[];
+                        final isExpanded = expandedDateKey == key && upiItems.isNotEmpty;
+
+                        return Container(
+                          decoration: BoxDecoration(
+                            color: count > 0 ? Colors.white : const Color(0xFFF8FAFC),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: count > 0
+                                  ? const Color(0xFFDDD6FE)
+                                  : const Color(0xFFE2E8F0),
+                            ),
+                          ),
+                          child: Column(
+                            children: [
+                              InkWell(
+                                borderRadius: BorderRadius.circular(12),
+                                onTap: upiItems.isEmpty
+                                    ? null
+                                    : () {
+                                        setSheetState(() {
+                                          expandedDateKey = isExpanded ? null : key;
+                                        });
+                                      },
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 11,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          _formatDayDisplay(dt),
+                                          style: TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: count > 0 ? FontWeight.bold : FontWeight.w500,
+                                            color: count > 0
+                                                ? const Color(0xFF0F172A)
+                                                : const Color(0xFF64748B),
+                                          ),
+                                        ),
+                                      ),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 9,
+                                          vertical: 4,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: count > 0
+                                              ? const Color(0xFFF5F3FF)
+                                              : const Color(0xFFF1F5F9),
+                                          borderRadius: BorderRadius.circular(20),
+                                        ),
+                                        child: Text(
+                                          '$count ${count == 1 ? 'UPI' : 'UPIs'}',
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.bold,
+                                            color: count > 0
+                                                ? const Color(0xFF7C3AED)
+                                                : const Color(0xFF94A3B8),
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Text(
+                                        amountLabel,
+                                        style: TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w800,
+                                          color: count > 0
+                                              ? const Color(0xFF4C1D95)
+                                              : const Color(0xFF94A3B8),
+                                        ),
+                                      ),
+                                      if (upiItems.isNotEmpty) ...[
+                                        const SizedBox(width: 4),
+                                        Icon(
+                                          isExpanded
+                                              ? Icons.keyboard_arrow_up_rounded
+                                              : Icons.keyboard_arrow_down_rounded,
+                                          size: 18,
+                                          color: const Color(0xFF7C3AED),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              if (isExpanded)
+                                Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+                                  decoration: const BoxDecoration(
+                                    border: Border(
+                                      top: BorderSide(color: Color(0xFFF1F5F9)),
+                                    ),
+                                  ),
+                                  child: Column(
+                                    children: upiItems.map((entry) {
+                                      final custName = entry.customer?.displayName.isNotEmpty == true
+                                          ? entry.customer!.displayName
+                                          : (entry.customer?.firmName.isNotEmpty == true
+                                              ? entry.customer!.firmName
+                                              : 'Customer');
+                                      return Padding(
+                                        padding: const EdgeInsets.only(top: 8),
+                                        child: Row(
+                                          children: [
+                                            const Icon(
+                                              Icons.qr_code_rounded,
+                                              size: 14,
+                                              color: Color(0xFF7C3AED),
+                                            ),
+                                            const SizedBox(width: 6),
+                                            Expanded(
+                                              child: Text(
+                                                entry.referenceNo.isNotEmpty
+                                                    ? '$custName • Ref: ${entry.referenceNo}'
+                                                    : custName,
+                                                style: const TextStyle(
+                                                  fontSize: 12,
+                                                  color: Color(0xFF334155),
+                                                ),
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Text(
+                                              entry.formattedCollectedAmount,
+                                              style: const TextStyle(
+                                                fontSize: 12.5,
+                                                fontWeight: FontWeight.bold,
+                                                color: Color(0xFF16A34A),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      );
+                                    }).toList(),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   void _showTransferCashSheet() {
     CashHandoverSheet.show(
       context,
@@ -1156,6 +1595,96 @@ class _DashboardPageState extends State<DashboardPage> {
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
                     ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+
+        const SizedBox(height: 10),
+
+        // Row 2: UPI Collection Amount & Day-by-Day UPI Count
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // UPI Amount Card
+              Expanded(
+                child: MetricCard(
+                  onTap: _showUpiDayByDaySheet,
+                  backgroundColor: const Color(0xFFF5F3FF),
+                  borderColor: const Color(0xFFDDD6FE),
+                  icon: Container(
+                    width: 30,
+                    height: 30,
+                    decoration: const BoxDecoration(
+                      color: Color(0xFFEDE9FE),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.qr_code_2_rounded,
+                      color: Color(0xFF7C3AED),
+                      size: 17,
+                    ),
+                  ),
+                  title: 'UPI',
+                  value: _dailyData?.formattedUpiAmount ?? '₹0',
+                  footer: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        '${_dailyData?.upiCount ?? 0} Today',
+                        style: const TextStyle(
+                          color: Color(0xFF7C3AED),
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      const Icon(Icons.touch_app, size: 11, color: Color(0xFF7C3AED)),
+                    ],
+                  ),
+                ),
+              ),
+
+              const SizedBox(width: 10),
+
+              // Day-by-Day UPI Count Card
+              Expanded(
+                child: MetricCard(
+                  onTap: _showUpiDayByDaySheet,
+                  backgroundColor: const Color(0xFFECFEFF),
+                  borderColor: const Color(0xFFCFFAFE),
+                  icon: Container(
+                    width: 30,
+                    height: 30,
+                    decoration: const BoxDecoration(
+                      color: Color(0xFFCFFAFE),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.calendar_today_rounded,
+                      color: Color(0xFF0891B2),
+                      size: 15,
+                    ),
+                  ),
+                  title: 'UPI Count',
+                  value: '${_dailyData?.upiCount ?? 0} Today',
+                  footer: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'Day-by-day view',
+                        style: TextStyle(
+                          color: Color(0xFF0891B2),
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      SizedBox(width: 4),
+                      Icon(Icons.arrow_forward_ios_rounded, size: 10, color: Color(0xFF0891B2)),
+                    ],
                   ),
                 ),
               ),

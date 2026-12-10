@@ -44,13 +44,13 @@ class DailyEntriesSummary {
     this.totalReminders = 0,
   });
 
-  String get formattedTotalCollected => _formatCurrency(totalCollected);
-  String get formattedCashAndUpi => _formatCurrency(cashAndUpiAmount);
-  String get formattedCheque => _formatCurrency(chequeAmount);
-  String get formattedBankTransfer => _formatCurrency(bankTransferAmount);
-  String get formattedRepInHand => _formatCurrency(repInHandAmount);
+  String get formattedTotalCollected => formatCurrency(totalCollected);
+  String get formattedCashAndUpi => formatCurrency(cashAndUpiAmount);
+  String get formattedCheque => formatCurrency(chequeAmount);
+  String get formattedBankTransfer => formatCurrency(bankTransferAmount);
+  String get formattedRepInHand => formatCurrency(repInHandAmount);
 
-  static String _formatCurrency(double amount) {
+  static String formatCurrency(double amount) {
     if (amount <= 0) return '₹0';
     if (amount == amount.truncateToDouble()) {
       final whole = amount.toInt().toString().replaceAllMapped(
@@ -400,6 +400,38 @@ class DailyEntriesData {
     required this.summary,
     this.entries = const [],
   });
+
+  List<DailyEntryItem> get upiEntries => entries
+      .where(
+        (e) =>
+            e.collectedAmount > 0 &&
+            e.paymentMode.trim().toUpperCase() == 'UPI',
+      )
+      .toList();
+
+  double get upiAmount =>
+      upiEntries.fold(0.0, (sum, e) => sum + e.collectedAmount);
+
+  int get upiCount => upiEntries.length;
+
+  String get formattedUpiAmount =>
+      DailyEntriesSummary.formatCurrency(upiAmount);
+
+  List<DailyEntryItem> get cashEntries => entries
+      .where(
+        (e) =>
+            e.collectedAmount > 0 &&
+            e.paymentMode.trim().toUpperCase() == 'CASH',
+      )
+      .toList();
+
+  double get cashAmount =>
+      cashEntries.fold(0.0, (sum, e) => sum + e.collectedAmount);
+
+  int get cashCount => cashEntries.length;
+
+  String get formattedCashAmount =>
+      DailyEntriesSummary.formatCurrency(cashAmount);
 
   factory DailyEntriesData.fromJson(Map<String, dynamic> rawJson) {
     final json = (rawJson.containsKey('data') && rawJson['data'] is Map<String, dynamic>)
