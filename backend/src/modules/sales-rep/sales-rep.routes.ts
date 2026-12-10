@@ -23,6 +23,10 @@ router.get("/reminders", requirePermission("sales-rep-reminders.view"), salesRep
 router.post("/reminders", requireAnyPermission("sales-rep-reminders.create", "sales-rep-reminders.edit"), salesRepController.createReminder);
 router.put("/reminders/:entryId/resolve", requirePermission("sales-rep-reminders.edit"), salesRepController.resolveReminder);
 
+// Cheque Transfers Top-level Routes (must stay above /:id)
+router.get("/cheques", requireAnyPermission("sales-reps.view", "sales-rep-daily-log.view"), salesRepController.getChequeTransfers);
+router.put("/cheques/:entryId/status", requireAnyPermission("sales-reps.edit", "sales-rep-daily-log.edit"), salesRepController.updateChequeStatus);
+
 // Main CRUD (Sales Representatives Master)
 router.get("/", requireAnyPermission("sales-reps.view", "sales-rep-daily-log.view", "sales-rep-reminders.view"), salesRepController.getAll);
 router.post("/", requirePermission("sales-reps.create"), salesRepController.create);

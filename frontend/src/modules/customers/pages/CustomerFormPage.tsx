@@ -413,10 +413,10 @@ const CustomerFormPage: React.FC = () => {
           const p = proceedRef.current;
           proceedRef.current = null;
           resetRef.current = null;
-          p();
+          setTimeout(() => p(), 0);
           return;
         }
-        navigate("/customers");
+        setTimeout(() => navigate("/customers"), 0);
       } else {
         await addCustomer(payload as any);
         markStaleByPrefix("customers:");
@@ -479,7 +479,20 @@ const CustomerFormPage: React.FC = () => {
   // ── Global F-Keys / Shortcuts Integration (F2 / F9 / F8 / F5) ──
   useFormShortcuts({
     onSave: () => {
-      handleSubmit(onSubmit)();
+      // Defer 1 tick so any open sub-input (e.g. PhoneInput F2 auto-commit) flushes into RHF first
+      setTimeout(() => {
+        handleSubmit(onSubmit, (fieldErrors) => {
+          toast.error("Please fill all required fields.");
+          for (const key of FIELD_ORDER) {
+            if (fieldErrors[key]) {
+              focusFieldByName(key);
+              return;
+            }
+          }
+          const firstKey = Object.keys(fieldErrors)[0];
+          if (firstKey) focusFieldByName(firstKey);
+        })();
+      }, 0);
     },
     onDelete: () => {
       if (!isEditMode) {

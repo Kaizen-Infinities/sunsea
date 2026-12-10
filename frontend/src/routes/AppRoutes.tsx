@@ -67,6 +67,7 @@ const SalesRepListPage = lazy(() => import("../modules/sales-rep/pages/SalesRepL
 const SalesRepFormPage = lazy(() => import("../modules/sales-rep/pages/SalesRepFormPage"));
 const SalesRepDailyLogPage = lazy(() => import("../modules/sales-rep/pages/SalesRepDailyLogPage"));
 const SalesRepRemindersPage = lazy(() => import("../modules/sales-rep/pages/SalesRepRemindersPage"));
+const SalesRepChequeTransfersPage = lazy(() => import("../modules/sales-rep/pages/SalesRepChequeTransfersPage"));
 
 const TelecallerDashboardPage = lazy(() => import("../modules/telecaller/pages/TelecallerDashboardPage"));
 const TelecallerListPage = lazy(() => import("../modules/telecaller/pages/TelecallerListPage"));
@@ -391,6 +392,9 @@ const AppRoutes = () => {
               <Route element={<ProtectedRoute permission="sales-rep-reminders.view" />}>
                 <Route path="/sales-reps/reminders" element={<SalesRepRemindersPage />} />
                 <Route path="/sales-reps/:id/reminders" element={<SalesRepRemindersPage />} />
+              </Route>
+              <Route element={<ProtectedRoute permission="sales-rep-daily-log.view" />}>
+                <Route path="/sales-reps/cheques" element={<SalesRepChequeTransfersPage />} />
               </Route>
 
               {/* ---------- Telecaller Management ---------- */}

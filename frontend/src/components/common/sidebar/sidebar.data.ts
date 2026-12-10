@@ -535,6 +535,11 @@ export const sidebarItems: SidebarItem[] = [
         path: "/sales-reps/reminders",
         permission: "sales-rep-reminders.view",
       },
+      {
+        title: "Cheque Transfers",
+        path: "/sales-reps/cheques",
+        permission: "sales-rep-daily-log.view",
+      },
     ],
     activePaths: [
       "/sales-reps",
@@ -542,6 +547,7 @@ export const sidebarItems: SidebarItem[] = [
       "/sales-reps/edit",
       "/sales-reps/daily-log",
       "/sales-reps/reminders",
+      "/sales-reps/cheques",
     ],
   },
 

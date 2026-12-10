@@ -105,3 +105,8 @@ export const createReminderSchema = z.object({
   salesRepId: z.string().trim().optional().nullable(),
   remarks: z.string().trim().optional().nullable(),
 });
+
+export const updateChequeStatusSchema = z.object({
+  status: z.enum(["CHEQUE_PENDING", "CHEQUE_HANDED_OVER", "CHEQUE_APPROVED", "CHEQUE_REJECTED"]),
+  remarks: z.string().trim().optional().nullable(),
+});

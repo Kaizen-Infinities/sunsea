@@ -376,6 +376,30 @@ export const salesRepService = {
     const response = await apiClient.post(`${config.salesRep.base}/${id}/handovers`, payload);
     return response.data?.data || response.data;
   },
+
+  fetchChequeTransfers: async (params?: {
+    salesRepId?: string;
+    status?: string;
+    search?: string;
+    startDate?: string;
+    endDate?: string;
+    page?: number;
+    pageSize?: number;
+  }): Promise<any> => {
+    const response = await apiClient.get(`${config.salesRep.base}/cheques`, { params });
+    return response.data?.data || response.data;
+  },
+
+  updateChequeStatus: async (
+    entryId: string,
+    payload: {
+      status: "CHEQUE_PENDING" | "CHEQUE_HANDED_OVER" | "CHEQUE_APPROVED" | "CHEQUE_REJECTED";
+      remarks?: string | null;
+    }
+  ): Promise<any> => {
+    const response = await apiClient.put(`${config.salesRep.base}/cheques/${entryId}/status`, payload);
+    return response.data?.data || response.data;
+  },
 };
 
 export default salesRepService;
