@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../features/customers/models/customer_model.dart';
+import '../../features/customers/widgets/customer_filter_sheet.dart';
 import '../../models/daily_entry_model.dart';
 import '../../services/customer_service.dart';
 import '../../services/daily_route_service.dart';
@@ -44,17 +45,74 @@ class DailyCollectionSheetPage extends StatefulWidget {
 class _DailyCollectionSheetPageState extends State<DailyCollectionSheetPage> {
   final DailyRouteService _dailyRouteService = DailyRouteService();
   final CustomerService _customerService = CustomerService();
+  final TextEditingController _searchController = TextEditingController();
 
   List<_SheetEntry> _entries = [];
   DailyEntriesData? _dailyData;
   bool _isLoading = false;
   DateTime _selectedDate = DateTime.now();
+  String _selectedAreaFilter = 'All Areas';
 
   @override
   void initState() {
     super.initState();
     _selectedDate = DateTime.now();
     _fetchData();
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  List<String> get _availableAreas {
+    final areas = _entries
+        .map((e) => e.city.trim())
+        .where((c) => c.isNotEmpty)
+        .toSet()
+        .toList()
+      ..sort();
+    return areas;
+  }
+
+  List<_SheetEntry> get _filteredEntries {
+    final query = _searchController.text.trim().toLowerCase();
+    return _entries.where((e) {
+      if (_selectedAreaFilter != 'All Areas' &&
+          e.city.trim().toLowerCase() != _selectedAreaFilter.trim().toLowerCase()) {
+        return false;
+      }
+      if (query.isNotEmpty) {
+        final nameMatch = e.customerName.toLowerCase().contains(query);
+        final codeMatch = e.customerCode.toLowerCase().contains(query);
+        final cityMatch = e.city.toLowerCase().contains(query);
+        if (!nameMatch && !codeMatch && !cityMatch) {
+          return false;
+        }
+      }
+      return true;
+    }).toList();
+  }
+
+  void _showFilterSheet() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => CustomerFilterSheet(
+        title: 'Filter by Area',
+        allLabel: 'All Areas',
+        selectedLocation: _selectedAreaFilter,
+        availableLocations: _availableAreas,
+        onResetAll: () {
+          setState(() => _selectedAreaFilter = 'All Areas');
+        },
+        onLocationSelected: (area) {
+          setState(() => _selectedAreaFilter = area);
+        },
+      ),
+    );
   }
 
   String _formatDateYmd(DateTime dt) {
@@ -1061,14 +1119,95 @@ class _DailyCollectionSheetPageState extends State<DailyCollectionSheetPage> {
     );
   }
 
+  Widget _buildSearchAndFilterBar() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+      child: Row(
+        children: [
+          Expanded(
+            child: Container(
+              height: 42,
+              decoration: BoxDecoration(
+                color: const Color(0xFFF1F5F9),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: const Color(0xFFE2E8F0),
+                  width: 0.8,
+                ),
+              ),
+              child: TextField(
+                controller: _searchController,
+                onChanged: (_) => setState(() {}),
+                style: const TextStyle(fontSize: 13.5),
+                decoration: InputDecoration(
+                  hintText: 'Search customer...',
+                  hintStyle: const TextStyle(
+                    fontSize: 13,
+                    color: Color(0xFF94A3B8),
+                  ),
+                  prefixIcon: const Icon(
+                    Icons.search,
+                    size: 20,
+                    color: Color(0xFF64748B),
+                  ),
+                  suffixIcon: _searchController.text.isNotEmpty
+                      ? IconButton(
+                          icon: const Icon(Icons.clear, size: 16),
+                          onPressed: () {
+                            _searchController.clear();
+                            setState(() {});
+                          },
+                        )
+                      : null,
+                  border: InputBorder.none,
+                  contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          InkWell(
+            onTap: _showFilterSheet,
+            borderRadius: BorderRadius.circular(12),
+            child: Container(
+              width: 42,
+              height: 42,
+              decoration: BoxDecoration(
+                color: _selectedAreaFilter != 'All Areas'
+                    ? const Color(0xFFEFF6FF)
+                    : const Color(0xFFF1F5F9),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: _selectedAreaFilter != 'All Areas'
+                      ? const Color(0xFF1D4ED8)
+                      : const Color(0xFFE2E8F0),
+                ),
+              ),
+              child: Icon(
+                Icons.filter_alt_outlined,
+                size: 22,
+                color: _selectedAreaFilter != 'All Areas'
+                    ? const Color(0xFF1D4ED8)
+                    : const Color(0xFF475569),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final visibleEntries = _filteredEntries;
+
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
       body: Column(
         children: [
           _buildHeader(),
           _buildSummaryPill(),
+          _buildSearchAndFilterBar(),
           Expanded(
             child: RefreshIndicator(
               onRefresh: () => _fetchData(_selectedDate),
@@ -1076,15 +1215,34 @@ class _DailyCollectionSheetPageState extends State<DailyCollectionSheetPage> {
                   ? const Center(child: CircularProgressIndicator())
                   : _entries.isEmpty
                       ? _EmptyState()
-                      : ListView.builder(
-                          itemCount: _entries.length,
-                          padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
-                          itemBuilder: (ctx, idx) => _SheetEntryCard(
-                            entry: _entries[idx],
-                            onTap: () => _onTapEntry(_entries[idx]),
-                            onDelete: () => _onDeleteEntry(_entries[idx]),
-                          ),
-                        ),
+                      : visibleEntries.isEmpty
+                          ? ListView(
+                              physics: const AlwaysScrollableScrollPhysics(),
+                              children: const [
+                                SizedBox(height: 80),
+                                Center(
+                                  child: Column(
+                                    children: [
+                                      Icon(Icons.search_off_rounded, size: 42, color: Color(0xFF94A3B8)),
+                                      SizedBox(height: 10),
+                                      Text(
+                                        'No matching customers found',
+                                        style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: Color(0xFF475569)),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            )
+                          : ListView.builder(
+                              itemCount: visibleEntries.length,
+                              padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
+                              itemBuilder: (ctx, idx) => _SheetEntryCard(
+                                entry: visibleEntries[idx],
+                                onTap: () => _onTapEntry(visibleEntries[idx]),
+                                onDelete: () => _onDeleteEntry(visibleEntries[idx]),
+                              ),
+                            ),
             ),
           ),
           _buildFooter(),

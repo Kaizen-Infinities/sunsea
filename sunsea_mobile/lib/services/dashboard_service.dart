@@ -127,6 +127,7 @@ class DashboardService {
         if (response.containsKey('message') && !data.containsKey('message')) {
           data['message'] = response['message'];
         }
+        DailyRouteService.notifyDataChanged();
         return data;
       }
     } catch (e) {

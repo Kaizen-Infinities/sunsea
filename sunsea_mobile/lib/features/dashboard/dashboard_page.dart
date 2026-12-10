@@ -19,6 +19,7 @@ import '../customers/models/customer_model.dart';
 import '../../../models/daily_entry_model.dart';
 import '../../../models/in_hand_balance_model.dart';
 import '../../../services/customer_service.dart';
+import '../../../services/daily_route_service.dart';
 import '../../../services/dashboard_service.dart';
 import '../reminders/reminders_page.dart';
 import '../routes/my_route_page.dart';
@@ -68,7 +69,20 @@ class _DashboardPageState extends State<DashboardPage> {
         _allocatedLocations = distinctLocs;
       }
     }
+    DailyRouteService.dataVersion.addListener(_onRemoteDataChanged);
     _loadDashboardData();
+  }
+
+  void _onRemoteDataChanged() {
+    if (mounted) {
+      _loadDashboardData();
+    }
+  }
+
+  @override
+  void dispose() {
+    DailyRouteService.dataVersion.removeListener(_onRemoteDataChanged);
+    super.dispose();
   }
 
   @override
@@ -129,11 +143,18 @@ class _DashboardPageState extends State<DashboardPage> {
     }
   }
 
+  void _goHomeAndRefresh() {
+    setState(() => _currentNavIndex = 0);
+    _loadDashboardData();
+  }
+
   void _onNavTap(int index) {
     if (index == 4) {
       final user = ModalRoute.of(context)?.settings.arguments as UserModel? ??
           AuthService.currentLoggedInUser;
       Navigator.pushNamed(context, AppRoutes.profile, arguments: user);
+    } else if (index == 0) {
+      _goHomeAndRefresh();
     } else {
       setState(() {
         _currentNavIndex = index;
@@ -878,7 +899,7 @@ class _DashboardPageState extends State<DashboardPage> {
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
         if (_currentNavIndex != 0) {
-          setState(() => _currentNavIndex = 0);
+          _goHomeAndRefresh();
           return;
         }
         final now = DateTime.now();
@@ -914,15 +935,15 @@ class _DashboardPageState extends State<DashboardPage> {
                   ? _assignedCustomers
                   : (widget.initialAssignedCustomers ??
                       (_assignedCustomers.isNotEmpty ? _assignedCustomers : null)),
-              onBack: () => setState(() => _currentNavIndex = 0),
+              onBack: _goHomeAndRefresh,
             )
           : _currentNavIndex == 2
               ? DailyCollectionSheetPage(
-                  onBack: () => setState(() => _currentNavIndex = 0),
+                  onBack: _goHomeAndRefresh,
                 )
               : _currentNavIndex == 3
                   ? RemindersPage(
-                      onBack: () => setState(() => _currentNavIndex = 0),
+                      onBack: _goHomeAndRefresh,
                     )
                   : RefreshIndicator(
                   color: AppColors.royalBlueLight,
@@ -935,10 +956,13 @@ class _DashboardPageState extends State<DashboardPage> {
                         DashboardHeader(
                           user: user,
                           reminderCount: _dailyData?.summary.totalReminders ?? 0,
-                          onNotificationTap: () => Navigator.push(
-                            context,
-                            MaterialPageRoute(builder: (_) => const RemindersPage()),
-                          ),
+                          onNotificationTap: () async {
+                            await Navigator.push(
+                              context,
+                              MaterialPageRoute(builder: (_) => const RemindersPage()),
+                            );
+                            if (mounted) _loadDashboardData();
+                          },
                           onProfileTap: _showProfileDialog,
                         ),
 
@@ -974,15 +998,18 @@ class _DashboardPageState extends State<DashboardPage> {
                               // Collection Summary Section — tapping opens the full summary page
                               CollectionSummaryCard(
                                 dailyData: _dailyData,
-                                onTap: () => Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (_) => CollectionSummaryPage(
-                                      initialDate: DateTime.now(),
-                                      initialDailyData: _dailyData,
+                                onTap: () async {
+                                  await Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) => CollectionSummaryPage(
+                                        initialDate: DateTime.now(),
+                                        initialDailyData: _dailyData,
+                                      ),
                                     ),
-                                  ),
-                                ),
+                                  );
+                                  if (mounted) _loadDashboardData();
+                                },
                               ),
                             ],
                           ),
@@ -1020,15 +1047,18 @@ class _DashboardPageState extends State<DashboardPage> {
             label: 'Daily Summary',
             color: const Color(0xFF16A34A),
             bgColor: const Color(0xFFF0FDF4),
-            onTap: () => Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => CollectionSummaryPage(
-                  initialDate: DateTime.now(),
-                  initialDailyData: _dailyData,
+            onTap: () async {
+              await Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => CollectionSummaryPage(
+                    initialDate: DateTime.now(),
+                    initialDailyData: _dailyData,
+                  ),
                 ),
-              ),
-            ),
+              );
+              if (mounted) _loadDashboardData();
+            },
           ),
         ),
         const SizedBox(width: 10),

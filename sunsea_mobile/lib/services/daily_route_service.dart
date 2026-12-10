@@ -11,6 +11,11 @@ import 'auth_service.dart';
 /// - POST /api/sales-reps/:id/daily-entries
 /// - DELETE /api/sales-reps/:id/daily-entries/:entryId
 class DailyRouteService {
+  /// Broadcasts whenever daily entries, collections, reminders, or handovers
+  /// are saved/updated/deleted so active listeners (like Dashboard) refresh immediately.
+  static final ValueNotifier<int> dataVersion = ValueNotifier<int>(0);
+  static void notifyDataChanged() => dataVersion.value++;
+
   final ApiClient _apiClient;
   bool _isSaving = false;
 
@@ -249,6 +254,7 @@ class DailyRouteService {
         debugPrint(
             '✅ [DailyRouteService] Saved successfully: ${result.summary.formattedTotalCollected} collected, '
             '${result.summary.totalVisits} visits, ${result.summary.totalReminders} reminders');
+        notifyDataChanged();
         return result;
       }
 
@@ -383,6 +389,7 @@ class DailyRouteService {
     try {
       debugPrint('🗑️ [DailyRouteService] Deleting daily entry from $endpoint...');
       await _apiClient.delete(endpoint);
+      notifyDataChanged();
     } catch (e) {
       debugPrint('⚠️ [DailyRouteService] deleteDailyEntry error: $e');
       rethrow;
@@ -410,6 +417,7 @@ class DailyRouteService {
     try {
       debugPrint('✅ [DailyRouteService] Resolving reminder via $endpoint...');
       await _apiClient.put(endpoint);
+      notifyDataChanged();
     } catch (e) {
       debugPrint('⚠️ [DailyRouteService] resolveReminder error: $e');
       rethrow;
