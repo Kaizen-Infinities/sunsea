@@ -285,7 +285,11 @@ export class SalesRepService {
             upiAmount += amt;
             if (amt > 0) upiCount += 1;
           } else if (mode === "CHEQUE") {
-            if (entry.status !== "CHEQUE_HANDED_OVER") {
+            if (
+              entry.status !== "CHEQUE_HANDED_OVER" &&
+              entry.status !== "CHEQUE_APPROVED" &&
+              entry.status !== "CHEQUE_REJECTED"
+            ) {
               cheque += amt;
               if (amt > 0) chequeCount += 1;
             }
@@ -1920,6 +1924,193 @@ export class SalesRepService {
   /**
    * Manually Mark a Reminder as Resolved / Closed
    */
+  async getChequeTransfers(
+    companyId: string,
+    query?: {
+      salesRepId?: string;
+      status?: string;
+      search?: string;
+      startDate?: string;
+      endDate?: string;
+      page?: number;
+      pageSize?: number;
+    }
+  ) {
+    const page = Math.max(1, Number(query?.page) || 1);
+    const pageSize = Math.min(100, Math.max(1, Number(query?.pageSize) || 25));
+    const skip = (page - 1) * pageSize;
+
+    const baseWhere: any = {
+      companyId,
+      paymentMode: "CHEQUE",
+      collectedAmount: { gt: 0 },
+    };
+
+    if (query?.salesRepId && query.salesRepId !== "all") {
+      baseWhere.salesRepId = query.salesRepId;
+    }
+    if (query?.startDate) {
+      baseWhere.entryDate = { ...(baseWhere.entryDate || {}), gte: new Date(query.startDate) };
+    }
+    if (query?.endDate) {
+      baseWhere.entryDate = { ...(baseWhere.entryDate || {}), lte: new Date(query.endDate) };
+    }
+
+    const where: any = { ...baseWhere };
+    if (query?.status && query.status !== "ALL") {
+      if (query.status === "CHEQUE_PENDING") {
+        where.status = { in: ["CHEQUE_PENDING", "COMPLETED", "PENDING"] };
+      } else {
+        where.status = query.status;
+      }
+    }
+    if (query?.search && query.search.trim()) {
+      const term = query.search.trim();
+      where.OR = [
+        { referenceNo: { contains: term, mode: "insensitive" } },
+        { remarks: { contains: term, mode: "insensitive" } },
+        { customer: { firmName: { contains: term, mode: "insensitive" } } },
+        { customer: { customerCode: { contains: term, mode: "insensitive" } } },
+        { salesRep: { repCode: { contains: term, mode: "insensitive" } } },
+        { salesRep: { employee: { fullName: { contains: term, mode: "insensitive" } } } },
+      ];
+    }
+
+    const [rows, total, allForSummary] = await Promise.all([
+      prisma.salesRepDailyEntry.findMany({
+        where,
+        skip,
+        take: pageSize,
+        include: {
+          salesRep: {
+            select: {
+              id: true,
+              repCode: true,
+              employee: { select: { fullName: true, empCode: true } },
+            },
+          },
+          customer: {
+            select: {
+              id: true,
+              customerCode: true,
+              firmName: true,
+              displayName: true,
+            },
+          },
+        },
+        orderBy: [{ entryDate: "desc" }, { createdAt: "desc" }],
+      }),
+      prisma.salesRepDailyEntry.count({ where }),
+      prisma.salesRepDailyEntry.findMany({
+        where: baseWhere,
+        select: { status: true, collectedAmount: true },
+      }),
+    ]);
+
+    const summary = {
+      totalCount: 0,
+      totalAmount: 0,
+      pendingCount: 0,
+      pendingAmount: 0,
+      handedOverCount: 0,
+      handedOverAmount: 0,
+      approvedCount: 0,
+      approvedAmount: 0,
+      rejectedCount: 0,
+      rejectedAmount: 0,
+    };
+
+    for (const r of allForSummary) {
+      const amt = Number(r.collectedAmount || 0);
+      summary.totalCount += 1;
+      summary.totalAmount += amt;
+      if (r.status === "CHEQUE_APPROVED") {
+        summary.approvedCount += 1;
+        summary.approvedAmount += amt;
+      } else if (r.status === "CHEQUE_REJECTED") {
+        summary.rejectedCount += 1;
+        summary.rejectedAmount += amt;
+      } else if (r.status === "CHEQUE_HANDED_OVER") {
+        summary.handedOverCount += 1;
+        summary.handedOverAmount += amt;
+      } else {
+        summary.pendingCount += 1;
+        summary.pendingAmount += amt;
+      }
+    }
+
+    const entries = rows.map((r) => ({
+      id: r.id,
+      entryDate: r.entryDate.toISOString().split("T")[0],
+      salesRepId: r.salesRepId,
+      salesRepCode: r.salesRep?.repCode || "",
+      salesRepName: r.salesRep?.employee?.fullName || r.salesRep?.repCode || "—",
+      customerId: r.customerId,
+      customerCode: r.customer?.customerCode || "",
+      customerName: r.customer?.firmName || r.customer?.displayName || "—",
+      collectedAmount: Number(r.collectedAmount || 0),
+      referenceNo: r.referenceNo || null,
+      chequePhotoUrl: r.chequePhotoUrl || null,
+      remarks: r.remarks || null,
+      status: r.status === "COMPLETED" ? "CHEQUE_PENDING" : r.status,
+    }));
+
+    return {
+      data: entries,
+      entries,
+      total,
+      page,
+      pageSize,
+      totalPages: Math.ceil(total / pageSize),
+      summary,
+    };
+  }
+
+  async updateChequeStatus(
+    companyId: string,
+    entryId: string,
+    payload: {
+      status: "CHEQUE_PENDING" | "CHEQUE_HANDED_OVER" | "CHEQUE_APPROVED" | "CHEQUE_REJECTED";
+      remarks?: string | null;
+    }
+  ) {
+    const existing = await prisma.salesRepDailyEntry.findFirst({
+      where: { id: entryId, companyId, paymentMode: "CHEQUE" },
+    });
+    if (!existing) {
+      throw new ApiError(404, "Cheque entry not found");
+    }
+
+    const tagLabel =
+      payload.status === "CHEQUE_APPROVED"
+        ? "Approved"
+        : payload.status === "CHEQUE_REJECTED"
+          ? "Rejected"
+          : payload.status === "CHEQUE_HANDED_OVER"
+            ? "Handed Over"
+            : "Pending";
+
+    let nextRemarks = existing.remarks || null;
+    if (payload.remarks && payload.remarks.trim()) {
+      const note = `[${tagLabel}: ${payload.remarks.trim()}]`;
+      nextRemarks = nextRemarks ? `${nextRemarks} | ${note}` : note;
+    }
+
+    const updated = await prisma.salesRepDailyEntry.update({
+      where: { id: entryId },
+      data: {
+        status: payload.status,
+        remarks: nextRemarks,
+      },
+    });
+
+    return {
+      id: updated.id,
+      status: updated.status,
+      remarks: updated.remarks,
+    };
+  }
+
   async resolveReminder(companyId: string, entryId: string) {
     const entry = await prisma.salesRepDailyEntry.findFirst({
       where: { id: entryId, companyId },
@@ -2014,7 +2205,7 @@ export class SalesRepService {
         companyId,
         salesRepId: repId,
         collectedAmount: { gt: 0 },
-        status: { not: "CHEQUE_HANDED_OVER" },
+        status: { notIn: ["CHEQUE_HANDED_OVER", "CHEQUE_APPROVED", "CHEQUE_REJECTED"] },
       },
       _sum: { collectedAmount: true },
       _count: { id: true },
@@ -2026,7 +2217,7 @@ export class SalesRepService {
         salesRepId: repId,
         paymentMode: "CHEQUE",
         collectedAmount: { gt: 0 },
-        status: { not: "CHEQUE_HANDED_OVER" },
+        status: { notIn: ["CHEQUE_HANDED_OVER", "CHEQUE_APPROVED", "CHEQUE_REJECTED"] },
       },
       include: {
         customer: {

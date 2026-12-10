@@ -14,6 +14,7 @@ import {
   saveDailyEntriesSchema,
   recordHandoverSchema,
   createReminderSchema,
+  updateChequeStatusSchema,
 } from "./sales-rep.validation";
 
 async function getCompanyId(req: Request): Promise<string> {
@@ -268,6 +269,33 @@ export class SalesRepController {
       getIO().emit("salesRep:reminderResolved", { entryId });
     } catch {}
     return res.status(200).json(new ApiResponse("Reminder marked as resolved", result));
+  });
+
+  getChequeTransfers = asyncHandler(async (req: Request, res: Response) => {
+    const companyId = await getCompanyId(req);
+    const query = {
+      salesRepId: typeof req.query.salesRepId === "string" ? req.query.salesRepId : undefined,
+      status: typeof req.query.status === "string" ? req.query.status : undefined,
+      search: typeof req.query.search === "string" ? req.query.search : undefined,
+      startDate: typeof req.query.startDate === "string" ? req.query.startDate : undefined,
+      endDate: typeof req.query.endDate === "string" ? req.query.endDate : undefined,
+      page: req.query.page ? Number(req.query.page) : 1,
+      pageSize: req.query.pageSize ? Number(req.query.pageSize) : 25,
+    };
+    const result = await salesRepService.getChequeTransfers(companyId, query);
+    return res.status(200).json(new ApiResponse("Cheque transfers fetched successfully", result));
+  });
+
+  updateChequeStatus = asyncHandler(async (req: Request, res: Response) => {
+    const companyId = await getCompanyId(req);
+    const entryId = Array.isArray(req.params.entryId) ? req.params.entryId[0] : String(req.params.entryId);
+    const validated = updateChequeStatusSchema.parse(req.body);
+    const result = await salesRepService.updateChequeStatus(companyId, entryId, validated);
+    try {
+      getIO().emit("salesRep:chequeUpdated", { entryId, status: validated.status });
+      getIO().emit("salesRep:dailyEntryUpdated", { entryId });
+    } catch {}
+    return res.status(200).json(new ApiResponse("Cheque status updated successfully", result));
   });
 
   getInHandBalance = asyncHandler(async (req: Request, res: Response) => {

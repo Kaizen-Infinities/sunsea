@@ -158,3 +158,41 @@ export interface SalesRepReminder {
   remarks?: string;
   customer?: AllocatedCustomer | null;
 }
+
+export type ChequeTransferStatus =
+  | "CHEQUE_PENDING"
+  | "CHEQUE_HANDED_OVER"
+  | "CHEQUE_APPROVED"
+  | "CHEQUE_REJECTED";
+
+export interface ChequeTransferEntry {
+  id: string;
+  entryDate: string;
+  salesRepId?: string | null;
+  salesRepCode: string;
+  salesRepName: string;
+  customerId: string;
+  customerCode: string;
+  customerName: string;
+  collectedAmount: number;
+  referenceNo?: string | null;
+  chequePhotoUrl?: string | null;
+  remarks?: string | null;
+  status: ChequeTransferStatus | string;
+}
+
+export interface ChequeTransfersResponse {
+  summary: {
+    totalCount: number;
+    totalAmount: number;
+    pendingCount: number;
+    pendingAmount: number;
+    handedOverCount: number;
+    handedOverAmount: number;
+    approvedCount: number;
+    approvedAmount: number;
+    rejectedCount: number;
+    rejectedAmount: number;
+  };
+  entries: ChequeTransferEntry[];
+}
