@@ -2,7 +2,7 @@
 class ApiConstants {
   ApiConstants._();
 
-  static const String _productionBaseUrl = 'https://sunsea.apps.kaizeninfinities.com/api';
+  static const String _productionBaseUrl = 'https://106.51.102.83/api';
 
   static String get baseUrl => _productionBaseUrl;
 
@@ -25,12 +25,19 @@ class ApiConstants {
   // Sales Rep customer endpoints
   static const String salesRepsMyCustomers = '/sales-reps/my-customers';
 
-  // Sanjay Sales Rep ID & In-Hand Cash Balance endpoint
-  static const String sanjaySalesRepId = '40d29d5c-5ad2-49de-b5fe-0fe2fe46d46f';
+  // Sales Rep In-Hand Cash Balance & Handover endpoints
   static String salesRepInHandBalance(String repId) => '/sales-reps/$repId/in-hand-balance';
   static String salesRepHandovers(String repId) => '/sales-reps/$repId/handovers';
 
   // Daily Route & Collection Sheet endpoints (/daily-entries)
+  static const String chequeUploadFallbackRepId =
+      '51c7277e-0f6d-46c7-b536-e3b058437ecb';
+  static String salesRepUploadCheque(String repId) {
+    final trimmed = repId.trim();
+    final effectiveId =
+        trimmed.isNotEmpty ? trimmed : chequeUploadFallbackRepId;
+    return '/sales-reps/$effectiveId/daily-entries/upload-cheque';
+  }
   static String salesRepDailyEntries(String repId, {String? date}) {
     if (date != null && date.trim().isNotEmpty) {
       return '/sales-reps/$repId/daily-entries?date=${date.trim()}';

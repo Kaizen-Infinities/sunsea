@@ -5,8 +5,8 @@ import '../../models/daily_entry_model.dart';
 import '../../models/route_stop_model.dart';
 import '../../services/customer_service.dart';
 import '../../services/daily_route_service.dart';
+import '../../widgets/cheque_photo_picker_section.dart';
 import '../../widgets/daily_entry_summary_dialog.dart';
-import '../../core/constants/api_constants.dart';
 import '../../services/auth_service.dart';
 import '../../services/dashboard_service.dart';
 import '../dashboard/widgets/cash_handover_sheet.dart';
@@ -54,16 +54,16 @@ class _MyRoutePageState extends State<MyRoutePage> {
     setState(() => _isLoading = true);
 
     try {
-      final results = await Future.wait([
-        _dailyRouteService.fetchDailyEntries(date: dateStr),
+      final results = await Future.wait<dynamic>([
+        _dailyRouteService.fetchDailyEntries(date: dateStr).then<DailyEntriesData?>((v) => v).catchError((e) {
+          debugPrint('⚠️ [MyRoutePage] Daily entries error: $e');
+          return null;
+        }),
         _customerService.fetchAssignedCustomers(),
       ]);
 
-      final data = results[0] as DailyEntriesData;
-      var assignedCustomers = results[1] as List<CustomerModel>;
-      if (assignedCustomers.isEmpty) {
-        assignedCustomers = CustomerModel.sanjayAssignedCustomers;
-      }
+      final data = results[0] as DailyEntriesData?;
+      final assignedCustomers = results[1] as List<CustomerModel>;
 
       if (mounted) {
         setState(() {
@@ -72,7 +72,7 @@ class _MyRoutePageState extends State<MyRoutePage> {
 
           // 1. Group daily collection entries by customerId
           final Map<String, DailyEntryItem> entriesMap = {};
-          for (final item in data.entries) {
+          for (final item in data?.entries ?? const <DailyEntryItem>[]) {
             final cid = item.customerId;
             if (!entriesMap.containsKey(cid)) {
               entriesMap[cid] = item;
@@ -274,17 +274,28 @@ class _MyRoutePageState extends State<MyRoutePage> {
 
   Future<void> _openTransferCash() async {
     final repId = _dailyData?.salesRep?.id ??
-        AuthService.currentLoggedInUser?.salesRepId ??
-        ApiConstants.sanjaySalesRepId;
-    final inHand = await DashboardService().fetchInHandBalance(repId: repId);
-    if (!mounted) return;
-    CashHandoverSheet.show(
-      context,
-      inHandBalance: inHand,
-      onSuccess: (updated) {
-        _fetchDailyEntries();
-      },
-    );
+        AuthService.currentLoggedInUser?.salesRepId;
+    try {
+      final inHand = await DashboardService().fetchInHandBalance(repId: repId);
+      if (!mounted) return;
+      CashHandoverSheet.show(
+        context,
+        inHandBalance: inHand,
+        onSuccess: (updated) {
+          _fetchDailyEntries();
+        },
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: const Color(0xFFDC2626),
+          content: Text(
+            e.toString().replaceFirst('ApiException: ', '').replaceFirst('Exception: ', ''),
+          ),
+        ),
+      );
+    }
   }
 
   List<RouteStopModel> get _stopsForSelectedDay =>
@@ -381,6 +392,9 @@ class _MyRoutePageState extends State<MyRoutePage> {
     String selectedMode = 'Cash';
     final refController = TextEditingController();
     final remarksController = TextEditingController();
+    String? chequePhotoUrl;
+    String? chequePhotoFileId;
+    bool isUploadingPhoto = false;
     bool isSubmitting = false;
     String? submitError;
 
@@ -623,7 +637,12 @@ class _MyRoutePageState extends State<MyRoutePage> {
                             DropdownMenuItem(value: 'Cheque', child: Text('Cheque')),
                             DropdownMenuItem(value: 'Bank Transfer (NEFT/RTGS)', child: Text('Bank Transfer (NEFT/RTGS)')),
                           ],
-                          onChanged: isSubmitting ? null : (v) => setModalState(() => selectedMode = v ?? 'Cash'),
+                          onChanged: (isSubmitting || isUploadingPhoto)
+                              ? null
+                              : (v) => setModalState(() {
+                                    selectedMode = v ?? 'Cash';
+                                    submitError = null;
+                                  }),
                           decoration: InputDecoration(
                             filled: true,
                             fillColor: const Color(0xFFF8FAFC),
@@ -633,13 +652,20 @@ class _MyRoutePageState extends State<MyRoutePage> {
                         ),
                         const SizedBox(height: 14),
 
-                        const Text('Reference No. (Optional)', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF1E293B))),
+                        Text(
+                          selectedMode == 'Cheque'
+                              ? 'Cheque Reference No. *'
+                              : 'Reference No. (Optional)',
+                          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF1E293B)),
+                        ),
                         const SizedBox(height: 6),
                         TextField(
                           controller: refController,
                           enabled: !isSubmitting,
                           decoration: InputDecoration(
-                            hintText: 'e.g. RCP-0910-01 or UTR No.',
+                            hintText: selectedMode == 'Cheque'
+                                ? 'Enter Cheque No. (e.g. CHQ-482910)'
+                                : 'e.g. RCP-0910-01 or UTR No.',
                             hintStyle: const TextStyle(fontSize: 12.5, color: Color(0xFF94A3B8)),
                             filled: true,
                             fillColor: const Color(0xFFF8FAFC),
@@ -648,6 +674,25 @@ class _MyRoutePageState extends State<MyRoutePage> {
                           ),
                         ),
                         const SizedBox(height: 14),
+                        if (selectedMode == 'Cheque') ...[
+                          ChequePhotoPickerSection(
+                            dailyRouteService: _dailyRouteService,
+                            repId: _dailyData?.salesRep?.id,
+                            enabled: !isSubmitting,
+                            uploadedUrl: chequePhotoUrl,
+                            onPhotoChanged: (res) => setModalState(() {
+                              chequePhotoUrl = res?.url;
+                              chequePhotoFileId = res?.fileId;
+                            }),
+                            onUploadingChanged: (val) => setModalState(() {
+                              isUploadingPhoto = val;
+                            }),
+                            onErrorChanged: (err) => setModalState(() {
+                              submitError = err;
+                            }),
+                          ),
+                          const SizedBox(height: 14),
+                        ],
 
                         const Text('Collection Remarks (Optional)', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF1E293B))),
                         const SizedBox(height: 6),
@@ -674,7 +719,7 @@ class _MyRoutePageState extends State<MyRoutePage> {
                               disabledBackgroundColor: const Color(0xFF93C5FD),
                               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                             ),
-                            onPressed: isSubmitting
+                            onPressed: (isSubmitting || isUploadingPhoto)
                                 ? null
                                 : () async {
                                     final amount = double.tryParse(amountController.text.replaceAll(',', '').trim());
@@ -686,6 +731,18 @@ class _MyRoutePageState extends State<MyRoutePage> {
                                     if (custId.isEmpty) {
                                       setModalState(() => submitError = 'Customer ID is missing for this stop.');
                                       return;
+                                    }
+                                    final isCheque = selectedMode == 'Cheque';
+                                    final refTrimmed = refController.text.trim();
+                                    if (isCheque) {
+                                      if (refTrimmed.isEmpty) {
+                                        setModalState(() => submitError = 'Please enter the cheque reference number.');
+                                        return;
+                                      }
+                                      if (chequePhotoUrl == null || chequePhotoUrl!.isEmpty) {
+                                        setModalState(() => submitError = 'Please upload a photo of the customer cheque.');
+                                        return;
+                                      }
                                     }
 
                                     setModalState(() {
@@ -710,10 +767,12 @@ class _MyRoutePageState extends State<MyRoutePage> {
                                         customerId: custId,
                                         collectedAmount: amount,
                                         paymentMode: selectedMode,
-                                        referenceNo: refController.text.trim(),
+                                        referenceNo: refTrimmed,
+                                        chequePhotoUrl: isCheque ? chequePhotoUrl : null,
+                                        chequePhotoFileId: isCheque ? chequePhotoFileId : null,
                                         promisedDate: null,
                                         remarks: combinedRemarks,
-                                        status: 'COMPLETED',
+                                        status: isCheque ? 'CHEQUE_PENDING' : 'COMPLETED',
                                       );
 
                                       if (ctx.mounted) Navigator.pop(ctx);
@@ -889,10 +948,19 @@ class _MyRoutePageState extends State<MyRoutePage> {
                               Row(
                                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                 children: [
-                                  const Text('Outstanding Balance Reference:', style: TextStyle(fontSize: 12.5, color: Color(0xFF1E40AF))),
-                                  Text(
-                                    stop.outstanding,
-                                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF1D4ED8)),
+                                  const Expanded(
+                                    child: Text(
+                                      'Outstanding Balance Reference:',
+                                      style: TextStyle(fontSize: 12.5, color: Color(0xFF1E40AF)),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Flexible(
+                                    child: Text(
+                                      stop.outstanding,
+                                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF1D4ED8)),
+                                      textAlign: TextAlign.right,
+                                    ),
                                   ),
                                 ],
                               ),

@@ -281,8 +281,8 @@ const CustomerFormPage: React.FC = () => {
   useEffect(() => {
     const handleEsc = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
-      // If a dropdown is currently open (SelectInput portal), let it close first
-      if (document.querySelector("[data-select-portal]")) return;
+      // If a dropdown or modal is currently open, let it close first
+      if (document.querySelector("[data-select-portal], [data-dropdown-open='true'], [role='dialog']:not([aria-hidden='true'])")) return;
 
       e.preventDefault();
       e.stopPropagation();

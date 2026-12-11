@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 import '../../features/customers/models/customer_model.dart';
+import '../../features/customers/widgets/customer_filter_sheet.dart';
 import '../../models/daily_entry_model.dart';
 import '../../services/customer_service.dart';
 import '../../services/daily_route_service.dart';
+import '../../widgets/cheque_photo_picker_section.dart';
 import '../../widgets/daily_entry_summary_dialog.dart';
-import '../../core/constants/api_constants.dart';
 import '../../services/auth_service.dart';
 import '../../services/dashboard_service.dart';
 import '../dashboard/widgets/cash_handover_sheet.dart';
@@ -45,17 +46,74 @@ class DailyCollectionSheetPage extends StatefulWidget {
 class _DailyCollectionSheetPageState extends State<DailyCollectionSheetPage> {
   final DailyRouteService _dailyRouteService = DailyRouteService();
   final CustomerService _customerService = CustomerService();
+  final TextEditingController _searchController = TextEditingController();
 
   List<_SheetEntry> _entries = [];
   DailyEntriesData? _dailyData;
   bool _isLoading = false;
   DateTime _selectedDate = DateTime.now();
+  String _selectedAreaFilter = 'All Areas';
 
   @override
   void initState() {
     super.initState();
     _selectedDate = DateTime.now();
     _fetchData();
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  List<String> get _availableAreas {
+    final areas = _entries
+        .map((e) => e.city.trim())
+        .where((c) => c.isNotEmpty)
+        .toSet()
+        .toList()
+      ..sort();
+    return areas;
+  }
+
+  List<_SheetEntry> get _filteredEntries {
+    final query = _searchController.text.trim().toLowerCase();
+    return _entries.where((e) {
+      if (_selectedAreaFilter != 'All Areas' &&
+          e.city.trim().toLowerCase() != _selectedAreaFilter.trim().toLowerCase()) {
+        return false;
+      }
+      if (query.isNotEmpty) {
+        final nameMatch = e.customerName.toLowerCase().contains(query);
+        final codeMatch = e.customerCode.toLowerCase().contains(query);
+        final cityMatch = e.city.toLowerCase().contains(query);
+        if (!nameMatch && !codeMatch && !cityMatch) {
+          return false;
+        }
+      }
+      return true;
+    }).toList();
+  }
+
+  void _showFilterSheet() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => CustomerFilterSheet(
+        title: 'Filter by Area',
+        allLabel: 'All Areas',
+        selectedLocation: _selectedAreaFilter,
+        availableLocations: _availableAreas,
+        onResetAll: () {
+          setState(() => _selectedAreaFilter = 'All Areas');
+        },
+        onLocationSelected: (area) {
+          setState(() => _selectedAreaFilter = area);
+        },
+      ),
+    );
   }
 
   String _formatDateYmd(DateTime dt) {
@@ -69,22 +127,24 @@ class _DailyCollectionSheetPageState extends State<DailyCollectionSheetPage> {
     setState(() => _isLoading = true);
 
     try {
-      final results = await Future.wait([
-        _dailyRouteService.fetchDailyEntries(date: dateStr),
+      final results = await Future.wait<dynamic>([
+        _dailyRouteService.fetchDailyEntries(date: dateStr).then<DailyEntriesData?>((v) => v).catchError((e) {
+          debugPrint('⚠️ [CollectionSheet] Daily entries error: $e');
+          return null;
+        }),
         _customerService.fetchAssignedCustomers(),
       ]);
 
-      final data = results[0] as DailyEntriesData;
-      var customers = results[1] as List<CustomerModel>;
-      if (customers.isEmpty) {
-        customers = CustomerModel.sanjayAssignedCustomers;
-      }
+      final data = results[0] as DailyEntriesData?;
+      final customers = results[1] as List<CustomerModel>;
 
       // Build unified sheet entries
       final Map<String, DailyEntryItem> entriesMap = {};
-      for (final e in data.entries) {
-        if (!entriesMap.containsKey(e.customerId)) {
-          entriesMap[e.customerId] = e;
+      if (data != null) {
+        for (final e in data.entries) {
+          if (!entriesMap.containsKey(e.customerId)) {
+            entriesMap[e.customerId] = e;
+          }
         }
       }
 
@@ -152,16 +212,28 @@ class _DailyCollectionSheetPageState extends State<DailyCollectionSheetPage> {
   }
 
   Future<void> _openTransferCash() async {
-    final repId = _dailyData?.salesRep?.id ?? AuthService.currentLoggedInUser?.salesRepId ?? ApiConstants.sanjaySalesRepId;
-    final inHand = await DashboardService().fetchInHandBalance(repId: repId);
-    if (!mounted) return;
-    CashHandoverSheet.show(
-      context,
-      inHandBalance: inHand,
-      onSuccess: (updated) {
-        _fetchData();
-      },
-    );
+    final repId = _dailyData?.salesRep?.id ?? AuthService.currentLoggedInUser?.salesRepId;
+    try {
+      final inHand = await DashboardService().fetchInHandBalance(repId: repId);
+      if (!mounted) return;
+      CashHandoverSheet.show(
+        context,
+        inHandBalance: inHand,
+        onSuccess: (updated) {
+          _fetchData();
+        },
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: const Color(0xFFDC2626),
+          content: Text(
+            e.toString().replaceFirst('ApiException: ', '').replaceFirst('Exception: ', ''),
+          ),
+        ),
+      );
+    }
   }
 
   void _onTapEntry(_SheetEntry sheetEntry) {
@@ -249,6 +321,9 @@ class _DailyCollectionSheetPageState extends State<DailyCollectionSheetPage> {
     String selectedMode = 'Cash';
     final refController = TextEditingController();
     final remarksController = TextEditingController();
+    String? chequePhotoUrl;
+    String? chequePhotoFileId;
+    bool isUploadingPhoto = false;
     bool isSubmitting = false;
     String? submitError;
 
@@ -476,7 +551,12 @@ class _DailyCollectionSheetPageState extends State<DailyCollectionSheetPage> {
                             DropdownMenuItem(value: 'Cheque', child: Text('Cheque')),
                             DropdownMenuItem(value: 'Bank Transfer (NEFT/RTGS)', child: Text('Bank Transfer (NEFT/RTGS)')),
                           ],
-                          onChanged: isSubmitting ? null : (v) => setModalState(() => selectedMode = v ?? 'Cash'),
+                          onChanged: (isSubmitting || isUploadingPhoto)
+                              ? null
+                              : (v) => setModalState(() {
+                                    selectedMode = v ?? 'Cash';
+                                    submitError = null;
+                                  }),
                           decoration: InputDecoration(
                             filled: true,
                             fillColor: const Color(0xFFF8FAFC),
@@ -485,13 +565,20 @@ class _DailyCollectionSheetPageState extends State<DailyCollectionSheetPage> {
                           ),
                         ),
                         const SizedBox(height: 14),
-                        const Text('Reference No. (Optional)', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF1E293B))),
+                        Text(
+                          selectedMode == 'Cheque'
+                              ? 'Cheque Reference No. *'
+                              : 'Reference No. (Optional)',
+                          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF1E293B)),
+                        ),
                         const SizedBox(height: 6),
                         TextField(
                           controller: refController,
                           enabled: !isSubmitting,
                           decoration: InputDecoration(
-                            hintText: 'e.g. RCP-0910-01 or UTR No.',
+                            hintText: selectedMode == 'Cheque'
+                                ? 'Enter Cheque No. (e.g. CHQ-482910)'
+                                : 'e.g. RCP-0910-01 or UTR No.',
                             hintStyle: const TextStyle(fontSize: 12.5, color: Color(0xFF94A3B8)),
                             filled: true,
                             fillColor: const Color(0xFFF8FAFC),
@@ -500,6 +587,25 @@ class _DailyCollectionSheetPageState extends State<DailyCollectionSheetPage> {
                           ),
                         ),
                         const SizedBox(height: 14),
+                        if (selectedMode == 'Cheque') ...[
+                          ChequePhotoPickerSection(
+                            dailyRouteService: _dailyRouteService,
+                            repId: _dailyData?.salesRep?.id,
+                            enabled: !isSubmitting,
+                            uploadedUrl: chequePhotoUrl,
+                            onPhotoChanged: (res) => setModalState(() {
+                              chequePhotoUrl = res?.url;
+                              chequePhotoFileId = res?.fileId;
+                            }),
+                            onUploadingChanged: (val) => setModalState(() {
+                              isUploadingPhoto = val;
+                            }),
+                            onErrorChanged: (err) => setModalState(() {
+                              submitError = err;
+                            }),
+                          ),
+                          const SizedBox(height: 14),
+                        ],
                         const Text('Collection Remarks (Optional)', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF1E293B))),
                         const SizedBox(height: 6),
                         TextField(
@@ -524,7 +630,7 @@ class _DailyCollectionSheetPageState extends State<DailyCollectionSheetPage> {
                               disabledBackgroundColor: const Color(0xFF93C5FD),
                               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                             ),
-                            onPressed: isSubmitting
+                            onPressed: (isSubmitting || isUploadingPhoto)
                                 ? null
                                 : () async {
                                     final amount = double.tryParse(amountController.text.replaceAll(',', '').trim());
@@ -536,6 +642,18 @@ class _DailyCollectionSheetPageState extends State<DailyCollectionSheetPage> {
                                     if (custId.isEmpty) {
                                       setModalState(() => submitError = 'Customer ID is missing for this entry.');
                                       return;
+                                    }
+                                    final isCheque = selectedMode == 'Cheque';
+                                    final refTrimmed = refController.text.trim();
+                                    if (isCheque) {
+                                      if (refTrimmed.isEmpty) {
+                                        setModalState(() => submitError = 'Please enter the cheque reference number.');
+                                        return;
+                                      }
+                                      if (chequePhotoUrl == null || chequePhotoUrl!.isEmpty) {
+                                        setModalState(() => submitError = 'Please upload a photo of the customer cheque.');
+                                        return;
+                                      }
                                     }
 
                                     setModalState(() {
@@ -555,10 +673,12 @@ class _DailyCollectionSheetPageState extends State<DailyCollectionSheetPage> {
                                         customerId: custId,
                                         collectedAmount: amount,
                                         paymentMode: selectedMode,
-                                        referenceNo: refController.text.trim(),
+                                        referenceNo: refTrimmed,
+                                        chequePhotoUrl: isCheque ? chequePhotoUrl : null,
+                                        chequePhotoFileId: isCheque ? chequePhotoFileId : null,
                                         promisedDate: null,
                                         remarks: combinedRemarks,
-                                        status: 'COMPLETED',
+                                        status: isCheque ? 'CHEQUE_PENDING' : 'COMPLETED',
                                       );
 
                                       if (ctx.mounted) Navigator.pop(ctx);
@@ -721,10 +841,19 @@ class _DailyCollectionSheetPageState extends State<DailyCollectionSheetPage> {
                               Row(
                                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                 children: [
-                                  const Text('Outstanding Balance Reference:', style: TextStyle(fontSize: 12.5, color: Color(0xFF1E40AF))),
-                                  Text(
-                                    sheetEntry.outstandingFormatted,
-                                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF1D4ED8)),
+                                  const Expanded(
+                                    child: Text(
+                                      'Outstanding Balance Reference:',
+                                      style: TextStyle(fontSize: 12.5, color: Color(0xFF1E40AF)),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Flexible(
+                                    child: Text(
+                                      sheetEntry.outstandingFormatted,
+                                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF1D4ED8)),
+                                      textAlign: TextAlign.right,
+                                    ),
                                   ),
                                 ],
                               ),
@@ -925,7 +1054,9 @@ class _DailyCollectionSheetPageState extends State<DailyCollectionSheetPage> {
 
     if (confirmed != true || !mounted) return;
 
-    final repId = _dailyData?.salesRep?.id ?? AuthService.currentLoggedInUser?.salesRepId ?? ApiConstants.sanjaySalesRepId;
+    final repId = _dailyData?.salesRep?.id ??
+        AuthService.currentLoggedInUser?.salesRepId ??
+        await _dailyRouteService.resolveEffectiveRepId();
 
     try {
       await _dailyRouteService.deleteDailyEntry(repId: repId, entryId: entry.id);
@@ -1046,14 +1177,95 @@ class _DailyCollectionSheetPageState extends State<DailyCollectionSheetPage> {
     );
   }
 
+  Widget _buildSearchAndFilterBar() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+      child: Row(
+        children: [
+          Expanded(
+            child: Container(
+              height: 42,
+              decoration: BoxDecoration(
+                color: const Color(0xFFF1F5F9),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: const Color(0xFFE2E8F0),
+                  width: 0.8,
+                ),
+              ),
+              child: TextField(
+                controller: _searchController,
+                onChanged: (_) => setState(() {}),
+                style: const TextStyle(fontSize: 13.5),
+                decoration: InputDecoration(
+                  hintText: 'Search customer...',
+                  hintStyle: const TextStyle(
+                    fontSize: 13,
+                    color: Color(0xFF94A3B8),
+                  ),
+                  prefixIcon: const Icon(
+                    Icons.search,
+                    size: 20,
+                    color: Color(0xFF64748B),
+                  ),
+                  suffixIcon: _searchController.text.isNotEmpty
+                      ? IconButton(
+                          icon: const Icon(Icons.clear, size: 16),
+                          onPressed: () {
+                            _searchController.clear();
+                            setState(() {});
+                          },
+                        )
+                      : null,
+                  border: InputBorder.none,
+                  contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          InkWell(
+            onTap: _showFilterSheet,
+            borderRadius: BorderRadius.circular(12),
+            child: Container(
+              width: 42,
+              height: 42,
+              decoration: BoxDecoration(
+                color: _selectedAreaFilter != 'All Areas'
+                    ? const Color(0xFFEFF6FF)
+                    : const Color(0xFFF1F5F9),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: _selectedAreaFilter != 'All Areas'
+                      ? const Color(0xFF1D4ED8)
+                      : const Color(0xFFE2E8F0),
+                ),
+              ),
+              child: Icon(
+                Icons.filter_alt_outlined,
+                size: 22,
+                color: _selectedAreaFilter != 'All Areas'
+                    ? const Color(0xFF1D4ED8)
+                    : const Color(0xFF475569),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final visibleEntries = _filteredEntries;
+
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
       body: Column(
         children: [
           _buildHeader(),
           _buildSummaryPill(),
+          _buildSearchAndFilterBar(),
           Expanded(
             child: RefreshIndicator(
               onRefresh: () => _fetchData(_selectedDate),
@@ -1061,15 +1273,34 @@ class _DailyCollectionSheetPageState extends State<DailyCollectionSheetPage> {
                   ? const Center(child: CircularProgressIndicator())
                   : _entries.isEmpty
                       ? _EmptyState()
-                      : ListView.builder(
-                          itemCount: _entries.length,
-                          padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
-                          itemBuilder: (ctx, idx) => _SheetEntryCard(
-                            entry: _entries[idx],
-                            onTap: () => _onTapEntry(_entries[idx]),
-                            onDelete: () => _onDeleteEntry(_entries[idx]),
-                          ),
-                        ),
+                      : visibleEntries.isEmpty
+                          ? ListView(
+                              physics: const AlwaysScrollableScrollPhysics(),
+                              children: const [
+                                SizedBox(height: 80),
+                                Center(
+                                  child: Column(
+                                    children: [
+                                      Icon(Icons.search_off_rounded, size: 42, color: Color(0xFF94A3B8)),
+                                      SizedBox(height: 10),
+                                      Text(
+                                        'No matching customers found',
+                                        style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: Color(0xFF475569)),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            )
+                          : ListView.builder(
+                              itemCount: visibleEntries.length,
+                              padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
+                              itemBuilder: (ctx, idx) => _SheetEntryCard(
+                                entry: visibleEntries[idx],
+                                onTap: () => _onTapEntry(visibleEntries[idx]),
+                                onDelete: () => _onDeleteEntry(visibleEntries[idx]),
+                              ),
+                            ),
             ),
           ),
           _buildFooter(),

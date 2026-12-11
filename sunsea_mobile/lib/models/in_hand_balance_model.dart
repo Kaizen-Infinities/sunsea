@@ -1,3 +1,45 @@
+/// Model representing a single pending cheque collected from a customer,
+/// not yet handed over to the office/cashier.
+class PendingChequeItem {
+  final String id;
+  final String entryDate;
+  final String customerName;
+  final String customerCode;
+  final double collectedAmount;
+  final String? referenceNo;
+  final String? chequePhotoUrl;
+
+  const PendingChequeItem({
+    required this.id,
+    required this.entryDate,
+    required this.customerName,
+    required this.customerCode,
+    required this.collectedAmount,
+    this.referenceNo,
+    this.chequePhotoUrl,
+  });
+
+  String get formattedAmount => InHandBalanceModel.formatCurrency(collectedAmount);
+
+  factory PendingChequeItem.fromJson(Map<String, dynamic> json) {
+    double parseNum(dynamic val) {
+      if (val == null) return 0.0;
+      if (val is num) return val.toDouble();
+      return double.tryParse(val.toString()) ?? 0.0;
+    }
+
+    return PendingChequeItem(
+      id: json['id']?.toString() ?? '',
+      entryDate: json['entryDate']?.toString() ?? '',
+      customerName: json['customerName']?.toString() ?? '',
+      customerCode: json['customerCode']?.toString() ?? '',
+      collectedAmount: parseNum(json['collectedAmount']),
+      referenceNo: json['referenceNo']?.toString(),
+      chequePhotoUrl: json['chequePhotoUrl']?.toString(),
+    );
+  }
+}
+
 /// Model representing a single cash handover record to cashier/accountant.
 class HandoverItem {
   final int? id;
@@ -50,20 +92,34 @@ class InHandBalanceModel {
   final int totalVisits;
   final int pendingRemindersCount;
   final String nextReminderDate;
+  final double cashAmount;
+  final int cashCount;
+  final double upiAmount;
+  final int upiCount;
+  final double chequeAmount;
+  final int chequeCount;
+  final List<PendingChequeItem> pendingCheques;
 
   const InHandBalanceModel({
     required this.repId,
     required this.repCode,
     required this.fullName,
     required this.empCode,
-    this.ledgerId = 25,
+    this.ledgerId = 0,
     required this.totalCollected,
     required this.totalHandedOver,
     required this.inHandBalance,
     this.recentHandovers = const [],
-    this.totalVisits = 2,
-    this.pendingRemindersCount = 1,
-    this.nextReminderDate = 'Oct 10, 2026',
+    this.totalVisits = 0,
+    this.pendingRemindersCount = 0,
+    this.nextReminderDate = '',
+    this.cashAmount = 0,
+    this.cashCount = 0,
+    this.upiAmount = 0,
+    this.upiCount = 0,
+    this.chequeAmount = 0,
+    this.chequeCount = 0,
+    this.pendingCheques = const [],
   });
 
   String get formattedInHand => formatCurrency(inHandBalance);
@@ -111,34 +167,62 @@ class InHandBalanceModel {
           .toList();
     }
 
+    List<PendingChequeItem> pendingCheques = [];
+    if (json['pendingCheques'] is List) {
+      pendingCheques = (json['pendingCheques'] as List)
+          .whereType<Map<String, dynamic>>()
+          .map(PendingChequeItem.fromJson)
+          .toList();
+    }
+
     return InHandBalanceModel(
-      repId: rep?['id']?.toString() ?? json['salesRepId']?.toString() ?? '40d29d5c-5ad2-49de-b5fe-0fe2fe46d46f',
-      repCode: rep?['repCode']?.toString() ?? 'SR-001',
-      fullName: rep?['fullName']?.toString() ?? 'sanjay',
-      empCode: rep?['empCode']?.toString() ?? '1002',
-      ledgerId: (rep?['ledgerId'] as num?)?.toInt() ?? 25,
+      repId: rep?['id']?.toString() ?? json['salesRepId']?.toString() ?? '',
+      repCode: rep?['repCode']?.toString() ?? '',
+      fullName: rep?['fullName']?.toString() ?? '',
+      empCode: rep?['empCode']?.toString() ?? '',
+      ledgerId: (rep?['ledgerId'] as num?)?.toInt() ?? 0,
       totalCollected: collected,
       totalHandedOver: handedOver,
       inHandBalance: inHand,
       recentHandovers: handovers,
-      totalVisits: (json['totalVisits'] as num?)?.toInt() ?? 2,
-      pendingRemindersCount: (json['pendingRemindersCount'] as num?)?.toInt() ?? 1,
-      nextReminderDate: json['nextReminderDate']?.toString() ?? 'Oct 10, 2026',
+      totalVisits: (json['totalVisits'] as num?)?.toInt() ?? 0,
+      pendingRemindersCount: (json['pendingRemindersCount'] as num?)?.toInt() ?? 0,
+      nextReminderDate: json['nextReminderDate']?.toString() ?? '',
+      cashAmount: parseAmount(json['cashAmount']),
+      cashCount: (json['cashCount'] as num?)?.toInt() ?? 0,
+      upiAmount: parseAmount(json['upiAmount']),
+      upiCount: (json['upiCount'] as num?)?.toInt() ?? 0,
+      chequeAmount: parseAmount(json['chequeAmount']),
+      chequeCount: (json['chequeCount'] as num?)?.toInt() ?? 0,
+      pendingCheques: pendingCheques,
     );
   }
 
-  static const InHandBalanceModel sanjayDefault = InHandBalanceModel(
-    repId: '40d29d5c-5ad2-49de-b5fe-0fe2fe46d46f',
-    repCode: 'SR-001',
-    fullName: 'sanjay',
-    empCode: '1002',
-    ledgerId: 25,
-    totalCollected: 1000.0,
-    totalHandedOver: 0.0,
-    inHandBalance: 1000.0,
-    recentHandovers: [],
-    totalVisits: 2,
-    pendingRemindersCount: 1,
-    nextReminderDate: 'Oct 10, 2026',
-  );
+  factory InHandBalanceModel.empty({
+    String repId = '',
+    String repCode = '',
+    String fullName = '',
+    String empCode = '',
+  }) =>
+      InHandBalanceModel(
+        repId: repId,
+        repCode: repCode,
+        fullName: fullName,
+        empCode: empCode,
+        ledgerId: 0,
+        totalCollected: 0.0,
+        totalHandedOver: 0.0,
+        inHandBalance: 0.0,
+        recentHandovers: const [],
+        totalVisits: 0,
+        pendingRemindersCount: 0,
+        nextReminderDate: '',
+        cashAmount: 0,
+        cashCount: 0,
+        upiAmount: 0,
+        upiCount: 0,
+        chequeAmount: 0,
+        chequeCount: 0,
+        pendingCheques: const [],
+      );
 }

@@ -358,10 +358,10 @@ export function useGlobalShortcuts({
       if (key === "Escape") {
         if (e.defaultPrevented) return;
         if (document.querySelector("[data-escape-guarded]")) return;
-        const openDialog = document.querySelector<HTMLElement>(
-          "[role='dialog']:not([aria-hidden='true']), [data-radix-popper-content-wrapper]"
+        const openLayer = document.querySelector<HTMLElement>(
+          "[role='dialog']:not([aria-hidden='true']), [data-radix-popper-content-wrapper], [data-select-portal], [data-dropdown-open='true']"
         );
-        if (openDialog) return;
+        if (openLayer) return;
         flash("Esc");
         navigate(-1);
         return;

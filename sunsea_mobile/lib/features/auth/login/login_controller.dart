@@ -7,10 +7,8 @@ import '../../../services/auth_service.dart';
 class LoginController extends ChangeNotifier {
   final AuthService _authService;
 
-  final TextEditingController emailController =
-      TextEditingController(text: 'sanjay');
-  final TextEditingController passwordController =
-      TextEditingController(text: 'Sanjay@123');
+  final TextEditingController emailController = TextEditingController();
+  final TextEditingController passwordController = TextEditingController();
   final GlobalKey<FormState> formKey = GlobalKey<FormState>();
 
   bool _isLoading = false;
@@ -76,8 +74,9 @@ class LoginController extends ChangeNotifier {
       notifyListeners();
 
       if (context.mounted) {
-        Navigator.of(context).pushReplacementNamed(
+        Navigator.of(context).pushNamedAndRemoveUntil(
           AppRoutes.dashboard,
+          (route) => false,
           arguments: user,
         );
       }

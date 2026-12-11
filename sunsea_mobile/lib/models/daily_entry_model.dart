@@ -17,9 +17,9 @@ class DailySalesRepInfo {
   factory DailySalesRepInfo.fromJson(Map<String, dynamic> json) {
     return DailySalesRepInfo(
       id: json['id']?.toString() ?? '',
-      repCode: json['repCode']?.toString() ?? 'SR-001',
-      fullName: json['fullName']?.toString() ?? 'sanjay',
-      empCode: json['empCode']?.toString() ?? '1002',
+      repCode: json['repCode']?.toString() ?? '',
+      fullName: json['fullName']?.toString() ?? '',
+      empCode: json['empCode']?.toString() ?? '',
     );
   }
 }
@@ -44,13 +44,13 @@ class DailyEntriesSummary {
     this.totalReminders = 0,
   });
 
-  String get formattedTotalCollected => _formatCurrency(totalCollected);
-  String get formattedCashAndUpi => _formatCurrency(cashAndUpiAmount);
-  String get formattedCheque => _formatCurrency(chequeAmount);
-  String get formattedBankTransfer => _formatCurrency(bankTransferAmount);
-  String get formattedRepInHand => _formatCurrency(repInHandAmount);
+  String get formattedTotalCollected => formatCurrency(totalCollected);
+  String get formattedCashAndUpi => formatCurrency(cashAndUpiAmount);
+  String get formattedCheque => formatCurrency(chequeAmount);
+  String get formattedBankTransfer => formatCurrency(bankTransferAmount);
+  String get formattedRepInHand => formatCurrency(repInHandAmount);
 
-  static String _formatCurrency(double amount) {
+  static String formatCurrency(double amount) {
     if (amount <= 0) return '₹0';
     if (amount == amount.truncateToDouble()) {
       final whole = amount.toInt().toString().replaceAllMapped(
@@ -174,6 +174,8 @@ class DailyEntryItem {
   final double collectedAmount;
   final String paymentMode;
   final String referenceNo;
+  final String? chequePhotoUrl;
+  final String? chequePhotoFileId;
   final String? promisedDate;
   final String remarks;
   final String status;
@@ -187,6 +189,8 @@ class DailyEntryItem {
     required this.collectedAmount,
     this.paymentMode = 'CASH',
     this.referenceNo = '',
+    this.chequePhotoUrl,
+    this.chequePhotoFileId,
     this.promisedDate,
     this.remarks = '',
     this.status = 'COMPLETED',
@@ -304,6 +308,8 @@ class DailyEntryItem {
       collectedAmount: parseNum(json['collectedAmount']),
       paymentMode: json['paymentMode']?.toString() ?? 'CASH',
       referenceNo: json['referenceNo']?.toString() ?? '',
+      chequePhotoUrl: json['chequePhotoUrl']?.toString(),
+      chequePhotoFileId: json['chequePhotoFileId']?.toString(),
       promisedDate: json['promisedDate']?.toString(),
       remarks: json['remarks']?.toString() ?? '',
       status: json['status']?.toString() ?? 'COMPLETED',
@@ -380,6 +386,10 @@ class DailyEntryItem {
       'collectedAmount': collectedAmount,
       'paymentMode': paymentMode,
       'referenceNo': referenceNo,
+      if (chequePhotoUrl != null && chequePhotoUrl!.isNotEmpty)
+        'chequePhotoUrl': chequePhotoUrl,
+      if (chequePhotoFileId != null && chequePhotoFileId!.isNotEmpty)
+        'chequePhotoFileId': chequePhotoFileId,
       if (promisedDate != null) 'promisedDate': promisedDate,
       'remarks': remarks,
       'status': status,
@@ -400,6 +410,54 @@ class DailyEntriesData {
     required this.summary,
     this.entries = const [],
   });
+
+  List<DailyEntryItem> get upiEntries => entries
+      .where(
+        (e) =>
+            e.collectedAmount > 0 &&
+            e.paymentMode.trim().toUpperCase() == 'UPI',
+      )
+      .toList();
+
+  double get upiAmount =>
+      upiEntries.fold(0.0, (sum, e) => sum + e.collectedAmount);
+
+  int get upiCount => upiEntries.length;
+
+  String get formattedUpiAmount =>
+      DailyEntriesSummary.formatCurrency(upiAmount);
+
+  List<DailyEntryItem> get chequeEntries => entries
+      .where(
+        (e) =>
+            e.collectedAmount > 0 &&
+            e.paymentMode.trim().toUpperCase() == 'CHEQUE',
+      )
+      .toList();
+
+  double get chequeAmount =>
+      chequeEntries.fold(0.0, (sum, e) => sum + e.collectedAmount);
+
+  int get chequeCount => chequeEntries.length;
+
+  String get formattedChequeAmount =>
+      DailyEntriesSummary.formatCurrency(chequeAmount);
+
+  List<DailyEntryItem> get cashEntries => entries
+      .where(
+        (e) =>
+            e.collectedAmount > 0 &&
+            e.paymentMode.trim().toUpperCase() == 'CASH',
+      )
+      .toList();
+
+  double get cashAmount =>
+      cashEntries.fold(0.0, (sum, e) => sum + e.collectedAmount);
+
+  int get cashCount => cashEntries.length;
+
+  String get formattedCashAmount =>
+      DailyEntriesSummary.formatCurrency(cashAmount);
 
   factory DailyEntriesData.fromJson(Map<String, dynamic> rawJson) {
     final json = (rawJson.containsKey('data') && rawJson['data'] is Map<String, dynamic>)

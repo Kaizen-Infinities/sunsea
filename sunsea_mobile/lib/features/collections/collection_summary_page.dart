@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../models/daily_entry_model.dart';
 import '../../services/daily_route_service.dart';
-import '../../core/constants/api_constants.dart';
 import '../../services/auth_service.dart';
 import '../../services/dashboard_service.dart';
 import '../dashboard/widgets/cash_handover_sheet.dart';
@@ -28,6 +27,7 @@ class _CollectionSummaryPageState extends State<CollectionSummaryPage> {
   final DailyRouteService _dailyRouteService = DailyRouteService();
   DailyEntriesData? _dailyData;
   bool _isLoading = false;
+  String? _errorMessage;
   bool get isLoading => _isLoading;
 
   late DateTime _selectedDate;
@@ -64,17 +64,31 @@ class _CollectionSummaryPageState extends State<CollectionSummaryPage> {
     final dateStr =
         '${target.year}-${target.month.toString().padLeft(2, '0')}-${target.day.toString().padLeft(2, '0')}';
     if (!_isLoading) {
-      setState(() => _isLoading = true);
+      setState(() {
+        _isLoading = true;
+        _errorMessage = null;
+      });
+    } else {
+      _errorMessage = null;
     }
     try {
       final data = await _dailyRouteService.fetchDailyEntries(date: dateStr);
       if (mounted) {
         setState(() {
           _dailyData = data;
+          _errorMessage = null;
         });
       }
     } catch (e) {
       debugPrint('⚠️ [CollectionSummaryPage] Failed to fetch daily summary: $e');
+      if (mounted) {
+        setState(() {
+          _errorMessage = e
+              .toString()
+              .replaceFirst('ApiException: ', '')
+              .replaceFirst('Exception: ', '');
+        });
+      }
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -82,17 +96,28 @@ class _CollectionSummaryPageState extends State<CollectionSummaryPage> {
 
   Future<void> _openTransferCash() async {
     final repId = _dailyData?.salesRep?.id ??
-        AuthService.currentLoggedInUser?.salesRepId ??
-        ApiConstants.sanjaySalesRepId;
-    final inHand = await DashboardService().fetchInHandBalance(repId: repId);
-    if (!mounted) return;
-    CashHandoverSheet.show(
-      context,
-      inHandBalance: inHand,
-      onSuccess: (updated) {
-        _fetchDailySummary();
-      },
-    );
+        AuthService.currentLoggedInUser?.salesRepId;
+    try {
+      final inHand = await DashboardService().fetchInHandBalance(repId: repId);
+      if (!mounted) return;
+      CashHandoverSheet.show(
+        context,
+        inHandBalance: inHand,
+        onSuccess: (updated) {
+          _fetchDailySummary();
+        },
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: const Color(0xFFDC2626),
+          content: Text(
+            e.toString().replaceFirst('ApiException: ', '').replaceFirst('Exception: ', ''),
+          ),
+        ),
+      );
+    }
   }
 
   String _formatDateDisplay(DateTime dt) {
@@ -171,6 +196,34 @@ class _CollectionSummaryPageState extends State<CollectionSummaryPage> {
                   children: [
                     // Date Selector Row with Calendar Icon, Chevron & Refresh Action
                     _buildDateSelectorRow(),
+
+                    if (_errorMessage != null) ...[
+                      const SizedBox(height: 12),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFEF2F2),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: const Color(0xFFFCA5A5)),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.error_outline_rounded, color: Color(0xFFDC2626), size: 18),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                _errorMessage!,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: Color(0xFF991B1B),
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
 
                     const SizedBox(height: 14),
 

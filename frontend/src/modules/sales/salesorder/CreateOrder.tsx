@@ -462,6 +462,8 @@ const SalesOrderForm: React.FC = () => {
     const { can } = usePermission();
     const targetId = routeId ? Number(routeId) : null;
     const isEditMode = Boolean(targetId);
+    const [savedOrderId, setSavedOrderId] = useState<number | null>(null);
+    const activeOrderId = targetId || savedOrderId;
 
     // Zero-loading Edit: list page navigates with `state: item`, so we can
     // pre-fill the scalar fields (customer, orderNo, date, source, narration)
@@ -585,27 +587,27 @@ const SalesOrderForm: React.FC = () => {
     const handleFormKeyDown = useFormKeyboardNav(formRef);
 
     const handleCreateInvoiceNavigate = useCallback(() => {
-        if (!targetId) {
+        if (!activeOrderId) {
             toast.error("Please save the sales order first before creating an invoice.");
             return;
         }
         if (preloadedOrder?.status === "INVOICED") {
-            salesInvoiceService.fetchAll({ salesOrderId: targetId })
+            salesInvoiceService.fetchAll({ salesOrderId: activeOrderId })
                 .then((res: any) => {
                     const invoices = res.data || res;
                     if (invoices && invoices.length > 0) {
                         navigate(`/sales-invoices/edit/${invoices[0].id}`);
                     } else {
-                        navigate("/sales-invoices/create", { state: { preselectedOrderId: String(targetId) } });
+                        navigate("/sales-invoices/create", { state: { preselectedOrderId: String(activeOrderId) } });
                     }
                 })
                 .catch(() => {
-                    navigate("/sales-invoices/create", { state: { preselectedOrderId: String(targetId) } });
+                    navigate("/sales-invoices/create", { state: { preselectedOrderId: String(activeOrderId) } });
                 });
         } else {
-            navigate("/sales-invoices/create", { state: { preselectedOrderId: String(targetId) } });
+            navigate("/sales-invoices/create", { state: { preselectedOrderId: String(activeOrderId) } });
         }
-    }, [targetId, preloadedOrder, navigate]);
+    }, [activeOrderId, preloadedOrder, navigate]);
 
     useEffect(() => {
         const handleKeyDown = (e: KeyboardEvent) => {
@@ -623,6 +625,7 @@ const SalesOrderForm: React.FC = () => {
                     return;
                 }
                 if (saveConfirmOpenRef.current) return;
+                if (document.querySelector("[data-select-portal], [data-dropdown-open='true'], [role='dialog']:not([aria-hidden='true'])")) return;
                 e.preventDefault();
                 e.stopPropagation();
                 if (isDirtyRef.current) {
@@ -695,13 +698,33 @@ const SalesOrderForm: React.FC = () => {
     useEffect(() => {
         if (!showEstimateModal) return;
         const timer = setTimeout(() => {
-            const printBtn = estimateDialogRef.current?.querySelector<HTMLButtonElement>("[data-estimate-print-btn]");
-            printBtn?.focus();
+            const firstRemark = estimateDialogRef.current?.querySelector<HTMLInputElement>("[data-remark-input]");
+            if (firstRemark) {
+                firstRemark.focus();
+                firstRemark.select();
+            } else {
+                const printBtn = estimateDialogRef.current?.querySelector<HTMLButtonElement>("[data-estimate-print-btn]");
+                printBtn?.focus();
+            }
         }, 50);
 
         const handleEstimateKeys = (e: KeyboardEvent) => {
             const target = e.target as HTMLElement | null;
             if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) {
+                return;
+            }
+            if (e.key === "ArrowUp") {
+                const remarkInputs = Array.from(
+                    estimateDialogRef.current?.querySelectorAll<HTMLInputElement>("[data-remark-input]") ?? []
+                );
+                if (remarkInputs.length > 0) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    e.stopImmediatePropagation();
+                    const lastRemark = remarkInputs[remarkInputs.length - 1];
+                    lastRemark.focus();
+                    lastRemark.select();
+                }
                 return;
             }
             if (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "Tab") {
@@ -1269,8 +1292,8 @@ const SalesOrderForm: React.FC = () => {
                 items: mergedItems,
             };
 
-            if (targetId) {
-                await salesOrderService.update(targetId, payload);
+            if (activeOrderId) {
+                await salesOrderService.update(activeOrderId, payload);
                 toast.success("Sales Order updated successfully!");
                 if (options?.preserveForm) {
                     reset(getValues(), { keepValues: true });
@@ -1279,7 +1302,11 @@ const SalesOrderForm: React.FC = () => {
                     navigate(-1);
                 }
             } else {
-                await salesOrderService.create(payload);
+                const created = await salesOrderService.create(payload);
+                const createdId = Number((created as any)?.id || (created as any)?.data?.id);
+                if (createdId) {
+                    setSavedOrderId(createdId);
+                }
                 toast.success(payload.status === "DRAFT" ? "Sales Order Draft created successfully!" : "Sales Order created successfully!");
                 if (options?.preserveForm) {
                     reset(getValues(), { keepValues: true });
@@ -1508,7 +1535,7 @@ const SalesOrderForm: React.FC = () => {
     // ─── Render ──────────────────────────────────────────────────────
     return (
         <>
-        <div className="max-w-[1400px] xl:mr-auto">
+        <div className="max-w-[1400px] xl:mr-auto no-print">
             <div className="bg-card rounded-2xl shadow-sm border border-line overflow-visible">
                 {/* Header */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-5 py-3 border-b border-line">
@@ -1720,7 +1747,7 @@ const SalesOrderForm: React.FC = () => {
                 {/* ── Actions ── */}
                 <div className="flex justify-between items-center px-5 py-3 border-t border-line">
                     <div>
-                        {targetId && (
+                        {activeOrderId && (
                             <CustomButton 
                                 variant="secondary" 
                                 text={preloadedOrder?.status === "INVOICED" ? "Edit Invoice (F6)" : "Create Invoice (F6)"} 
@@ -1739,11 +1766,11 @@ const SalesOrderForm: React.FC = () => {
                         />
                         {preloadedOrder?.status !== "INVOICED" && (
                             <>
-                                <CustomButton text="Clear" variant="danger" onClick={() => { f2SavedRef.current = false; setSelectedRoleId(""); reset(isEditMode && editValuesRef.current ? editValuesRef.current : defaultValues); }} disabled={isSubmitting} />
-                                {(!targetId || preloadedOrder?.status === "DRAFT") && (
+                                <CustomButton text="Clear" variant="danger" onClick={() => { f2SavedRef.current = false; setSavedOrderId(null); setSelectedRoleId(""); reset(isEditMode && editValuesRef.current ? editValuesRef.current : defaultValues); }} disabled={isSubmitting} />
+                                {(!activeOrderId || preloadedOrder?.status === "DRAFT") && (
                                     <CustomButton variant="secondary" text={isSubmitting ? "Saving..." : "Save as Draft"} type="button" onClick={() => { cleanEmptyRows(); handleSubmit((data) => onSubmit(data as unknown as SalesOrderFormValues, "draft"), onFormError)(); }} disabled={isSubmitting || limitExceeded !== false} />
                                 )}
-                                <CustomButton text={isSubmitting ? "Saving..." : "Save Order"} type="button" onClick={() => { cleanEmptyRows(); handleSubmit((data) => onSubmit(data as unknown as SalesOrderFormValues, "order"), onFormError)(); }} disabled={isSubmitting || limitExceeded !== false} />
+                                <CustomButton text={isSubmitting ? "Saving..." : "Save Order"} type="button" onClick={() => { cleanEmptyRows(); handleSubmit((data) => onSubmit(data as unknown as SalesOrderFormValues, "order", { preserveForm: true }), onFormError)(); }} disabled={isSubmitting || limitExceeded !== false} />
                             </>
                         )}
                     </div>
@@ -1786,6 +1813,7 @@ const SalesOrderForm: React.FC = () => {
                         page-break-after: avoid !important;
                         break-after: avoid !important;
                     }
+                    #pdf-estimate-section-create,
                     .no-print {
                         display: none !important;
                     }
@@ -1952,7 +1980,7 @@ const SalesOrderForm: React.FC = () => {
 
         {/* Off-screen section for PDF generation */}
         {estimateOrderWithDraftRemarks && (
-            <div id="pdf-estimate-section-create" style={{ position: "absolute", left: "-9999px", top: "0", width: "794px", minHeight: "1123px", background: "white" }}>
+            <div id="pdf-estimate-section-create" className="no-print" style={{ position: "absolute", left: "-9999px", top: "0", width: "794px", minHeight: "1123px", background: "white" }}>
                 <SalesOrderDeliveryEstimate
                     order={estimateOrderWithDraftRemarks}
                     company={company}

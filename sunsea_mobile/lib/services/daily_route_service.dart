@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:flutter/foundation.dart';
 import '../core/constants/api_constants.dart';
 import '../core/network/api_client.dart';
@@ -11,6 +12,11 @@ import 'auth_service.dart';
 /// - POST /api/sales-reps/:id/daily-entries
 /// - DELETE /api/sales-reps/:id/daily-entries/:entryId
 class DailyRouteService {
+  /// Broadcasts whenever daily entries, collections, reminders, or handovers
+  /// are saved/updated/deleted so active listeners (like Dashboard) refresh immediately.
+  static final ValueNotifier<int> dataVersion = ValueNotifier<int>(0);
+  static void notifyDataChanged() => dataVersion.value++;
+
   final ApiClient _apiClient;
   bool _isSaving = false;
 
@@ -42,9 +48,41 @@ class DailyRouteService {
       _apiClient.setAuthToken(effectiveToken);
     }
 
-    // Try resolving dynamically from /sales-reps endpoint
+    String? empId = activeUser?.employeeId;
+    String? userEmail = activeUser?.email.toLowerCase().trim();
+    String? userName = activeUser?.name.toLowerCase().trim();
+
+    // If employeeId wasn't included in login response, resolve it from /employees/me
+    if ((empId == null || empId.isEmpty) &&
+        effectiveToken != null &&
+        effectiveToken.isNotEmpty) {
+      try {
+        final meRes = await _apiClient.get(ApiConstants.employeesMe);
+        if (meRes is Map<String, dynamic>) {
+          final meData = meRes['data'] is Map<String, dynamic>
+              ? meRes['data'] as Map<String, dynamic>
+              : meRes;
+          final resolvedEmpId = meData['id']?.toString();
+          if (resolvedEmpId != null && resolvedEmpId.isNotEmpty) {
+            empId = resolvedEmpId;
+          }
+          final meEmail = meData['email']?.toString().toLowerCase().trim();
+          if (meEmail != null && meEmail.isNotEmpty) {
+            userEmail = meEmail;
+          }
+          final meName = meData['fullName']?.toString().toLowerCase().trim();
+          if (meName != null && meName.isNotEmpty) {
+            userName = meName;
+          }
+        }
+      } catch (e) {
+        debugPrint('⚠️ [DailyRouteService] Could not fetch /employees/me: $e');
+      }
+    }
+
+    // Resolve dynamically from /sales-reps endpoint (strictly matching this user)
     try {
-      final response = await _apiClient.get('/sales-reps');
+      final response = await _apiClient.get('/sales-reps?pageSize=100');
       if (response is Map<String, dynamic>) {
         final data = response['data'];
         List<dynamic> repList = [];
@@ -55,35 +93,37 @@ class DailyRouteService {
         }
 
         if (repList.isNotEmpty) {
-          final empId = activeUser?.employeeId;
-          final userEmail = activeUser?.email.toLowerCase().trim();
-          final userName = activeUser?.name.toLowerCase().trim();
-
           Map<String, dynamic>? matchedRep;
           for (final item in repList) {
             if (item is Map<String, dynamic>) {
               final repEmpId = item['employeeId']?.toString();
               final empObj = item['employee'] as Map<String, dynamic>?;
+              final empObjId = empObj?['id']?.toString();
               final empEmail = empObj?['email']?.toString().toLowerCase().trim();
               final empName = empObj?['fullName']?.toString().toLowerCase().trim();
 
-              if (empId != null && repEmpId == empId) {
+              if (empId != null &&
+                  empId.isNotEmpty &&
+                  (repEmpId == empId || empObjId == empId)) {
                 matchedRep = item;
                 break;
               }
-              if (userEmail != null && empEmail == userEmail) {
+              if (userEmail != null &&
+                  userEmail.isNotEmpty &&
+                  empEmail == userEmail) {
                 matchedRep = item;
                 break;
               }
-              if (userName != null && empName == userName) {
+              if (userName != null &&
+                  userName.isNotEmpty &&
+                  empName == userName) {
                 matchedRep = item;
                 break;
               }
             }
           }
 
-          final chosenRep = matchedRep ?? (repList.first as Map<String, dynamic>);
-          final resolvedId = chosenRep['id']?.toString();
+          final resolvedId = matchedRep?['id']?.toString();
           if (resolvedId != null && resolvedId.isNotEmpty) {
             debugPrint('🎯 [DailyRouteService] Dynamically resolved Sales Rep ID: $resolvedId');
             return resolvedId;
@@ -94,7 +134,7 @@ class DailyRouteService {
       debugPrint('⚠️ [DailyRouteService] Error resolving dynamic sales rep ID: $e');
     }
 
-    return ApiConstants.sanjaySalesRepId;
+    return '';
   }
 
   /// Fetches daily entries & collection sheet for the sales rep.
@@ -119,52 +159,32 @@ class DailyRouteService {
       token: effectiveToken,
     );
 
+    if (effectiveRepId.isEmpty) {
+      throw ApiException('Sales Representative profile not found for this account.');
+    }
+
     final effectiveDate = (date != null && date.trim().isNotEmpty)
         ? date.trim()
         : DateTime.now().toIso8601String().split('T')[0];
 
     final primaryEndpoint = ApiConstants.salesRepDailyEntries(effectiveRepId, date: effectiveDate);
 
-    try {
-      debugPrint('🗺️ [DailyRouteService] Fetching daily entries from $primaryEndpoint...');
-      final response = await _apiClient.get(primaryEndpoint);
+    debugPrint('🗺️ [DailyRouteService] Fetching daily entries from $primaryEndpoint...');
+    final response = await _apiClient.get(primaryEndpoint);
 
-      if (response is Map<String, dynamic>) {
-        final payload = response['data'] is Map<String, dynamic>
-            ? response['data'] as Map<String, dynamic>
-            : response;
+    if (response is Map<String, dynamic>) {
+      final payload = response['data'] is Map<String, dynamic>
+          ? response['data'] as Map<String, dynamic>
+          : response;
 
-        if (payload.containsKey('entries') || payload.containsKey('summary')) {
-          final data = DailyEntriesData.fromJson(payload);
-          debugPrint('✅ [DailyRouteService] Successfully loaded ${data.entries.length} entries for $effectiveDate');
-          return data;
-        }
-      }
-    } catch (e) {
-      debugPrint('⚠️ [DailyRouteService] Primary endpoint failed: $e, trying /v1 fallback...');
-      try {
-        final fallbackEndpoint = '/v1/sales-reps/$effectiveRepId/daily-entries?date=$effectiveDate';
-        final fallbackResponse = await _apiClient.get(fallbackEndpoint);
-
-        if (fallbackResponse is Map<String, dynamic>) {
-          final payload = fallbackResponse['data'] is Map<String, dynamic>
-              ? fallbackResponse['data'] as Map<String, dynamic>
-              : fallbackResponse;
-
-          if (payload.containsKey('entries') || payload.containsKey('summary')) {
-            final data = DailyEntriesData.fromJson(payload);
-            debugPrint('✅ [DailyRouteService] Successfully loaded daily entries from /v1 fallback');
-            return data;
-          }
-        }
-      } catch (fallbackErr) {
-        debugPrint('⚠️ [DailyRouteService] Fallback also failed: $fallbackErr');
+      if (payload.containsKey('entries') || payload.containsKey('summary')) {
+        final data = DailyEntriesData.fromJson(payload);
+        debugPrint('✅ [DailyRouteService] Successfully loaded ${data.entries.length} entries for $effectiveDate');
+        return data;
       }
     }
 
-    // Default to Sanjay live sample entries
-    debugPrint('ℹ️ [DailyRouteService] Using Sanjay default daily route fallback for $effectiveDate');
-    return DailyEntriesData.sampleSanjayEntries;
+    throw ApiException('Unexpected response format from server.');
   }
 
   /// Saves / submits daily entries to the backend.
@@ -191,12 +211,26 @@ class DailyRouteService {
       throw ApiException('Please provide at least one route or collection entry.');
     }
 
-    // Validate each entry customerId
+    // Validate each entry customerId and cheque requirements
     for (int i = 0; i < entries.length; i++) {
       final e = entries[i];
       final custId = e['customerId']?.toString().trim();
       if (custId == null || custId.isEmpty) {
         throw ApiException('Entry #${i + 1} has an empty customerId.');
+      }
+      final mode = e['paymentMode']?.toString().trim().toUpperCase();
+      final amount = (e['collectedAmount'] is num)
+          ? (e['collectedAmount'] as num).toDouble()
+          : double.tryParse(e['collectedAmount']?.toString() ?? '0') ?? 0.0;
+      if (mode == 'CHEQUE' && amount > 0) {
+        final ref = e['referenceNo']?.toString().trim() ?? '';
+        final photoUrl = e['chequePhotoUrl']?.toString().trim() ?? '';
+        if (ref.isEmpty) {
+          throw ApiException('Cheque reference number is required.');
+        }
+        if (photoUrl.isEmpty) {
+          throw ApiException('Cheque photo upload is required for cheque payments.');
+        }
       }
     }
 
@@ -235,6 +269,7 @@ class DailyRouteService {
         debugPrint(
             '✅ [DailyRouteService] Saved successfully: ${result.summary.formattedTotalCollected} collected, '
             '${result.summary.totalVisits} visits, ${result.summary.totalReminders} reminders');
+        notifyDataChanged();
         return result;
       }
 
@@ -249,6 +284,89 @@ class DailyRouteService {
     }
   }
 
+  /// Uploads a customer's cheque photo to the backend (multipart/form-data).
+  /// Endpoint: POST /api/sales-reps/:id/daily-entries/upload-cheque
+  Future<({String url, String fileId})> uploadChequePhoto({
+    String? repId,
+    required File file,
+    String? token,
+    UserModel? user,
+  }) async {
+    if (!await file.exists()) {
+      throw ApiException('Selected cheque image file does not exist.');
+    }
+    final fileSize = await file.length();
+    if (fileSize <= 0) {
+      throw ApiException('Selected cheque image file is empty.');
+    }
+    if (fileSize > 5 * 1024 * 1024) {
+      throw ApiException('Cheque photo must be 5 MB or smaller.');
+    }
+
+    final pathLower = file.path.toLowerCase();
+    final String contentType;
+    if (pathLower.endsWith('.jpg') || pathLower.endsWith('.jpeg')) {
+      contentType = 'image/jpeg';
+    } else if (pathLower.endsWith('.png')) {
+      contentType = 'image/png';
+    } else if (pathLower.endsWith('.webp')) {
+      contentType = 'image/webp';
+    } else {
+      throw ApiException('Only JPG, PNG, or WEBP images are allowed.');
+    }
+
+    final effectiveToken = token ??
+        user?.token ??
+        AuthService.currentLoggedInUser?.token ??
+        ApiClient.globalAuthToken;
+
+    if (effectiveToken != null && effectiveToken.isNotEmpty) {
+      _apiClient.setAuthToken(effectiveToken);
+    }
+
+    final resolvedRepId = await resolveEffectiveRepId(
+      repId: repId,
+      user: user,
+      token: effectiveToken,
+    );
+    final effectiveRepId = resolvedRepId.trim().isNotEmpty
+        ? resolvedRepId.trim()
+        : ApiConstants.chequeUploadFallbackRepId;
+    final endpoint = ApiConstants.salesRepUploadCheque(effectiveRepId);
+    debugPrint('📤 [DailyRouteService] Uploading cheque photo to ${_apiClient.baseUrl}$endpoint');
+
+    try {
+      final response = await _apiClient.postMultipart(
+        endpoint,
+        fieldName: 'chequePhoto',
+        file: file,
+        contentType: contentType,
+      );
+
+      if (response is Map<String, dynamic>) {
+        final data = response['data'] is Map<String, dynamic>
+            ? response['data'] as Map<String, dynamic>
+            : response;
+        final url = data['url']?.toString().trim() ?? '';
+        final fileId = data['fileId']?.toString().trim() ?? '';
+        if (url.isNotEmpty) {
+          debugPrint('✅ [DailyRouteService] Uploaded cheque photo: $url');
+          return (url: url, fileId: fileId);
+        }
+      }
+    } on ApiException catch (e) {
+      if (e.statusCode == 404) {
+        throw ApiException(
+          '${e.message} (POST ${_apiClient.baseUrl}$endpoint)',
+          e.statusCode,
+        );
+      }
+      rethrow;
+    }
+
+    throw ApiException('Cheque photo upload succeeded but returned an unexpected response.');
+  }
+
   /// Helper method for submitting a single customer collection or follow-up entry.
   Future<DailyEntriesData> saveSingleCustomerEntry({
     String? entryId,
@@ -258,6 +376,8 @@ class DailyRouteService {
     double collectedAmount = 0.0,
     String paymentMode = 'CASH',
     String? referenceNo,
+    String? chequePhotoUrl,
+    String? chequePhotoFileId,
     String? promisedDate,
     String? remarks,
     String status = 'COMPLETED',
@@ -272,6 +392,10 @@ class DailyRouteService {
       'collectedAmount': collectedAmount >= 0 ? collectedAmount : 0.0,
       'paymentMode': normalizedMode,
       'referenceNo': (referenceNo != null && referenceNo.trim().isNotEmpty) ? referenceNo.trim() : '',
+      if (chequePhotoUrl != null && chequePhotoUrl.trim().isNotEmpty)
+        'chequePhotoUrl': chequePhotoUrl.trim(),
+      if (chequePhotoFileId != null && chequePhotoFileId.trim().isNotEmpty)
+        'chequePhotoFileId': chequePhotoFileId.trim(),
       'promisedDate': (promisedDate != null && promisedDate.trim().isNotEmpty) ? promisedDate.trim() : null,
       'remarks': (remarks != null && remarks.trim().isNotEmpty) ? remarks.trim() : '',
       'status': status,
@@ -369,6 +493,7 @@ class DailyRouteService {
     try {
       debugPrint('🗑️ [DailyRouteService] Deleting daily entry from $endpoint...');
       await _apiClient.delete(endpoint);
+      notifyDataChanged();
     } catch (e) {
       debugPrint('⚠️ [DailyRouteService] deleteDailyEntry error: $e');
       rethrow;
@@ -396,6 +521,7 @@ class DailyRouteService {
     try {
       debugPrint('✅ [DailyRouteService] Resolving reminder via $endpoint...');
       await _apiClient.put(endpoint);
+      notifyDataChanged();
     } catch (e) {
       debugPrint('⚠️ [DailyRouteService] resolveReminder error: $e');
       rethrow;

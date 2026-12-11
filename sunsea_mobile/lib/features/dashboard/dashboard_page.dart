@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../../../core/constants/api_constants.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_strings.dart';
 import '../../../core/routes/app_routes.dart';
@@ -18,6 +20,7 @@ import '../customers/models/customer_model.dart';
 import '../../../models/daily_entry_model.dart';
 import '../../../models/in_hand_balance_model.dart';
 import '../../../services/customer_service.dart';
+import '../../../services/daily_route_service.dart';
 import '../../../services/dashboard_service.dart';
 import '../reminders/reminders_page.dart';
 import '../routes/my_route_page.dart';
@@ -35,8 +38,8 @@ class DashboardPage extends StatefulWidget {
 
   const DashboardPage({
     super.key,
-    this.allocatedDistrict = 'Madurai',
-    this.allocatedLocations = const ['Madurai'],
+    this.allocatedDistrict = '',
+    this.allocatedLocations = const [],
     this.initialAssignedCustomers,
   });
 
@@ -51,8 +54,9 @@ class _DashboardPageState extends State<DashboardPage> {
   late String _selectedLocation;
   late List<String> _allocatedLocations;
   List<CustomerModel> _assignedCustomers = [];
-  InHandBalanceModel _inHandBalance = InHandBalanceModel.sanjayDefault;
+  InHandBalanceModel _inHandBalance = InHandBalanceModel.empty();
   DailyEntriesData? _dailyData;
+  DateTime? _lastBackPressedAt;
 
   @override
   void initState() {
@@ -66,7 +70,20 @@ class _DashboardPageState extends State<DashboardPage> {
         _allocatedLocations = distinctLocs;
       }
     }
+    DailyRouteService.dataVersion.addListener(_onRemoteDataChanged);
     _loadDashboardData();
+  }
+
+  void _onRemoteDataChanged() {
+    if (mounted) {
+      _loadDashboardData();
+    }
+  }
+
+  @override
+  void dispose() {
+    DailyRouteService.dataVersion.removeListener(_onRemoteDataChanged);
+    super.dispose();
   }
 
   @override
@@ -82,36 +99,54 @@ class _DashboardPageState extends State<DashboardPage> {
   Future<void> _loadDashboardData([UserModel? userArg]) async {
     final user = userArg ?? AuthService.currentLoggedInUser;
     if (user != null && (user.token?.isNotEmpty ?? false) && ApiClient.globalAuthToken != null) {
-      try {
-        final results = await Future.wait([
-          _customerService.fetchAssignedCustomers(user: user),
-          _dashboardService.fetchInHandBalance(user: user),
-          _dashboardService.fetchDailyEntries(user: user),
-        ]);
-        final customers = results[0] as List<CustomerModel>;
-        final balance = results[1] as InHandBalanceModel;
-        final dailyData = results[2] as DailyEntriesData;
+      final results = await Future.wait<dynamic>([
+        _customerService.fetchAssignedCustomers(user: user).then<List<CustomerModel>?>((v) => v).catchError((e) {
+          debugPrint('⚠️ [DashboardPage] Failed to fetch assigned customers: $e');
+          return null;
+        }),
+        _dashboardService.fetchInHandBalance(user: user).then<InHandBalanceModel?>((v) => v).catchError((e) {
+          debugPrint('⚠️ [DashboardPage] Failed to fetch in-hand balance: $e');
+          return null;
+        }),
+        _dashboardService.fetchDailyEntries(user: user).then<DailyEntriesData?>((v) => v).catchError((e) {
+          debugPrint('⚠️ [DashboardPage] Failed to fetch daily entries: $e');
+          return null;
+        }),
+      ]);
 
-        if (mounted) {
-          setState(() {
+      final customers = results[0] as List<CustomerModel>?;
+      final balance = results[1] as InHandBalanceModel?;
+      final dailyData = results[2] as DailyEntriesData?;
+
+      if (mounted) {
+        setState(() {
+          if (balance != null) {
             _inHandBalance = balance;
-            _dailyData = dailyData;
+          }
+          _dailyData = dailyData;
+          if (customers != null) {
             if (customers.isNotEmpty) {
-              final distinctLocs = customers.map((c) => c.location).toSet().toList();
+              final distinctLocs = customers.map((c) => c.location).where((l) => l.trim().isNotEmpty).toSet().toList();
               _assignedCustomers = customers;
               _allocatedLocations = distinctLocs;
-              if (!distinctLocs.any((l) => l.toLowerCase() == _selectedLocation.toLowerCase())) {
+              if (distinctLocs.isNotEmpty &&
+                  !distinctLocs.any((l) => l.toLowerCase() == _selectedLocation.toLowerCase())) {
                 _selectedLocation = distinctLocs.first;
               }
             } else if (widget.initialAssignedCustomers == null) {
               _assignedCustomers = [];
+              _allocatedLocations = const [];
+              _selectedLocation = '';
             }
-          });
-        }
-      } catch (e) {
-        debugPrint('⚠️ [DashboardPage] Failed to load dashboard data: $e');
+          }
+        });
       }
     }
+  }
+
+  void _goHomeAndRefresh() {
+    setState(() => _currentNavIndex = 0);
+    _loadDashboardData();
   }
 
   void _onNavTap(int index) {
@@ -119,6 +154,8 @@ class _DashboardPageState extends State<DashboardPage> {
       final user = ModalRoute.of(context)?.settings.arguments as UserModel? ??
           AuthService.currentLoggedInUser;
       Navigator.pushNamed(context, AppRoutes.profile, arguments: user);
+    } else if (index == 0) {
+      _goHomeAndRefresh();
     } else {
       setState(() {
         _currentNavIndex = index;
@@ -155,7 +192,7 @@ class _DashboardPageState extends State<DashboardPage> {
               ),
               const SizedBox(height: 10),
               Text(
-                user?.name.isNotEmpty == true ? user!.name : 'Arun Kumar',
+                user?.name.isNotEmpty == true ? user!.name : 'Sales Representative',
                 style: const TextStyle(
                   fontSize: 17,
                   fontWeight: FontWeight.bold,
@@ -163,7 +200,7 @@ class _DashboardPageState extends State<DashboardPage> {
                 ),
               ),
               Text(
-                user?.email.isNotEmpty == true ? user!.email : 'arun.kumar@sunsea.in',
+                user?.email.isNotEmpty == true ? user!.email : '—',
                 style: const TextStyle(
                   fontSize: 13,
                   color: Color(0xFF64748B),
@@ -178,7 +215,7 @@ class _DashboardPageState extends State<DashboardPage> {
                   border: Border.all(color: const Color(0xFFBFDBFE)),
                 ),
                 child: Text(
-                  '${user?.role ?? "Sales Representative"}${user?.employeeId != null ? " • ID: ${user!.employeeId}" : " • ID: 1158"}',
+                  '${user?.role ?? "Sales Representative"}${user?.employeeId != null && user!.employeeId!.isNotEmpty ? " • ID: ${user.employeeId}" : ""}',
                   style: const TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w600,
@@ -651,6 +688,558 @@ class _DashboardPageState extends State<DashboardPage> {
     );
   }
 
+  String _formatDateYmd(DateTime dt) {
+    return '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
+  }
+
+  String _formatDayDisplay(DateTime dt) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final target = DateTime(dt.year, dt.month, dt.day);
+    const months = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    ];
+    final dateLabel = '${dt.day.toString().padLeft(2, '0')} ${months[dt.month - 1]} ${dt.year}';
+    if (target == today) return 'Today • $dateLabel';
+    if (target == today.subtract(const Duration(days: 1))) {
+      return 'Yesterday • $dateLabel';
+    }
+    return dateLabel;
+  }
+
+  void _showModeDayByDaySheet({required bool isCheque}) {
+    final accentColor =
+        isCheque ? const Color(0xFFD97706) : const Color(0xFF7C3AED);
+    final accentDark =
+        isCheque ? const Color(0xFF78350F) : const Color(0xFF4C1D95);
+    final accentLabel =
+        isCheque ? const Color(0xFFB45309) : const Color(0xFF6D28D9);
+    final bgLight =
+        isCheque ? const Color(0xFFFFFBEB) : const Color(0xFFF5F3FF);
+    final bgLightEnd =
+        isCheque ? const Color(0xFFFEF3C7) : const Color(0xFFEDE9FE);
+    final borderAccent =
+        isCheque ? const Color(0xFFFDE68A) : const Color(0xFFDDD6FE);
+    final sheetIcon =
+        isCheque ? Icons.receipt_long_rounded : Icons.qr_code_2_rounded;
+    final itemIcon =
+        isCheque ? Icons.receipt_long_rounded : Icons.qr_code_rounded;
+    final sheetTitle = isCheque
+        ? 'Cheque Collections (Day by Day)'
+        : 'UPI Collections (Day by Day)';
+    final sheetSubtitle = isCheque
+        ? 'Last 7 days Cheque amount & count'
+        : 'Last 7 days UPI amount & transaction count';
+    final totalBannerTitle =
+        isCheque ? '7-Day Total Cheque' : '7-Day Total UPI';
+    final singularLabel = isCheque ? 'Cheque' : 'UPI';
+    final pluralLabel = isCheque ? 'Cheques' : 'UPIs';
+
+    final user = ModalRoute.of(context)?.settings.arguments as UserModel? ??
+        AuthService.currentLoggedInUser;
+    final now = DateTime.now();
+    final days = List.generate(
+      7,
+      (i) => DateTime(now.year, now.month, now.day).subtract(Duration(days: i)),
+    );
+
+    final Map<String, DailyEntriesData?> dayData = {
+      for (final d in days) _formatDateYmd(d): null,
+    };
+    final todayKey = _formatDateYmd(days.first);
+    if (_dailyData != null) {
+      dayData[todayKey] = _dailyData;
+    }
+
+    bool isLoadingDays = true;
+    bool startedFetch = false;
+    String? expandedDateKey = todayKey;
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          if (!startedFetch) {
+            startedFetch = true;
+            Future.wait(
+              days.map((d) async {
+                final key = _formatDateYmd(d);
+                try {
+                  final res = await _dashboardService.fetchDailyEntries(
+                    date: key,
+                    user: user,
+                  );
+                  return MapEntry<String, DailyEntriesData?>(key, res);
+                } catch (_) {
+                  return MapEntry<String, DailyEntriesData?>(key, dayData[key]);
+                }
+              }),
+            ).then((entries) {
+              if (!ctx.mounted) return;
+              setSheetState(() {
+                for (final e in entries) {
+                  dayData[e.key] = e.value;
+                }
+                isLoadingDays = false;
+              });
+            });
+          }
+
+          double totalAmount = 0.0;
+          int totalCount = 0;
+          for (final d in days) {
+            final item = dayData[_formatDateYmd(d)];
+            if (item != null) {
+              totalAmount += isCheque ? item.chequeAmount : item.upiAmount;
+              totalCount += isCheque ? item.chequeCount : item.upiCount;
+            }
+          }
+
+          final screenHeight = MediaQuery.sizeOf(ctx).height;
+          final bottomPadding = MediaQuery.viewPaddingOf(ctx).bottom;
+
+          return SafeArea(
+            top: false,
+            child: Container(
+              constraints: BoxConstraints(maxHeight: screenHeight * 0.85),
+              padding: EdgeInsets.fromLTRB(18, 14, 18, 18 + bottomPadding),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFCBD5E1),
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: bgLight,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Icon(
+                          sheetIcon,
+                          color: accentColor,
+                          size: 20,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              sheetTitle,
+                              style: const TextStyle(
+                                fontSize: 16.5,
+                                fontWeight: FontWeight.bold,
+                                color: Color(0xFF0F172A),
+                              ),
+                            ),
+                            Text(
+                              sheetSubtitle,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: Color(0xFF64748B),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        icon: Icon(Icons.calendar_month_rounded, color: accentColor, size: 20),
+                        tooltip: 'Check specific date',
+                        onPressed: () async {
+                          final picked = await showDatePicker(
+                            context: ctx,
+                            initialDate: now,
+                            firstDate: DateTime(2025, 1, 1),
+                            lastDate: DateTime(2030, 12, 31),
+                          );
+                          if (picked == null || !ctx.mounted) return;
+                          final pickedKey = _formatDateYmd(picked);
+                          setSheetState(() => isLoadingDays = true);
+                          try {
+                            final res = await _dashboardService.fetchDailyEntries(
+                              date: pickedKey,
+                              user: user,
+                            );
+                            if (!ctx.mounted) return;
+                            setSheetState(() {
+                              if (!days.any((d) => _formatDateYmd(d) == pickedKey)) {
+                                days.insert(0, picked);
+                              }
+                              dayData[pickedKey] = res;
+                              expandedDateKey = pickedKey;
+                              isLoadingDays = false;
+                            });
+                          } catch (_) {
+                            if (ctx.mounted) {
+                              setSheetState(() => isLoadingDays = false);
+                            }
+                          }
+                        },
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.close_rounded, color: Color(0xFF64748B), size: 20),
+                        onPressed: () => Navigator.pop(ctx),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+
+                  // Summary Banner
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [bgLight, bgLightEnd],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: borderAccent),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                totalBannerTitle,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: accentLabel,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                DailyEntriesSummary.formatCurrency(totalAmount),
+                                style: TextStyle(
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w900,
+                                  color: accentDark,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: borderAccent),
+                          ),
+                          child: Column(
+                            children: [
+                              Text(
+                                '$totalCount',
+                                style: TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w900,
+                                  color: accentColor,
+                                ),
+                              ),
+                              const Text(
+                                'Total Count',
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFF64748B),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  if (isLoadingDays) ...[
+                    const SizedBox(height: 8),
+                    LinearProgressIndicator(
+                      minHeight: 2,
+                      color: accentColor,
+                      backgroundColor: bgLightEnd,
+                    ),
+                  ],
+
+                  const SizedBox(height: 12),
+
+                  Flexible(
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: days.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 8),
+                      itemBuilder: (_, idx) {
+                        final dt = days[idx];
+                        final key = _formatDateYmd(dt);
+                        final data = dayData[key];
+                        final count = isCheque
+                            ? (data?.chequeCount ?? 0)
+                            : (data?.upiCount ?? 0);
+                        final amountLabel = isCheque
+                            ? (data?.formattedChequeAmount ?? '₹0')
+                            : (data?.formattedUpiAmount ?? '₹0');
+                        final modeItems = isCheque
+                            ? (data?.chequeEntries ?? const <DailyEntryItem>[])
+                            : (data?.upiEntries ?? const <DailyEntryItem>[]);
+                        final isExpanded = expandedDateKey == key && modeItems.isNotEmpty;
+
+                        return Container(
+                          decoration: BoxDecoration(
+                            color: count > 0 ? Colors.white : const Color(0xFFF8FAFC),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: count > 0
+                                  ? borderAccent
+                                  : const Color(0xFFE2E8F0),
+                            ),
+                          ),
+                          child: Column(
+                            children: [
+                              InkWell(
+                                borderRadius: BorderRadius.circular(12),
+                                onTap: modeItems.isEmpty
+                                    ? null
+                                    : () {
+                                        setSheetState(() {
+                                          expandedDateKey = isExpanded ? null : key;
+                                        });
+                                      },
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 11,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          _formatDayDisplay(dt),
+                                          style: TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: count > 0 ? FontWeight.bold : FontWeight.w500,
+                                            color: count > 0
+                                                ? const Color(0xFF0F172A)
+                                                : const Color(0xFF64748B),
+                                          ),
+                                        ),
+                                      ),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 9,
+                                          vertical: 4,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: count > 0
+                                              ? bgLight
+                                              : const Color(0xFFF1F5F9),
+                                          borderRadius: BorderRadius.circular(20),
+                                        ),
+                                        child: Text(
+                                          '$count ${count == 1 ? singularLabel : pluralLabel}',
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.bold,
+                                            color: count > 0
+                                                ? accentColor
+                                                : const Color(0xFF94A3B8),
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Text(
+                                        amountLabel,
+                                        style: TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w800,
+                                          color: count > 0
+                                              ? accentDark
+                                              : const Color(0xFF94A3B8),
+                                        ),
+                                      ),
+                                      if (modeItems.isNotEmpty) ...[
+                                        const SizedBox(width: 4),
+                                        Icon(
+                                          isExpanded
+                                              ? Icons.keyboard_arrow_up_rounded
+                                              : Icons.keyboard_arrow_down_rounded,
+                                          size: 18,
+                                          color: accentColor,
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              if (isExpanded)
+                                Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+                                  decoration: const BoxDecoration(
+                                    border: Border(
+                                      top: BorderSide(color: Color(0xFFF1F5F9)),
+                                    ),
+                                  ),
+                                  child: Column(
+                                    children: modeItems.map((entry) {
+                                      final custName = entry.customer?.displayName.isNotEmpty == true
+                                          ? entry.customer!.displayName
+                                          : (entry.customer?.firmName.isNotEmpty == true
+                                              ? entry.customer!.firmName
+                                              : 'Customer');
+                                      final refText = entry.referenceNo.isNotEmpty
+                                          ? (isCheque
+                                              ? '$custName • Chq: ${entry.referenceNo}'
+                                              : '$custName • Ref: ${entry.referenceNo}')
+                                          : custName;
+                                      final hasPhoto = isCheque &&
+                                          (entry.chequePhotoUrl != null &&
+                                              entry.chequePhotoUrl!.trim().isNotEmpty);
+                                        return InkWell(
+                                        borderRadius: BorderRadius.circular(8),
+                                        onTap: !isCheque
+                                            ? null
+                                            : () {
+                                                if (hasPhoto) {
+                                                  _showChequePhotoDialog(
+                                                    entry.chequePhotoUrl!.trim(),
+                                                    customerName: custName,
+                                                    chequeRef: entry.referenceNo,
+                                                    amountLabel: entry.formattedCollectedAmount,
+                                                  );
+                                                } else {
+                                                  showDialog(
+                                                    context: ctx,
+                                                    builder: (dialogCtx) => AlertDialog(
+                                                      title: const Text('Cheque Photo'),
+                                                      content: Text(
+                                                        'No cheque photo available for $custName.',
+                                                      ),
+                                                      actions: [
+                                                        TextButton(
+                                                          onPressed: () => Navigator.pop(dialogCtx),
+                                                          child: const Text('OK'),
+                                                        ),
+                                                      ],
+                                                    ),
+                                                  );
+                                                }
+                                              },
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+                                          child: Row(
+                                            children: [
+                                              Icon(
+                                                itemIcon,
+                                                size: 14,
+                                                color: accentColor,
+                                              ),
+                                              const SizedBox(width: 6),
+                                              Expanded(
+                                                child: Text(
+                                                  refText,
+                                                  style: TextStyle(
+                                                    fontSize: 12,
+                                                    color: const Color(0xFF334155),
+                                                    fontWeight: isCheque ? FontWeight.w600 : FontWeight.normal,
+                                                  ),
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                ),
+                                              ),
+                                              const SizedBox(width: 8),
+                                              Text(
+                                                entry.formattedCollectedAmount,
+                                                style: const TextStyle(
+                                                  fontSize: 12.5,
+                                                  fontWeight: FontWeight.bold,
+                                                  color: Color(0xFF16A34A),
+                                                ),
+                                              ),
+                                              if (isCheque) ...[
+                                                const SizedBox(width: 6),
+                                                Container(
+                                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                                                  decoration: BoxDecoration(
+                                                    color: hasPhoto
+                                                        ? const Color(0xFFFFFBEB)
+                                                        : const Color(0xFFF1F5F9),
+                                                    borderRadius: BorderRadius.circular(6),
+                                                    border: Border.all(
+                                                      color: hasPhoto
+                                                          ? const Color(0xFFFDE68A)
+                                                          : const Color(0xFFE2E8F0),
+                                                    ),
+                                                  ),
+                                                  child: Row(
+                                                    mainAxisSize: MainAxisSize.min,
+                                                    children: [
+                                                      Icon(
+                                                        hasPhoto
+                                                            ? Icons.image_outlined
+                                                            : Icons.image_not_supported_outlined,
+                                                        size: 13,
+                                                        color: hasPhoto
+                                                            ? accentColor
+                                                            : const Color(0xFF94A3B8),
+                                                      ),
+                                                      if (hasPhoto) ...[
+                                                        const SizedBox(width: 3),
+                                                        Text(
+                                                          'View',
+                                                          style: TextStyle(
+                                                            fontSize: 10.5,
+                                                            fontWeight: FontWeight.bold,
+                                                            color: accentColor,
+                                                          ),
+                                                        ),
+                                                      ],
+                                                    ],
+                                                  ),
+                                                ),
+                                              ],
+                                            ],
+                                          ),
+                                        ),
+                                      );
+                                    }).toList(),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   void _showTransferCashSheet() {
     CashHandoverSheet.show(
       context,
@@ -661,6 +1250,135 @@ class _DashboardPageState extends State<DashboardPage> {
         });
         _loadDashboardData();
       },
+    );
+  }
+
+  String _buildImageUrl(String url) {
+    if (url.startsWith('http')) return url;
+    // Strip '/api' suffix from base URL to get server origin for static files
+    final base = ApiConstants.baseUrl;
+    final origin = base.endsWith('/api') ? base.substring(0, base.length - 4) : base;
+    final path = url.startsWith('/') ? url : '/$url';
+    return '$origin$path';
+  }
+
+  void _showChequePhotoDialog(
+    String photoUrl, {
+    String? customerName,
+    String? chequeRef,
+    String? amountLabel,
+  }) {
+    final fullUrl = _buildImageUrl(photoUrl);
+    final subtitleParts = <String>[
+      if (chequeRef != null && chequeRef.trim().isNotEmpty) 'Chq: ${chequeRef.trim()}',
+      if (amountLabel != null && amountLabel.trim().isNotEmpty) amountLabel.trim(),
+    ];
+    showDialog(
+      context: context,
+      builder: (ctx) => Dialog(
+        backgroundColor: Colors.black87,
+        insetPadding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // Header row with customer info & close button
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 10, 6, 6),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          customerName?.isNotEmpty == true
+                              ? customerName!
+                              : 'Cheque Photo',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 14,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        if (subtitleParts.isNotEmpty) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            subtitleParts.join(' • '),
+                            style: const TextStyle(
+                              color: Colors.white70,
+                              fontSize: 11.5,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close_rounded, color: Colors.white70, size: 20),
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                    onPressed: () => Navigator.of(ctx).pop(),
+                  ),
+                ],
+              ),
+            ),
+            // Interactive image viewer
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.of(context).size.height * 0.65,
+              ),
+              child: InteractiveViewer(
+                child: Image.network(
+                  fullUrl,
+                  fit: BoxFit.contain,
+                  loadingBuilder: (context, child, loadingProgress) {
+                    if (loadingProgress == null) return child;
+                    return SizedBox(
+                      height: 200,
+                      child: Center(
+                        child: CircularProgressIndicator(
+                          value: loadingProgress.expectedTotalBytes != null
+                              ? loadingProgress.cumulativeBytesLoaded /
+                                  loadingProgress.expectedTotalBytes!
+                              : null,
+                          color: const Color(0xFFD97706),
+                          strokeWidth: 2.5,
+                        ),
+                      ),
+                    );
+                  },
+                  errorBuilder: (context, error, stackTrace) {
+                    debugPrint('⚠️ [ChequePhotoDialog] Failed loading $fullUrl: $error');
+                    return const SizedBox(
+                      height: 140,
+                      child: Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.broken_image_rounded, color: Colors.white38, size: 40),
+                            SizedBox(height: 8),
+                            Text(
+                              'Could not load cheque image',
+                              style: TextStyle(color: Colors.white70, fontSize: 13),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
     );
   }
 
@@ -858,7 +1576,32 @@ class _DashboardPageState extends State<DashboardPage> {
     final user = ModalRoute.of(context)?.settings.arguments as UserModel? ??
         AuthService.currentLoggedInUser;
 
-    return Scaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        if (_currentNavIndex != 0) {
+          _goHomeAndRefresh();
+          return;
+        }
+        final now = DateTime.now();
+        if (_lastBackPressedAt == null ||
+            now.difference(_lastBackPressedAt!) > const Duration(seconds: 2)) {
+          _lastBackPressedAt = now;
+          ScaffoldMessenger.of(context)
+            ..hideCurrentSnackBar()
+            ..showSnackBar(
+              const SnackBar(
+                content: Text('Press back again to exit Sunsea ERP'),
+                duration: Duration(seconds: 2),
+                behavior: SnackBarBehavior.floating,
+              ),
+            );
+          return;
+        }
+        SystemNavigator.pop();
+      },
+      child: Scaffold(
       backgroundColor:
           _currentNavIndex == 1 ? Colors.white : const Color(0xFFF8FAFC),
       bottomNavigationBar: DashboardBottomNav(
@@ -874,15 +1617,15 @@ class _DashboardPageState extends State<DashboardPage> {
                   ? _assignedCustomers
                   : (widget.initialAssignedCustomers ??
                       (_assignedCustomers.isNotEmpty ? _assignedCustomers : null)),
-              onBack: () => setState(() => _currentNavIndex = 0),
+              onBack: _goHomeAndRefresh,
             )
           : _currentNavIndex == 2
               ? DailyCollectionSheetPage(
-                  onBack: () => setState(() => _currentNavIndex = 0),
+                  onBack: _goHomeAndRefresh,
                 )
               : _currentNavIndex == 3
                   ? RemindersPage(
-                      onBack: () => setState(() => _currentNavIndex = 0),
+                      onBack: _goHomeAndRefresh,
                     )
                   : RefreshIndicator(
                   color: AppColors.royalBlueLight,
@@ -895,10 +1638,13 @@ class _DashboardPageState extends State<DashboardPage> {
                         DashboardHeader(
                           user: user,
                           reminderCount: _dailyData?.summary.totalReminders ?? 0,
-                          onNotificationTap: () => Navigator.push(
-                            context,
-                            MaterialPageRoute(builder: (_) => const RemindersPage()),
-                          ),
+                          onNotificationTap: () async {
+                            await Navigator.push(
+                              context,
+                              MaterialPageRoute(builder: (_) => const RemindersPage()),
+                            );
+                            if (mounted) _loadDashboardData();
+                          },
                           onProfileTap: _showProfileDialog,
                         ),
 
@@ -934,15 +1680,18 @@ class _DashboardPageState extends State<DashboardPage> {
                               // Collection Summary Section — tapping opens the full summary page
                               CollectionSummaryCard(
                                 dailyData: _dailyData,
-                                onTap: () => Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (_) => CollectionSummaryPage(
-                                      initialDate: DateTime.now(),
-                                      initialDailyData: _dailyData,
+                                onTap: () async {
+                                  await Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) => CollectionSummaryPage(
+                                        initialDate: DateTime.now(),
+                                        initialDailyData: _dailyData,
+                                      ),
                                     ),
-                                  ),
-                                ),
+                                  );
+                                  if (mounted) _loadDashboardData();
+                                },
                               ),
                             ],
                           ),
@@ -951,6 +1700,7 @@ class _DashboardPageState extends State<DashboardPage> {
                     ),
                   ),
                 ),
+      ),
     );
   }
 
@@ -979,15 +1729,18 @@ class _DashboardPageState extends State<DashboardPage> {
             label: 'Daily Summary',
             color: const Color(0xFF16A34A),
             bgColor: const Color(0xFFF0FDF4),
-            onTap: () => Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => CollectionSummaryPage(
-                  initialDate: DateTime.now(),
-                  initialDailyData: _dailyData,
+            onTap: () async {
+              await Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => CollectionSummaryPage(
+                    initialDate: DateTime.now(),
+                    initialDailyData: _dailyData,
+                  ),
                 ),
-              ),
-            ),
+              );
+              if (mounted) _loadDashboardData();
+            },
           ),
         ),
         const SizedBox(width: 10),
@@ -1005,110 +1758,17 @@ class _DashboardPageState extends State<DashboardPage> {
   }
 
   Widget _buildMetricCards(bool isRealUser) {
-    if (isRealUser) {
-      return Column(
-        children: [
-          // Row 1: Live In-Hand Cash & Today's Collection
-          IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // 💵 Live In-Hand Cash Card
-                Expanded(
-                  child: MetricCard(
-                    onTap: _showInHandBalanceDetailsSheet,
-                    backgroundColor: AppColors.cardMintBg,
-                    borderColor: AppColors.cardMintBorder,
-                    icon: Container(
-                      width: 30,
-                      height: 30,
-                      decoration: const BoxDecoration(
-                        color: AppColors.cardMintIconBg,
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Center(
-                        child: Icon(
-                          Icons.account_balance_wallet_rounded,
-                          color: AppColors.cardMintText,
-                          size: 16,
-                        ),
-                      ),
-                    ),
-                    title: 'Live In-Hand Cash',
-                    value: _inHandBalance.formattedInHand,
-                    footer: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          'Available in-hand',
-                          style: TextStyle(
-                            color: Color(0xFF16A34A),
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        SizedBox(width: 4),
-                        Icon(Icons.touch_app, size: 11, color: Color(0xFF16A34A)),
-                      ],
-                    ),
-                  ),
-                ),
-
-                const SizedBox(width: 10),
-
-                // 📋 Today's Collection Card
-                Expanded(
-                  child: MetricCard(
-                    onTap: () => setState(() => _currentNavIndex = 2),
-                    backgroundColor: AppColors.cardBlueBg,
-                    borderColor: AppColors.cardBlueBorder,
-                    icon: Container(
-                      width: 30,
-                      height: 30,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFDBEAFE).withValues(alpha: 0.7),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.receipt_long_rounded,
-                        color: AppColors.cardBlueIcon,
-                        size: 18,
-                      ),
-                    ),
-                    title: "Today's Collection",
-                    value: _dailyData != null && _dailyData!.summary.totalCollected > 0
-                        ? _dailyData!.summary.formattedTotalCollected
-                        : _inHandBalance.formattedTotalCollected,
-                    footer: Text(
-                      '${_dailyData?.summary.totalVisits ?? _inHandBalance.totalVisits} Visits',
-                      style: const TextStyle(
-                        color: Color(0xFF2563EB),
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-        ],
-      );
-    }
-
-    // Default metric cards for unit tests
     return Column(
       children: [
-        // Row 1: Today's Collection & Today's Customers
+        // Row 1: Live In-Hand Cash & Today's Collection
         IntrinsicHeight(
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Today's Collection Card
+              // 💵 Live In-Hand Cash Card
               Expanded(
                 child: MetricCard(
-                  onTap: () => setState(() => _currentNavIndex = 2),
+                  onTap: _showInHandBalanceDetailsSheet,
                   backgroundColor: AppColors.cardMintBg,
                   borderColor: AppColors.cardMintBorder,
                   icon: Container(
@@ -1119,34 +1779,28 @@ class _DashboardPageState extends State<DashboardPage> {
                       shape: BoxShape.circle,
                     ),
                     child: const Center(
-                      child: Text(
-                        '₹',
-                        style: TextStyle(
-                          color: AppColors.cardMintText,
-                          fontSize: 15,
-                          fontWeight: FontWeight.bold,
-                        ),
+                      child: Icon(
+                        Icons.account_balance_wallet_rounded,
+                        color: AppColors.cardMintText,
+                        size: 16,
                       ),
                     ),
                   ),
-                  title: "Today's Collection",
-                  value: '₹ 42,500',
-                  footer: Row(
+                  title: 'Live In-Hand Cash',
+                  value: _inHandBalance.formattedInHand,
+                  footer: const Row(
                     mainAxisSize: MainAxisSize.min,
-                    children: const [
-                      Icon(
-                        Icons.arrow_drop_up_rounded,
-                        color: Color(0xFF16A34A),
-                        size: 18,
-                      ),
+                    children: [
                       Text(
-                        '12% vs yesterday',
+                        'Available in-hand',
                         style: TextStyle(
                           color: Color(0xFF16A34A),
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
+                      SizedBox(width: 4),
+                      Icon(Icons.touch_app, size: 11, color: Color(0xFF16A34A)),
                     ],
                   ),
                 ),
@@ -1154,10 +1808,10 @@ class _DashboardPageState extends State<DashboardPage> {
 
               const SizedBox(width: 10),
 
-              // Today's Customers Card
+              // 📋 Today's Collection Card
               Expanded(
                 child: MetricCard(
-                  onTap: () => setState(() => _currentNavIndex = 1),
+                  onTap: () => setState(() => _currentNavIndex = 2),
                   backgroundColor: AppColors.cardBlueBg,
                   borderColor: AppColors.cardBlueBorder,
                   icon: Container(
@@ -1168,17 +1822,19 @@ class _DashboardPageState extends State<DashboardPage> {
                       shape: BoxShape.circle,
                     ),
                     child: const Icon(
-                      Icons.groups_rounded,
+                      Icons.receipt_long_rounded,
                       color: AppColors.cardBlueIcon,
                       size: 18,
                     ),
                   ),
-                  title: "Today's Customers",
-                  value: '10',
-                  footer: const Text(
-                    '4 / 10 collected',
-                    style: TextStyle(
-                      color: Color(0xFF16A34A),
+                  title: "Today's Collection",
+                  value: _dailyData != null && _dailyData!.summary.totalCollected > 0
+                      ? _dailyData!.summary.formattedTotalCollected
+                      : _inHandBalance.formattedTotalCollected,
+                  footer: Text(
+                    '${_dailyData?.summary.totalVisits ?? _inHandBalance.totalVisits} Visits',
+                    style: const TextStyle(
+                      color: Color(0xFF2563EB),
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
                     ),
@@ -1191,78 +1847,190 @@ class _DashboardPageState extends State<DashboardPage> {
 
         const SizedBox(height: 10),
 
-        // Row 2: Pending Payments & Today's Reminders
+        // Row 2: UPI & Cheque Metric Cards Side-by-Side (Day-by-day sheet on tap)
         IntrinsicHeight(
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Pending Payments Card
               Expanded(
-                child: MetricCard(
-                  backgroundColor: AppColors.cardPeachBg,
-                  borderColor: AppColors.cardPeachBorder,
-                  icon: Container(
-                    width: 30,
-                    height: 30,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFFFEDD5).withValues(alpha: 0.8),
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(
-                      Icons.access_time_filled_rounded,
-                      color: AppColors.cardPeachIcon,
-                      size: 18,
-                    ),
-                  ),
-                  title: 'Pending Payments',
-                  value: '6',
-                  footer: const Text(
-                    '₹ 85,000',
-                    style: TextStyle(
-                      color: Color(0xFFEA580C),
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
+                child: _buildModeSummaryCard(
+                  title: 'UPI',
+                  amountLabel: _dailyData?.formattedUpiAmount ?? '₹0',
+                  count: _dailyData?.upiCount ?? 0,
+                  singularUnit: 'UPI',
+                  pluralUnit: 'UPIs',
+                  icon: Icons.qr_code_2_rounded,
+                  bgColor: const Color(0xFFF5F3FF),
+                  iconBgColor: const Color(0xFFEDE9FE),
+                  borderColor: const Color(0xFFDDD6FE),
+                  accentColor: const Color(0xFF7C3AED),
+                  actionTextColor: const Color(0xFF6D28D9),
+                  onTap: () => _showModeDayByDaySheet(isCheque: false),
                 ),
               ),
-
               const SizedBox(width: 10),
-
-              // Today's Reminders Card
               Expanded(
-                child: MetricCard(
-                  backgroundColor: AppColors.cardRoseBg,
-                  borderColor: AppColors.cardRoseBorder,
-                  icon: Container(
-                    width: 30,
-                    height: 30,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFFEE2E2).withValues(alpha: 0.8),
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(
-                      Icons.notifications_active_rounded,
-                      color: AppColors.cardRoseIcon,
-                      size: 18,
-                    ),
-                  ),
-                  title: "Today's Reminders",
-                  value: '3 Due Today',
-                  footer: const Text(
-                    '2 Overdue',
-                    style: TextStyle(
-                      color: Color(0xFFDC2626),
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
+                child: _buildModeSummaryCard(
+                  title: 'Cheque',
+                  amountLabel: _dailyData?.formattedChequeAmount ?? '₹0',
+                  count: _dailyData?.chequeCount ?? 0,
+                  singularUnit: 'Cheque',
+                  pluralUnit: 'Cheques',
+                  icon: Icons.receipt_long_rounded,
+                  bgColor: const Color(0xFFFFFBEB),
+                  iconBgColor: const Color(0xFFFEF3C7),
+                  borderColor: const Color(0xFFFDE68A),
+                  accentColor: const Color(0xFFD97706),
+                  actionTextColor: const Color(0xFFB45309),
+                  onTap: () => _showModeDayByDaySheet(isCheque: true),
                 ),
               ),
             ],
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildModeSummaryCard({
+    required String title,
+    required String amountLabel,
+    required int count,
+    required String singularUnit,
+    required String pluralUnit,
+    required IconData icon,
+    required Color bgColor,
+    required Color iconBgColor,
+    required Color borderColor,
+    required Color accentColor,
+    required Color actionTextColor,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          decoration: BoxDecoration(
+            color: bgColor,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: borderColor, width: 1.1),
+            boxShadow: [
+              BoxShadow(
+                color: const Color(0xFF0F172A).withValues(alpha: 0.02),
+                blurRadius: 6,
+                offset: const Offset(0, 2),
+              ),
+            ],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            mainAxisSize: MainAxisSize.max,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Container(
+                    width: 30,
+                    height: 30,
+                    decoration: BoxDecoration(
+                      color: iconBgColor,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      icon,
+                      color: accentColor,
+                      size: 16,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: borderColor),
+                      ),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          '$count ${count == 1 ? singularUnit : pluralUnit} Today',
+                          style: TextStyle(
+                            color: accentColor,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.bold,
+                          ),
+                          maxLines: 1,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w500,
+                      color: Color(0xFF475569),
+                      letterSpacing: -0.2,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 3),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      amountLabel,
+                      style: const TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFF0F172A),
+                        letterSpacing: -0.4,
+                      ),
+                      maxLines: 1,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'Day-by-day',
+                        style: TextStyle(
+                          color: actionTextColor,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(width: 3),
+                      Icon(
+                        Icons.arrow_forward_ios_rounded,
+                        size: 10,
+                        color: actionTextColor,
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

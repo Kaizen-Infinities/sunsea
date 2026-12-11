@@ -58,6 +58,8 @@ export interface BusyItemsTableProps<T = any> {
   getFieldAfterTable?: () => HTMLElement | null | undefined;
   onNavigateRight?: (row: number, col: number) => boolean | void;
   onNavigateLeft?: (row: number, col: number) => boolean | void;
+  /** Disable built-in F9 delete when parent handles FKEY_EVENTS.DELETE_ROW. */
+  disableF9?: boolean;
 }
 
 export const DEFAULT_SUNDRY_OPTIONS: SundryOption[] = [
@@ -157,6 +159,7 @@ function BusyItemsTable<T extends Record<string, any>>({
   renderExpandedRow, expandedIndex, onExpandToggle, expandable = false, canExpand,
   getFieldBeforeTable: propGetFieldBefore, getFieldAfterTable: propGetFieldAfter,
   onNavigateRight: propOnNavigateRight, onNavigateLeft: propOnNavigateLeft,
+  disableF9 = false,
 }: BusyItemsTableProps<T>) {
 
   const ROW = rowHeight ?? 32;
@@ -265,7 +268,7 @@ function BusyItemsTable<T extends Record<string, any>>({
   const onKey = useCallback((e: React.KeyboardEvent) => {
     const tgt = e.target as HTMLElement;
     // ── F9: Delete Row / Delete Bill Sundry (Busy ERP style) ──
-    if (e.key === "F9") {
+    if (e.key === "F9" && !disableF9) {
       e.preventDefault();
       e.stopPropagation();
       const cell = tgt.closest("[data-r]") as HTMLElement | null;
@@ -605,7 +608,7 @@ function BusyItemsTable<T extends Record<string, any>>({
         }
       }
     }
-  }, [rows, colCount, focus, onChange, emptyRow, onAdd, onRemove, isRowDeletable, columns.length, lastEditableCol, expandable, propGetFieldBefore, propGetFieldAfter, propOnNavigateRight, propOnNavigateLeft]);
+  }, [rows, colCount, focus, onChange, emptyRow, onAdd, onRemove, isRowDeletable, columns.length, lastEditableCol, expandable, propGetFieldBefore, propGetFieldAfter, propOnNavigateRight, propOnNavigateLeft, disableF9]);
 
   return (
     <div className={className}>

@@ -565,19 +565,10 @@ const QuotationForm: React.FC = () => {
             }
         };
 
-        const handleWindowKeyDown = (e: KeyboardEvent) => {
-            if (e.key === "F9") {
-                e.preventDefault();
-                e.stopPropagation();
-                handleF9Delete();
-            }
-        };
-
+        // F9 comes through FKEY_EVENTS.DELETE_ROW (dispatched by useGlobalShortcuts)
         window.addEventListener(FKEY_EVENTS.DELETE_ROW, handleF9Delete);
-        window.addEventListener("keydown", handleWindowKeyDown, true);
         return () => {
             window.removeEventListener(FKEY_EVENTS.DELETE_ROW, handleF9Delete);
-            window.removeEventListener("keydown", handleWindowKeyDown, true);
         };
     }, [fields.length, remove]);
 
@@ -1927,6 +1918,7 @@ const QuotationForm: React.FC = () => {
                                     <BusyItemsTable
                                         columns={quotationColumns}
                                         rows={fields}
+                                        disableF9
                                         onAdd={() => append({ salesProductId: "", orderQuantity: "0", unitPrice: "", gstRate: "", components: [] })}
                                         onRemove={(i) => remove(i)}
                                         editable={fields.length > 1}
@@ -1977,6 +1969,7 @@ const QuotationForm: React.FC = () => {
                                     <BusyItemsTable
                                         columns={sundryColumns}
                                         rows={sundryRows}
+                                        disableF9
                                         onChange={setSundryRows}
                                         emptyRow={sundryEmptyRow}
                                         editable={true}

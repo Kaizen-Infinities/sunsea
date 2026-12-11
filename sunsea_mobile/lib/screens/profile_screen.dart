@@ -215,12 +215,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   items: [
                     _InfoRowData(
                       label: 'Present Address',
-                      value: _profile.presentAddress ?? '1212, Madurai, 1212143',
+                      value: _profile.presentAddress ?? '—',
                       isMultiLine: true,
                     ),
                     _InfoRowData(
                       label: 'Permanent Address',
-                      value: _profile.permanentAddress ?? '123 Address, Dindigul, 624303',
+                      value: _profile.permanentAddress ?? '—',
                       isMultiLine: true,
                     ),
                   ],
@@ -251,12 +251,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   iconColor: const Color(0xFF0284C7),
                   iconBg: const Color(0xFFF0F9FF),
                   items: [
-                    _InfoRowData(label: 'Bank Name', value: _profile.bankName ?? 'Canara'),
+                    _InfoRowData(label: 'Bank Name', value: _profile.bankName ?? '—'),
                     if (_profile.bankBranch != null)
                       _InfoRowData(label: 'Branch', value: _profile.bankBranch!),
                     _InfoRowData(label: 'Account No', value: _profile.maskedAccount, isEncrypted: true),
-                    _InfoRowData(label: 'IFSC Code', value: _profile.ifscCode ?? 'KVB000012'),
-                    _InfoRowData(label: 'Payment Mode', value: _profile.paymentMode ?? 'BANK'),
+                    _InfoRowData(label: 'IFSC Code', value: _profile.ifscCode ?? '—'),
+                    _InfoRowData(label: 'Payment Mode', value: _profile.paymentMode ?? '—'),
                   ],
                 ),
 
@@ -271,7 +271,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   items: [
                     _InfoRowData(
                       label: 'Username',
-                      value: '@${_profile.username ?? "sanjay"}',
+                      value: _profile.username != null && _profile.username!.isNotEmpty
+                          ? '@${_profile.username}'
+                          : '—',
                     ),
                     _InfoRowData(
                       label: 'Status',

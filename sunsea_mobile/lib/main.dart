@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'core/constants/app_strings.dart';
 import 'core/network/api_client.dart';
@@ -8,6 +9,7 @@ final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  HttpOverrides.global = PinnedOfficeHttpOverrides();
   ApiClient.navigatorKey = appNavigatorKey;
   runApp(const SunseaApp());
 }
