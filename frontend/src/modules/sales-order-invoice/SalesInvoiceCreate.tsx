@@ -487,7 +487,7 @@ const SalesInvoiceForm: React.FC = () => {
   useEffect(() => {
     const handleEsc = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
-      if (document.querySelector("[data-select-portal]")) return;
+      if (document.querySelector("[data-select-portal], [data-dropdown-open='true'], [role='dialog']:not([aria-hidden='true'])")) return;
 
       e.preventDefault();
       e.stopPropagation();
@@ -1739,20 +1739,11 @@ const SalesInvoiceForm: React.FC = () => {
       }
     };
 
-    const handleWindowKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "F9") {
-        e.preventDefault();
-        e.stopPropagation();
-        handleF9Delete(e);
-      }
-    };
-
+    // F9 comes through FKEY_EVENTS.DELETE_ROW (dispatched by useGlobalShortcuts)
     window.addEventListener(FKEY_EVENTS.DELETE_ROW, handleF9Delete);
-    window.addEventListener("keydown", handleWindowKeyDown, true);
 
     return () => {
       window.removeEventListener(FKEY_EVENTS.DELETE_ROW, handleF9Delete);
-      window.removeEventListener("keydown", handleWindowKeyDown, true);
     };
   }, []);
 
@@ -2655,7 +2646,7 @@ const SalesInvoiceForm: React.FC = () => {
 
   return (
     <div className="w-full">
-      <div className="bg-card rounded-2xl shadow-sm border border-line max-w-[1600px] overflow-visible">
+      <div className="bg-card rounded-2xl shadow-sm border border-line max-w-[1600px] overflow-visible no-print">
 
         {/* Page Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 py-4 border-b border-line">
@@ -2908,6 +2899,7 @@ const SalesInvoiceForm: React.FC = () => {
                   <BusyItemsTable
                     columns={invoiceColumns}
                     rows={lines}
+                    disableF9
                     onChange={(newLines) => setLines(newLines)}
                     emptyRow={emptyLine()}
                     onAdd={() => setLines((prev) => [...prev, emptyLine()])}
@@ -2995,6 +2987,7 @@ const SalesInvoiceForm: React.FC = () => {
                   <BusyItemsTable
                     columns={sundryColumns}
                     rows={sundryRows}
+                    disableF9
                     onChange={setSundryRows}
                     emptyRow={sundryEmptyRow}
                     editable={true}
@@ -3180,6 +3173,8 @@ const SalesInvoiceForm: React.FC = () => {
                 background: #fff !important;
                 page-break-inside: avoid !important;
                 break-inside: avoid !important;
+                page-break-after: avoid !important;
+                break-after: avoid !important;
               }
               #print-only-invoice-section-create table {
                 font-size: 11px !important;

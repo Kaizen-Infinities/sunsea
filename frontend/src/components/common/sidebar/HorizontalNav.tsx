@@ -68,6 +68,16 @@ const HorizontalNav = () => {
   // Click outside listener for navigation dropdown menus
   useEffect(() => {
     const handleOutsideClick = (e: MouseEvent | TouchEvent) => {
+      if (e.key === "Escape" && activeMenuIdRef.current) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeAll();
+        if (activeNavIdxRef.current >= 0) {
+          focusNav(activeNavIdxRef.current);
+        }
+        return;
+      }
+
       const target = e.target as HTMLElement | null;
       if (!target) return;
 
@@ -343,13 +353,16 @@ const HorizontalNav = () => {
 
   /** Focus first item inside dropdown tree */
   const focusFirstDropItem = useCallback(() => {
-    setTimeout(() => {
-      const container = dropdownPortalRef.current;
-      if (container) {
-        const focusable = container.querySelector<HTMLElement>('div[role="button"], a[href]');
-        focusable?.focus();
-      }
-    }, 60);
+    requestAnimationFrame(() => {
+      setTimeout(() => {
+        const container = dropdownPortalRef.current;
+        if (container) {
+          const focusable = container.querySelector<HTMLElement>('div[role="button"], a[href]');
+          focusable?.focus();
+          focusable?.scrollIntoView?.({ block: "nearest" });
+        }
+      }, 20);
+    });
   }, []);
 
   /** Open menu by its index in filteredSidebarItems */
@@ -417,6 +430,16 @@ const HorizontalNav = () => {
   // ── Global Keyboard Shortcuts: Alt + ArrowRight / Alt + ArrowLeft & Down Arrow to open ──
   useEffect(() => {
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && activeMenuIdRef.current) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeAll();
+        if (activeNavIdxRef.current >= 0) {
+          focusNav(activeNavIdxRef.current);
+        }
+        return;
+      }
+
       const target = e.target as HTMLElement | null;
       const inField =
         target &&
@@ -534,6 +557,7 @@ const HorizontalNav = () => {
     calculateLeft,
     focusFirstDropItem,
     closeAll,
+    focusNav,
     navigate,
     resolveMenuPath,
     openMenuByIndex,
@@ -612,6 +636,13 @@ const HorizontalNav = () => {
           }
           break;
 
+        case "ArrowUp":
+          e.preventDefault();
+          if (activeMenuId) {
+            closeAll();
+          }
+          break;
+
         case "Escape":
           e.preventDefault();
           closeAll();
@@ -637,18 +668,29 @@ const HorizontalNav = () => {
       switch (e.key) {
         case "ArrowDown": {
           e.preventDefault();
+          e.stopPropagation();
+          if (focusables.length === 0) break;
           const nextIndex = currentIndex === -1 ? 0 : (currentIndex + 1) % focusables.length;
           focusables[nextIndex]?.focus();
+          focusables[nextIndex]?.scrollIntoView?.({ block: "nearest" });
           break;
         }
 
         case "ArrowUp": {
           e.preventDefault();
-          const prevIndex =
-            currentIndex === -1
-              ? focusables.length - 1
-              : (currentIndex - 1 + focusables.length) % focusables.length;
+          e.stopPropagation();
+          if (focusables.length === 0) break;
+          if (currentIndex === 0) {
+            const navIdx = activeNavIdxRef.current;
+            closeAll();
+            if (navIdx >= 0) {
+              focusNav(navIdx);
+            }
+            break;
+          }
+          const prevIndex = currentIndex === -1 ? focusables.length - 1 : currentIndex - 1;
           focusables[prevIndex]?.focus();
+          focusables[prevIndex]?.scrollIntoView?.({ block: "nearest" });
           break;
         }
 
@@ -702,6 +744,13 @@ const HorizontalNav = () => {
           }
           break;
         }
+
+        case "ArrowUp":
+          e.preventDefault();
+          if (activeMenuId) {
+            closeAll();
+          }
+          break;
 
         case "Escape": {
           e.preventDefault();
@@ -1126,6 +1175,7 @@ const HorizontalNav = () => {
       {activeMenuData && activeMenuData.children && activeMenuData.children.length > 0 && (
         <div 
           ref={dropdownPortalRef}
+          data-escape-guarded="true"
           onKeyDown={handleDropdownKeyDown}
           className="fixed z-50 pt-2 animate-in fade-in slide-in-from-top-2 outline-none"
           style={{ top: `${menuRect.bottom}px`, left: `${menuRect.left}px` }}

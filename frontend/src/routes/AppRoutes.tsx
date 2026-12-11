@@ -1,5 +1,5 @@
 import { Suspense, lazy } from "react";
-import { Routes, Route } from "react-router-dom";
+import { Routes, Route, Navigate } from "react-router-dom";
 
 import BaseLayout from "../components/layout/BaseLayout";
 import PageContainer from "../components/layout/PageContainer";
@@ -304,7 +304,7 @@ const AppRoutes = () => {
               "dash-sales-map.view",
               "dash-inventory.view",
             ]} />}>
-              <Route index element={<Dashboard />} />
+              <Route index element={<Navigate to="/dashboard" replace />} />
               <Route path="/dashboard" element={<Dashboard />} />
             </Route>
             <Route path="/company/edit" element={<CompanySettings />} />
