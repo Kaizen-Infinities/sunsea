@@ -306,6 +306,7 @@ export const SalesOrderDeliveryEstimate: React.FC<SalesOrderDeliveryEstimateProp
                                                 onKeyDown={(e) => {
                                                     if (e.key === "Enter" || e.key === "ArrowDown" || e.key === "ArrowUp") {
                                                         e.preventDefault();
+                                                        e.stopPropagation();
                                                         const tableBody = e.currentTarget.closest("tbody");
                                                         const inputs = Array.from(
                                                             tableBody?.querySelectorAll<HTMLInputElement>("[data-remark-input]") ?? []
@@ -316,6 +317,10 @@ export const SalesOrderDeliveryEstimate: React.FC<SalesOrderDeliveryEstimateProp
                                                         if (nextIndex >= 0 && nextIndex < inputs.length) {
                                                             inputs[nextIndex].focus();
                                                             inputs[nextIndex].select();
+                                                        } else if (nextIndex >= inputs.length) {
+                                                            const modalRoot = e.currentTarget.closest(".fixed");
+                                                            const printBtn = modalRoot?.querySelector<HTMLButtonElement>("[data-estimate-print-btn]");
+                                                            printBtn?.focus();
                                                         }
                                                     }
                                                 }}
