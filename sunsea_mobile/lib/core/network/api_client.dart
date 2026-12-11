@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import '../constants/api_constants.dart';
 
@@ -147,6 +148,26 @@ class ApiClient {
     return _sendWithFallback('DELETE', endpoint, headers: headers);
   }
 
+  Future<dynamic> postMultipart(
+    String endpoint, {
+    required String fieldName,
+    required File file,
+    String? contentType,
+    Duration? requestTimeout,
+  }) async {
+    return _runWithFallback(
+      endpoint,
+      (candidate) => _executeMultipartRequest(
+        candidate,
+        endpoint,
+        fieldName: fieldName,
+        file: file,
+        contentType: contentType,
+        requestTimeout: requestTimeout ?? const Duration(seconds: 90),
+      ),
+    );
+  }
+
   /// Sends request with automatic smart failover
   Future<dynamic> _sendWithFallback(
     String method,
@@ -154,20 +175,30 @@ class ApiClient {
     Map<String, String>? headers,
     Map<String, dynamic>? body,
   }) async {
+    return _runWithFallback(
+      endpoint,
+      (candidate) => _executeRequest(
+        candidate,
+        method,
+        endpoint,
+        headers: headers,
+        body: body,
+        requestTimeout: timeout,
+      ),
+    );
+  }
+
+  Future<dynamic> _runWithFallback(
+    String endpoint,
+    Future<dynamic> Function(String candidate) execute,
+  ) async {
     final candidates = _candidateUrls;
     ApiException? lastError;
 
     for (final candidate in candidates) {
       try {
         debugPrint('🔄 [API] Trying backend URL: $candidate$endpoint');
-        final result = await _executeRequest(
-          candidate,
-          method,
-          endpoint,
-          headers: headers,
-          body: body,
-          requestTimeout: timeout,
-        );
+        final result = await execute(candidate);
         _cachedWorkingBaseUrl = candidate;
         debugPrint('✅ [API] Connected to backend successfully via $candidate');
         return result;
@@ -262,35 +293,7 @@ class ApiClient {
 
       final response = await request.close().timeout(effectiveTimeout);
       final responseBody = await response.transform(utf8.decoder).join();
-
-      debugPrint('📥 [API Response] Status Code: ${response.statusCode}');
-      debugPrint('📄 [Response Body] $responseBody');
-
-      if (response.statusCode >= 200 && response.statusCode < 300) {
-        if (responseBody.isEmpty) return null;
-        return jsonDecode(responseBody);
-      } else {
-        String errorMsg = 'HTTP ${response.statusCode}: ${response.reasonPhrase}';
-        try {
-          if (responseBody.isNotEmpty) {
-            final errorJson = jsonDecode(responseBody);
-            if (errorJson is Map<String, dynamic>) {
-              if (errorJson['errors'] is List &&
-                  (errorJson['errors'] as List).isNotEmpty) {
-                final firstErr = errorJson['errors'][0];
-                if (firstErr is Map && firstErr['message'] != null) {
-                  errorMsg = firstErr['message'].toString();
-                }
-              } else if (errorJson['message'] != null) {
-                errorMsg = errorJson['message'].toString();
-              } else if (errorJson['error'] != null) {
-                errorMsg = errorJson['error'].toString();
-              }
-            }
-          }
-        } catch (_) {}
-        throw ApiException(errorMsg, response.statusCode);
-      }
+      return _parseHttpResponse(response, responseBody);
     } on SocketException catch (e) {
       throw ApiException('Network unreachable (${e.message})');
     } on TimeoutException {
@@ -300,5 +303,121 @@ class ApiClient {
     } finally {
       client.close();
     }
+  }
+
+  Future<dynamic> _executeMultipartRequest(
+    String targetBaseUrl,
+    String endpoint, {
+    required String fieldName,
+    required File file,
+    String? contentType,
+    required Duration requestTimeout,
+  }) async {
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 15)
+      ..badCertificateCallback = _verifyPinnedOfficeCert;
+
+    try {
+      final uri = Uri.parse(
+        endpoint.startsWith('http') ? endpoint : '$targetBaseUrl$endpoint',
+      );
+      final request = await client.postUrl(uri).timeout(requestTimeout);
+      request.bufferOutput = false;
+      request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+
+      final activeToken = _authToken ?? _globalAuthToken;
+      if (activeToken != null && activeToken.isNotEmpty) {
+        request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $activeToken');
+      }
+
+      final boundary = '----SunseaBoundary${DateTime.now().microsecondsSinceEpoch}';
+      request.headers.set(
+        HttpHeaders.contentTypeHeader,
+        'multipart/form-data; boundary=$boundary',
+      );
+
+      final rawFileName = file.uri.pathSegments.isNotEmpty
+          ? file.uri.pathSegments.last
+          : 'cheque.jpg';
+      final fileName = rawFileName.replaceAll('"', '');
+      final ext = fileName.contains('.') ? fileName.split('.').last.toLowerCase() : 'jpg';
+      final resolvedContentType = contentType ??
+          switch (ext) {
+            'png' => 'image/png',
+            'webp' => 'image/webp',
+            _ => 'image/jpeg',
+          };
+
+      final fileBytes = await file.readAsBytes();
+      final builder = BytesBuilder(copy: false);
+      builder.add(utf8.encode(
+        '--$boundary\r\n'
+        'Content-Disposition: form-data; name="$fieldName"; filename="$fileName"\r\n'
+        'Content-Type: $resolvedContentType\r\n\r\n',
+      ));
+      builder.add(fileBytes);
+      builder.add(utf8.encode('\r\n--$boundary--\r\n'));
+
+      final bodyBytes = builder.takeBytes();
+      request.contentLength = bodyBytes.length;
+
+      debugPrint(
+        '🚀 [API Multipart] POST $uri (file=${fileBytes.length} bytes, payload=${bodyBytes.length} bytes)',
+      );
+
+      const chunkSize = 32 * 1024;
+      for (var offset = 0; offset < bodyBytes.length; offset += chunkSize) {
+        final end = (offset + chunkSize < bodyBytes.length)
+            ? offset + chunkSize
+            : bodyBytes.length;
+        request.add(bodyBytes.sublist(offset, end));
+        await request.flush().timeout(requestTimeout);
+      }
+
+      debugPrint('⏳ [API Multipart] Upload body sent, waiting for server response...');
+
+      final response = await request.close().timeout(requestTimeout);
+      final responseBody = await response.transform(utf8.decoder).join();
+      return _parseHttpResponse(response, responseBody);
+    } on SocketException catch (e) {
+      throw ApiException('Network unreachable (${e.message})');
+    } on TimeoutException {
+      throw ApiException('Upload timed out to $targetBaseUrl');
+    } on FormatException {
+      throw ApiException('Invalid response format from server');
+    } finally {
+      client.close();
+    }
+  }
+
+  dynamic _parseHttpResponse(HttpClientResponse response, String responseBody) {
+    debugPrint('📥 [API Response] Status Code: ${response.statusCode}');
+    debugPrint('📄 [Response Body] $responseBody');
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      if (responseBody.isEmpty) return null;
+      return jsonDecode(responseBody);
+    }
+
+    String errorMsg = 'HTTP ${response.statusCode}: ${response.reasonPhrase}';
+    try {
+      if (responseBody.isNotEmpty) {
+        final errorJson = jsonDecode(responseBody);
+        if (errorJson is Map<String, dynamic>) {
+          if (errorJson['errors'] is List &&
+              (errorJson['errors'] as List).isNotEmpty) {
+            final firstErr = errorJson['errors'][0];
+            if (firstErr is Map && firstErr['message'] != null) {
+              errorMsg = firstErr['message'].toString();
+            }
+          } else if (errorJson['message'] != null) {
+            errorMsg = errorJson['message'].toString();
+          } else if (errorJson['error'] != null) {
+            errorMsg = errorJson['error'].toString();
+          }
+        }
+      }
+    } catch (_) {}
+    throw ApiException(errorMsg, response.statusCode);
   }
 }

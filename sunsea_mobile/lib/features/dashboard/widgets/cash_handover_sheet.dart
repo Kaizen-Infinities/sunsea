@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/constants/api_constants.dart';
 import '../../../models/in_hand_balance_model.dart';
 import '../../../services/auth_service.dart';
 import '../../../services/dashboard_service.dart';
@@ -7,6 +8,7 @@ import '../../../services/dashboard_service.dart';
 /// Supports:
 /// - Scenario A: Full Money Transfer via UPI (e.g. ₹1,000 transfer, ₹0 expense)
 /// - Scenario B: Split Money Transfer + Field Route Expenses (e.g. ₹700 transfer, ₹300 Petrol/Toll)
+/// - Scenario C: Pending Cheque Handover — select one or more pending cheques to hand over
 /// - Error handling for 0 balance, deduction exceeding balance, and 0/0 amounts.
 /// - Fully responsive layout with zero RenderFlex overflow on small screens and when keyboard is visible.
 class CashHandoverSheet extends StatefulWidget {
@@ -55,6 +57,16 @@ class _CashHandoverSheetState extends State<CashHandoverSheet> {
   bool _isSubmitting = false;
   String? _submitError;
 
+  // Cheque selection state
+  final Set<String> _selectedChequeIds = {};
+
+  bool get _isChequeMode => _selectedMode == 'Cheque';
+
+  double get _selectedChequesTotal =>
+      widget.inHandBalance.pendingCheques
+          .where((c) => _selectedChequeIds.contains(c.id))
+          .fold(0.0, (s, c) => s + c.collectedAmount);
+
   @override
   void initState() {
     super.initState();
@@ -94,8 +106,10 @@ class _CashHandoverSheetState extends State<CashHandoverSheet> {
     super.dispose();
   }
 
-  double get _currentTransferAmount =>
-      double.tryParse(_amountController.text.replaceAll(',', '').trim()) ?? 0.0;
+  double get _currentTransferAmount {
+    if (_isChequeMode) return 0.0;
+    return double.tryParse(_amountController.text.replaceAll(',', '').trim()) ?? 0.0;
+  }
 
   double get _currentExpenseAmount =>
       double.tryParse(_expenseController.text.replaceAll(',', '').trim()) ?? 0.0;
@@ -104,7 +118,8 @@ class _CashHandoverSheetState extends State<CashHandoverSheet> {
 
   double get _remainingInHand => widget.inHandBalance.inHandBalance - _totalDeduction;
 
-  bool get _isOverDeducted => _totalDeduction > widget.inHandBalance.inHandBalance;
+  bool get _isOverDeducted =>
+      !_isChequeMode && _totalDeduction > widget.inHandBalance.inHandBalance;
 
   void _applyFullTransfer() {
     final inHand = widget.inHandBalance.inHandBalance;
@@ -155,36 +170,153 @@ class _CashHandoverSheetState extends State<CashHandoverSheet> {
     return '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
   }
 
+  /// Builds a full image URL from a potentially relative cheque photo URL.
+  /// If the url starts with 'http', use as-is. Otherwise prefix with the server origin.
+  String _buildImageUrl(String url) {
+    if (url.startsWith('http')) return url;
+    // Strip '/api' suffix from base URL to get server origin for static files
+    final base = ApiConstants.baseUrl;
+    final origin = base.endsWith('/api') ? base.substring(0, base.length - 4) : base;
+    final path = url.startsWith('/') ? url : '/$url';
+    return '$origin$path';
+  }
+
+  void _showChequePhotoDialog(String photoUrl) {
+    final fullUrl = _buildImageUrl(photoUrl);
+    showDialog(
+      context: context,
+      builder: (ctx) => Dialog(
+        backgroundColor: Colors.black87,
+        insetPadding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // Header row with close button
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 4, 4),
+              child: Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Cheque Photo',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 14,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close_rounded, color: Colors.white70, size: 20),
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                    onPressed: () => Navigator.of(ctx).pop(),
+                  ),
+                ],
+              ),
+            ),
+            // Interactive image viewer
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.of(context).size.height * 0.65,
+              ),
+              child: InteractiveViewer(
+                child: Image.network(
+                  fullUrl,
+                  fit: BoxFit.contain,
+                  loadingBuilder: (context, child, loadingProgress) {
+                    if (loadingProgress == null) return child;
+                    return SizedBox(
+                      height: 200,
+                      child: Center(
+                        child: CircularProgressIndicator(
+                          value: loadingProgress.expectedTotalBytes != null
+                              ? loadingProgress.cumulativeBytesLoaded /
+                                  loadingProgress.expectedTotalBytes!
+                              : null,
+                          color: const Color(0xFFD97706),
+                          strokeWidth: 2.5,
+                        ),
+                      ),
+                    );
+                  },
+                  errorBuilder: (context, error, stackTrace) => const SizedBox(
+                    height: 120,
+                    child: Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.broken_image_rounded, color: Colors.white38, size: 40),
+                          SizedBox(height: 8),
+                          Text(
+                            'Could not load image',
+                            style: TextStyle(color: Colors.white54, fontSize: 13),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+  }
+
   Future<void> _handleSubmit() async {
     final inHand = widget.inHandBalance.inHandBalance;
 
-    // Client-side validations matching server requirements
-    if (inHand <= 0) {
-      setState(() => _submitError =
-          'Cannot record transfer or expense. Current in-hand cash balance is ₹0.00');
-      return;
-    }
+    if (_isChequeMode) {
+      // Cheque mode validations
+      if (_selectedChequeIds.isEmpty && _currentExpenseAmount <= 0) {
+        setState(() => _submitError =
+            'Please select at least one Pending Cheque to hand over');
+        return;
+      }
 
-    if (_currentTransferAmount <= 0 && _currentExpenseAmount <= 0) {
-      setState(() => _submitError =
-          'Please enter either a Transfer Amount or an Expense Amount greater than 0');
-      return;
-    }
+      if (_selectedChequeIds.isNotEmpty && _transferredToController.text.trim().isEmpty) {
+        setState(() => _submitError =
+            'Please enter recipient / target account for cheque handover');
+        return;
+      }
 
-    if (_isOverDeducted) {
-      setState(() => _submitError =
-          'Total deduction (${InHandBalanceModel.formatCurrency(_totalDeduction)}) exceeds available in-hand cash balance (${InHandBalanceModel.formatCurrency(inHand)})');
-      return;
-    }
+      if (_currentExpenseAmount > 0 && _expenseRemarksController.text.trim().isEmpty) {
+        setState(() => _submitError = 'Please enter route expense remarks (e.g. Bike Petrol & Toll).');
+        return;
+      }
+    } else {
+      // Non-cheque mode validations (original logic)
+      if (inHand <= 0) {
+        setState(() => _submitError =
+            'Cannot record transfer or expense. Current in-hand cash balance is ₹0.00');
+        return;
+      }
 
-    if (_transferredToController.text.trim().isEmpty) {
-      setState(() => _submitError = 'Please specify who the cash was transferred to.');
-      return;
-    }
+      if (_currentTransferAmount <= 0 && _currentExpenseAmount <= 0) {
+        setState(() => _submitError =
+            'Please enter either a Transfer Amount or an Expense Amount greater than 0');
+        return;
+      }
 
-    if (_currentExpenseAmount > 0 && _expenseRemarksController.text.trim().isEmpty) {
-      setState(() => _submitError = 'Please enter route expense remarks (e.g. Bike Petrol & Toll).');
-      return;
+      if (_isOverDeducted) {
+        setState(() => _submitError =
+            'Total deduction (${InHandBalanceModel.formatCurrency(_totalDeduction)}) exceeds available in-hand cash balance (${InHandBalanceModel.formatCurrency(inHand)})');
+        return;
+      }
+
+      if (_transferredToController.text.trim().isEmpty) {
+        setState(() => _submitError = 'Please specify who the cash was transferred to.');
+        return;
+      }
+
+      if (_currentExpenseAmount > 0 && _expenseRemarksController.text.trim().isEmpty) {
+        setState(() => _submitError = 'Please enter route expense remarks (e.g. Bike Petrol & Toll).');
+        return;
+      }
     }
 
     setState(() {
@@ -210,13 +342,16 @@ class _CashHandoverSheetState extends State<CashHandoverSheet> {
         expenseRemarks: _expenseRemarksController.text.trim().isNotEmpty
             ? _expenseRemarksController.text.trim()
             : null,
+        chequeEntryIds: _isChequeMode ? _selectedChequeIds.toList() : const [],
       );
 
       if (!mounted) return;
 
       final successMsg = (response != null && response['message'] is String)
           ? response['message'] as String
-          : 'Successfully recorded transfer of ${InHandBalanceModel.formatCurrency(_currentTransferAmount)}. Closing balance: ${InHandBalanceModel.formatCurrency(_remainingInHand)}';
+          : _isChequeMode
+              ? 'Successfully recorded cheque handover for ${_selectedChequeIds.length} cheque(s) totalling ${InHandBalanceModel.formatCurrency(_selectedChequesTotal)}.'
+              : 'Successfully recorded transfer of ${InHandBalanceModel.formatCurrency(_currentTransferAmount)}. Closing balance: ${InHandBalanceModel.formatCurrency(_remainingInHand)}';
 
       // Parse and construct updated InHandBalanceModel
       InHandBalanceModel updatedModel;
@@ -238,6 +373,13 @@ class _CashHandoverSheetState extends State<CashHandoverSheet> {
           totalVisits: widget.inHandBalance.totalVisits,
           pendingRemindersCount: widget.inHandBalance.pendingRemindersCount,
           nextReminderDate: widget.inHandBalance.nextReminderDate,
+          cashAmount: widget.inHandBalance.cashAmount,
+          cashCount: widget.inHandBalance.cashCount,
+          upiAmount: widget.inHandBalance.upiAmount,
+          upiCount: widget.inHandBalance.upiCount,
+          chequeAmount: widget.inHandBalance.chequeAmount,
+          chequeCount: widget.inHandBalance.chequeCount,
+          pendingCheques: widget.inHandBalance.pendingCheques,
         );
       }
 
@@ -274,6 +416,414 @@ class _CashHandoverSheetState extends State<CashHandoverSheet> {
             .replaceFirst('Exception: ', '');
       });
     }
+  }
+
+  /// Builds the pending cheque selection list shown when payment mode is 'Cheque'.
+  Widget _buildPendingChequeList() {
+    final cheques = widget.inHandBalance.pendingCheques;
+    final selectedTotal = _selectedChequesTotal;
+    final selectedTotalStr = InHandBalanceModel.formatCurrency(selectedTotal);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Section header
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'SELECT PENDING CHEQUE(S) TO HAND OVER (${cheques.length})',
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFF64748B),
+                  letterSpacing: 0.3,
+                ),
+              ),
+            ),
+            if (_selectedChequeIds.isNotEmpty) ...[
+              const SizedBox(width: 6),
+              Text(
+                'Selected: $selectedTotalStr',
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.bold,
+                  color: Color(0xFFD97706),
+                ),
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: 6),
+        Container(
+          constraints: const BoxConstraints(maxHeight: 180),
+          decoration: BoxDecoration(
+            color: const Color(0xFFF8FAFC),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: const Color(0xFFE2E8F0)),
+          ),
+          child: cheques.isEmpty
+              ? const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 24, horizontal: 12),
+                  child: Center(
+                    child: Text(
+                      'No pending cheques found for this Sales Rep.',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: Color(0xFF64748B),
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                )
+              : SingleChildScrollView(
+                  child: Column(
+                    children: cheques.map((c) {
+                      final isSelected = _selectedChequeIds.contains(c.id);
+                      return _buildChequeRow(c, isSelected);
+                    }).toList(),
+                  ),
+                ),
+        ),
+        const SizedBox(height: 12),
+      ],
+    );
+  }
+
+  Widget _buildChequeRow(PendingChequeItem c, bool isSelected) {
+    final hasRef = c.referenceNo != null && c.referenceNo!.isNotEmpty;
+    final hasPhoto = c.chequePhotoUrl != null && c.chequePhotoUrl!.isNotEmpty;
+
+    return InkWell(
+      onTap: _isSubmitting
+          ? null
+          : () => setState(() {
+                if (isSelected) {
+                  _selectedChequeIds.remove(c.id);
+                } else {
+                  _selectedChequeIds.add(c.id);
+                }
+                _syncChequeSelectionState();
+              }),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Checkbox(
+              value: isSelected,
+              activeColor: const Color(0xFFD97706),
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              visualDensity: VisualDensity.compact,
+              onChanged: _isSubmitting
+                  ? null
+                  : (val) => setState(() {
+                        if (val == true) {
+                          _selectedChequeIds.add(c.id);
+                        } else {
+                          _selectedChequeIds.remove(c.id);
+                        }
+                        _syncChequeSelectionState();
+                      }),
+            ),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    c.customerName,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF0F172A),
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 1),
+                  Text(
+                    hasRef ? '${c.entryDate}  • Chq: ${c.referenceNo}' : c.entryDate,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: Color(0xFF64748B),
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
+            ),
+            if (hasPhoto) ...[
+              TextButton(
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  foregroundColor: const Color(0xFF1D4ED8),
+                ),
+                onPressed: _isSubmitting ? null : () => _showChequePhotoDialog(c.chequePhotoUrl!),
+                child: const Text(
+                  'View Photo',
+                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
+            const SizedBox(width: 4),
+            Text(
+              c.formattedAmount,
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.bold,
+                color: Color(0xFFD97706),
+                fontFeatures: [FontFeature.tabularFigures()],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Syncs the amount field and ref field based on current cheque selection.
+  void _syncChequeSelectionState() {
+    final total = _selectedChequesTotal;
+    final totalStr = total == total.truncateToDouble()
+        ? total.toInt().toString()
+        : total.toStringAsFixed(2);
+    _amountController.text = totalStr;
+
+    // Auto-fill ref from selected cheques' referenceNo values (comma-joined)
+    final refs = widget.inHandBalance.pendingCheques
+        .where((c) => _selectedChequeIds.contains(c.id))
+        .map((c) => c.referenceNo ?? '')
+        .where((r) => r.isNotEmpty)
+        .join(', ');
+    _refController.text = refs;
+  }
+
+  // ── Summary Card helpers ──────────────────────────────────────────────────
+
+  Widget _buildPresetButton({
+    required IconData icon,
+    required String label,
+    required Color bg,
+    required Color border,
+    required Color fg,
+    required VoidCallback? onTap,
+  }) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: border),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 14, color: fg),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color: fg,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBreakdownCard({
+    required String title,
+    required String badge,
+    required String amount,
+    required Color bg,
+    required Color border,
+    required Color accent,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            title,
+            style: TextStyle(
+              fontSize: 9,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.2,
+              color: accent,
+              height: 1.15,
+            ),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+          const SizedBox(height: 4),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+              decoration: BoxDecoration(
+                color: accent.withValues(alpha: 0.15),
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Text(
+                badge,
+                style: TextStyle(
+                  fontSize: 8.5,
+                  fontWeight: FontWeight.w700,
+                  color: accent,
+                ),
+                maxLines: 1,
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
+          FittedBox(
+            alignment: Alignment.centerLeft,
+            fit: BoxFit.scaleDown,
+            child: Text(
+              amount,
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w800,
+                color: Color(0xFF0F172A),
+              ),
+              maxLines: 1,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSummaryCard() {
+    final ib = widget.inHandBalance;
+    final cashBadge = '${ib.cashCount}';
+    final upiBadge = '${ib.upiCount} ${ib.upiCount == 1 ? "entry" : "entries"}';
+    final chequeBadge = '${ib.chequeCount} chq${ib.chequeCount == 1 ? "" : "s"}';
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Header row: icon badge + label/amount
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEFF6FF),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Icon(
+                  Icons.account_balance_wallet_rounded,
+                  color: Color(0xFF1D4ED8),
+                  size: 20,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'TRANSFERABLE BALANCE (CASH + UPI)',
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.4,
+                        color: Color(0xFF64748B),
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    FittedBox(
+                      alignment: Alignment.centerLeft,
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        ib.formattedInHand,
+                        style: const TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w900,
+                          color: Color(0xFF0F172A),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          // Three breakdown mini-cards
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: _buildBreakdownCard(
+                    title: 'CASH COLLECTED',
+                    badge: cashBadge,
+                    amount: InHandBalanceModel.formatCurrency(ib.cashAmount),
+                    bg: const Color(0xFFF0FDF4),
+                    border: const Color(0xFFDCFCE7),
+                    accent: const Color(0xFF16A34A),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _buildBreakdownCard(
+                    title: 'UPI COLLECTED',
+                    badge: upiBadge,
+                    amount: InHandBalanceModel.formatCurrency(ib.upiAmount),
+                    bg: const Color(0xFFEFF6FF),
+                    border: const Color(0xFFBFDBFE),
+                    accent: const Color(0xFF2563EB),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _buildBreakdownCard(
+                    title: 'CHEQUE (PENDING)',
+                    badge: chequeBadge,
+                    amount: InHandBalanceModel.formatCurrency(ib.chequeAmount),
+                    bg: const Color(0xFFFFF7ED),
+                    border: const Color(0xFFFED7AA),
+                    accent: const Color(0xFFD97706),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -417,89 +967,41 @@ class _CashHandoverSheetState extends State<CashHandoverSheet> {
                       const SizedBox(height: 12),
                     ],
 
-                    // Available In-Hand Cash Banner (Responsive with FittedBox)
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          colors: [Color(0xFFEFF6FF), Color(0xFFDBEAFE)],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        ),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: const Color(0xFFBFDBFE)),
-                      ),
-                      child: Row(
+                    // Summary Card (replaces old "Available In-Hand Cash" banner)
+                    _buildSummaryCard(),
+
+                    const SizedBox(height: 12),
+
+                    // Quick Preset Buttons — side by side, full width
+                    // Only show for non-cheque modes
+                    if (!_isChequeMode) ...[
+                      Row(
                         children: [
-                          Container(
-                            padding: const EdgeInsets.all(5),
-                            decoration: const BoxDecoration(
-                              color: Colors.white,
-                              shape: BoxShape.circle,
-                            ),
-                            child: const Icon(
-                              Icons.account_balance_wallet_rounded,
-                              color: Color(0xFF1D4ED8),
-                              size: 15,
+                          Expanded(
+                            child: _buildPresetButton(
+                              icon: Icons.check_circle_outline,
+                              label: 'Full Transfer (100%)',
+                              bg: const Color(0xFFEFF6FF),
+                              border: const Color(0xFFBFDBFE),
+                              fg: const Color(0xFF1D4ED8),
+                              onTap: _isSubmitting ? null : _applyFullTransfer,
                             ),
                           ),
                           const SizedBox(width: 8),
-                          const Expanded(
-                            child: Text(
-                              'Available In-Hand Cash',
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w600,
-                                color: Color(0xFF1E40AF),
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: Alignment.centerRight,
-                            child: Text(
-                              widget.inHandBalance.formattedInHand,
-                              style: const TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w900,
-                                color: Color(0xFF1E3A8A),
-                              ),
+                          Expanded(
+                            child: _buildPresetButton(
+                              icon: Icons.call_split_rounded,
+                              label: 'Split + Expense',
+                              bg: const Color(0xFFFFF7ED),
+                              border: const Color(0xFFFED7AA),
+                              fg: const Color(0xFFEA580C),
+                              onTap: _isSubmitting ? null : _applySplitTransfer,
                             ),
                           ),
                         ],
                       ),
-                    ),
-
-                    const SizedBox(height: 12),
-
-                    // Quick Preset Chips (Wrap prevents horizontal overflow on narrow screens)
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        ActionChip(
-                          avatar: const Icon(Icons.check_circle_outline, size: 14, color: Color(0xFF1D4ED8)),
-                          label: const Text('Full Transfer (100%)', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
-                          backgroundColor: const Color(0xFFEFF6FF),
-                          side: const BorderSide(color: Color(0xFFBFDBFE)),
-                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                          onPressed: _isSubmitting ? null : _applyFullTransfer,
-                        ),
-                        ActionChip(
-                          avatar: const Icon(Icons.call_split_rounded, size: 14, color: Color(0xFFEA580C)),
-                          label: const Text('Split + Expense', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
-                          backgroundColor: const Color(0xFFFFF7ED),
-                          side: const BorderSide(color: Color(0xFFFED7AA)),
-                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                          onPressed: _isSubmitting ? null : _applySplitTransfer,
-                        ),
-                      ],
-                    ),
-
-                    const SizedBox(height: 12),
+                      const SizedBox(height: 12),
+                    ],
 
                     // Date Selector Row
                     InkWell(
@@ -534,21 +1036,21 @@ class _CashHandoverSheetState extends State<CashHandoverSheet> {
                     const SizedBox(height: 12),
 
                     // Transfer Amount Input
-                    const Text(
-                      'Transfer Amount (₹) *',
-                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Color(0xFF1E293B)),
+                    Text(
+                      _isChequeMode ? 'Selected Cheque Total (₹)' : 'Transfer Amount (₹) *',
+                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Color(0xFF1E293B)),
                     ),
                     const SizedBox(height: 5),
                     TextField(
                       controller: _amountController,
-                      enabled: !_isSubmitting,
+                      enabled: !_isSubmitting && !_isChequeMode,
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
                       style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
                       decoration: InputDecoration(
                         prefixIcon: const Icon(Icons.currency_rupee, size: 18, color: Color(0xFF1D4ED8)),
                         hintText: '0.00',
                         filled: true,
-                        fillColor: const Color(0xFFF8FAFC),
+                        fillColor: _isChequeMode ? const Color(0xFFF1F5F9) : const Color(0xFFF8FAFC),
                         isDense: true,
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(10),
@@ -661,13 +1163,53 @@ class _CashHandoverSheetState extends State<CashHandoverSheet> {
                     DropdownButtonFormField<String>(
                       isExpanded: true,
                       initialValue: _selectedMode,
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        color: Color(0xFF0F172A),
+                      ),
                       items: const [
-                        DropdownMenuItem(value: 'UPI', child: Text('UPI (Google Pay / PhonePe)')),
-                        DropdownMenuItem(value: 'Cash', child: Text('Cash Handover')),
-                        DropdownMenuItem(value: 'Bank Transfer', child: Text('Bank Transfer (NEFT/IMPS)')),
-                        DropdownMenuItem(value: 'Cheque', child: Text('Cheque Deposit')),
+                        DropdownMenuItem(
+                          value: 'UPI',
+                          child: Text(
+                            'UPI (GPay / PhonePe)',
+                            overflow: TextOverflow.ellipsis,
+                            maxLines: 1,
+                          ),
+                        ),
+                        DropdownMenuItem(
+                          value: 'Cash',
+                          child: Text(
+                            'Cash Handover',
+                            overflow: TextOverflow.ellipsis,
+                            maxLines: 1,
+                          ),
+                        ),
+                        DropdownMenuItem(
+                          value: 'Bank Transfer',
+                          child: Text(
+                            'Bank Transfer',
+                            overflow: TextOverflow.ellipsis,
+                            maxLines: 1,
+                          ),
+                        ),
+                        DropdownMenuItem(
+                          value: 'Cheque',
+                          child: Text(
+                            'Cheque Deposit',
+                            overflow: TextOverflow.ellipsis,
+                            maxLines: 1,
+                          ),
+                        ),
                       ],
-                      onChanged: _isSubmitting ? null : (v) => setState(() => _selectedMode = v ?? 'UPI'),
+                      onChanged: _isSubmitting
+                          ? null
+                          : (v) => setState(() {
+                                _selectedMode = v ?? 'UPI';
+                                if (_selectedMode != 'Cheque') {
+                                  _selectedChequeIds.clear();
+                                  _refController.clear();
+                                }
+                              }),
                       decoration: InputDecoration(
                         prefixIcon: const Icon(Icons.payment_rounded, size: 17, color: Color(0xFF64748B)),
                         filled: true,
@@ -682,6 +1224,9 @@ class _CashHandoverSheetState extends State<CashHandoverSheet> {
                     ),
 
                     const SizedBox(height: 12),
+
+                    // Pending Cheque Selection List (only in Cheque mode)
+                    if (_isChequeMode) _buildPendingChequeList(),
 
                     // Reference / UTR No
                     const Text(
@@ -738,80 +1283,82 @@ class _CashHandoverSheetState extends State<CashHandoverSheet> {
                     const SizedBox(height: 16),
 
                     // ── 3. Live Deduction Breakdown Card (Responsive Rows with FittedBox) ──
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
-                      decoration: BoxDecoration(
-                        color: _isOverDeducted ? const Color(0xFFFEF2F2) : const Color(0xFFF8FAFC),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: _isOverDeducted ? const Color(0xFFFCA5A5) : const Color(0xFFE2E8F0),
-                        ),
-                      ),
-                      child: Column(
-                        children: [
-                          Row(
-                            children: [
-                              const Expanded(
-                                child: Text('Transfer Amount:', style: TextStyle(fontSize: 12, color: Color(0xFF64748B))),
-                              ),
-                              FittedBox(
-                                fit: BoxFit.scaleDown,
-                                alignment: Alignment.centerRight,
-                                child: Text(
-                                  InHandBalanceModel.formatCurrency(_currentTransferAmount),
-                                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: Color(0xFF1E293B)),
-                                ),
-                              ),
-                            ],
+                    // Only show deduction card in non-cheque mode (cheque mode has no cash impact)
+                    if (!_isChequeMode)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
+                        decoration: BoxDecoration(
+                          color: _isOverDeducted ? const Color(0xFFFEF2F2) : const Color(0xFFF8FAFC),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: _isOverDeducted ? const Color(0xFFFCA5A5) : const Color(0xFFE2E8F0),
                           ),
-                          if (_currentExpenseAmount > 0) ...[
-                            const SizedBox(height: 5),
+                        ),
+                        child: Column(
+                          children: [
                             Row(
                               children: [
                                 const Expanded(
-                                  child: Text('Route Expenses:', style: TextStyle(fontSize: 12, color: Color(0xFFEA580C))),
+                                  child: Text('Transfer Amount:', style: TextStyle(fontSize: 12, color: Color(0xFF64748B))),
                                 ),
                                 FittedBox(
                                   fit: BoxFit.scaleDown,
                                   alignment: Alignment.centerRight,
                                   child: Text(
-                                    InHandBalanceModel.formatCurrency(_currentExpenseAmount),
-                                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: Color(0xFFEA580C)),
+                                    InHandBalanceModel.formatCurrency(_currentTransferAmount),
+                                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: Color(0xFF1E293B)),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            if (_currentExpenseAmount > 0) ...[
+                              const SizedBox(height: 5),
+                              Row(
+                                children: [
+                                  const Expanded(
+                                    child: Text('Route Expenses:', style: TextStyle(fontSize: 12, color: Color(0xFFEA580C))),
+                                  ),
+                                  FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    alignment: Alignment.centerRight,
+                                    child: Text(
+                                      InHandBalanceModel.formatCurrency(_currentExpenseAmount),
+                                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: Color(0xFFEA580C)),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                            const Divider(height: 14),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    'Closing In-Hand Balance:',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.bold,
+                                      color: _isOverDeducted ? const Color(0xFFDC2626) : const Color(0xFF15803D),
+                                    ),
+                                  ),
+                                ),
+                                FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: Alignment.centerRight,
+                                  child: Text(
+                                    InHandBalanceModel.formatCurrency(_remainingInHand < 0 ? 0.0 : _remainingInHand),
+                                    style: TextStyle(
+                                      fontSize: 14.5,
+                                      fontWeight: FontWeight.w900,
+                                      color: _isOverDeducted ? const Color(0xFFDC2626) : const Color(0xFF15803D),
+                                    ),
                                   ),
                                 ),
                               ],
                             ),
                           ],
-                          const Divider(height: 14),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  'Closing In-Hand Balance:',
-                                  style: TextStyle(
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.bold,
-                                    color: _isOverDeducted ? const Color(0xFFDC2626) : const Color(0xFF15803D),
-                                  ),
-                                ),
-                              ),
-                              FittedBox(
-                                fit: BoxFit.scaleDown,
-                                alignment: Alignment.centerRight,
-                                child: Text(
-                                  InHandBalanceModel.formatCurrency(_remainingInHand < 0 ? 0.0 : _remainingInHand),
-                                  style: TextStyle(
-                                    fontSize: 14.5,
-                                    fontWeight: FontWeight.w900,
-                                    color: _isOverDeducted ? const Color(0xFFDC2626) : const Color(0xFF15803D),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
+                        ),
                       ),
-                    ),
                   ],
                 ),
               ),

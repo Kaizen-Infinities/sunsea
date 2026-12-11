@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../models/daily_entry_model.dart';
 import '../../services/daily_route_service.dart';
+import '../../widgets/cheque_photo_picker_section.dart';
 import '../../widgets/daily_entry_summary_dialog.dart';
 
 /// "Reminders" — a sales rep's active follow-up / promised-payment entries,
@@ -281,6 +282,9 @@ class _RemindersPageState extends State<RemindersPage> {
     final remarksController = TextEditingController();
     final followUpNotesController = TextEditingController();
     DateTime nextPromisedDate = DateTime.now().add(const Duration(days: 7));
+    String? chequePhotoUrl;
+    String? chequePhotoFileId;
+    bool isUploadingPhoto = false;
     bool isSubmitting = false;
     String? submitError;
 
@@ -520,7 +524,12 @@ class _RemindersPageState extends State<RemindersPage> {
                             DropdownMenuItem(value: 'Cheque', child: Text('Cheque')),
                             DropdownMenuItem(value: 'Bank Transfer (NEFT/RTGS)', child: Text('Bank Transfer (NEFT/RTGS)')),
                           ],
-                          onChanged: isSubmitting ? null : (v) => setModalState(() => selectedMode = v ?? 'Cash'),
+                          onChanged: (isSubmitting || isUploadingPhoto)
+                              ? null
+                              : (v) => setModalState(() {
+                                    selectedMode = v ?? 'Cash';
+                                    submitError = null;
+                                  }),
                           decoration: InputDecoration(
                             filled: true,
                             fillColor: const Color(0xFFF8FAFC),
@@ -530,13 +539,20 @@ class _RemindersPageState extends State<RemindersPage> {
                         ),
                         const SizedBox(height: 14),
 
-                        const Text('Reference No. (Optional)', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF1E293B))),
+                        Text(
+                          selectedMode == 'Cheque'
+                              ? 'Cheque Reference No. *'
+                              : 'Reference No. (Optional)',
+                          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF1E293B)),
+                        ),
                         const SizedBox(height: 6),
                         TextField(
                           controller: refController,
                           enabled: !isSubmitting,
                           decoration: InputDecoration(
-                            hintText: 'e.g. RCP-0910-01 or UTR No.',
+                            hintText: selectedMode == 'Cheque'
+                                ? 'Enter Cheque No. (e.g. CHQ-482910)'
+                                : 'e.g. RCP-0910-01 or UTR No.',
                             hintStyle: const TextStyle(fontSize: 12.5, color: Color(0xFF94A3B8)),
                             filled: true,
                             fillColor: const Color(0xFFF8FAFC),
@@ -545,6 +561,25 @@ class _RemindersPageState extends State<RemindersPage> {
                           ),
                         ),
                         const SizedBox(height: 14),
+                        if (selectedMode == 'Cheque') ...[
+                          ChequePhotoPickerSection(
+                            dailyRouteService: _dailyRouteService,
+                            repId: _repId ?? entry.salesRepId,
+                            enabled: !isSubmitting,
+                            uploadedUrl: chequePhotoUrl,
+                            onPhotoChanged: (res) => setModalState(() {
+                              chequePhotoUrl = res?.url;
+                              chequePhotoFileId = res?.fileId;
+                            }),
+                            onUploadingChanged: (val) => setModalState(() {
+                              isUploadingPhoto = val;
+                            }),
+                            onErrorChanged: (err) => setModalState(() {
+                              submitError = err;
+                            }),
+                          ),
+                          const SizedBox(height: 14),
+                        ],
 
                         // If Partial Payment, show promised date for remaining balance
                         if (isPartial) ...[
@@ -661,13 +696,25 @@ class _RemindersPageState extends State<RemindersPage> {
                               backgroundColor: isPartial ? const Color(0xFFD97706) : const Color(0xFF1D4ED8),
                               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                             ),
-                            onPressed: isSubmitting
+                            onPressed: (isSubmitting || isUploadingPhoto)
                                 ? null
                                 : () async {
                                     final amount = double.tryParse(amountController.text.replaceAll(',', '').trim());
                                     if (amount == null || amount <= 0) {
                                       setModalState(() => submitError = 'Please enter a valid collection amount.');
                                       return;
+                                    }
+                                    final isCheque = selectedMode == 'Cheque';
+                                    final refTrimmed = refController.text.trim();
+                                    if (isCheque) {
+                                      if (refTrimmed.isEmpty) {
+                                        setModalState(() => submitError = 'Please enter the cheque reference number.');
+                                        return;
+                                      }
+                                      if (chequePhotoUrl == null || chequePhotoUrl!.isEmpty) {
+                                        setModalState(() => submitError = 'Please upload a photo of the customer cheque.');
+                                        return;
+                                      }
                                     }
 
                                     setModalState(() {
@@ -701,10 +748,12 @@ class _RemindersPageState extends State<RemindersPage> {
                                         customerId: custId,
                                         collectedAmount: amount,
                                         paymentMode: selectedMode,
-                                        referenceNo: refController.text.trim(),
+                                        referenceNo: refTrimmed,
+                                        chequePhotoUrl: isCheque ? chequePhotoUrl : null,
+                                        chequePhotoFileId: isCheque ? chequePhotoFileId : null,
                                         promisedDate: isPartial ? formattedNextPromised : null,
                                         remarks: combinedRemarks,
-                                        status: 'COMPLETED',
+                                        status: isCheque ? 'CHEQUE_PENDING' : 'COMPLETED',
                                       );
 
                                       // Auto resolve this reminder if full settlement

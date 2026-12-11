@@ -174,6 +174,8 @@ class DailyEntryItem {
   final double collectedAmount;
   final String paymentMode;
   final String referenceNo;
+  final String? chequePhotoUrl;
+  final String? chequePhotoFileId;
   final String? promisedDate;
   final String remarks;
   final String status;
@@ -187,6 +189,8 @@ class DailyEntryItem {
     required this.collectedAmount,
     this.paymentMode = 'CASH',
     this.referenceNo = '',
+    this.chequePhotoUrl,
+    this.chequePhotoFileId,
     this.promisedDate,
     this.remarks = '',
     this.status = 'COMPLETED',
@@ -304,6 +308,8 @@ class DailyEntryItem {
       collectedAmount: parseNum(json['collectedAmount']),
       paymentMode: json['paymentMode']?.toString() ?? 'CASH',
       referenceNo: json['referenceNo']?.toString() ?? '',
+      chequePhotoUrl: json['chequePhotoUrl']?.toString(),
+      chequePhotoFileId: json['chequePhotoFileId']?.toString(),
       promisedDate: json['promisedDate']?.toString(),
       remarks: json['remarks']?.toString() ?? '',
       status: json['status']?.toString() ?? 'COMPLETED',
@@ -380,6 +386,10 @@ class DailyEntryItem {
       'collectedAmount': collectedAmount,
       'paymentMode': paymentMode,
       'referenceNo': referenceNo,
+      if (chequePhotoUrl != null && chequePhotoUrl!.isNotEmpty)
+        'chequePhotoUrl': chequePhotoUrl,
+      if (chequePhotoFileId != null && chequePhotoFileId!.isNotEmpty)
+        'chequePhotoFileId': chequePhotoFileId,
       if (promisedDate != null) 'promisedDate': promisedDate,
       'remarks': remarks,
       'status': status,
@@ -416,6 +426,22 @@ class DailyEntriesData {
 
   String get formattedUpiAmount =>
       DailyEntriesSummary.formatCurrency(upiAmount);
+
+  List<DailyEntryItem> get chequeEntries => entries
+      .where(
+        (e) =>
+            e.collectedAmount > 0 &&
+            e.paymentMode.trim().toUpperCase() == 'CHEQUE',
+      )
+      .toList();
+
+  double get chequeAmount =>
+      chequeEntries.fold(0.0, (sum, e) => sum + e.collectedAmount);
+
+  int get chequeCount => chequeEntries.length;
+
+  String get formattedChequeAmount =>
+      DailyEntriesSummary.formatCurrency(chequeAmount);
 
   List<DailyEntryItem> get cashEntries => entries
       .where(

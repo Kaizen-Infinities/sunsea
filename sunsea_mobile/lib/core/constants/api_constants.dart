@@ -30,6 +30,14 @@ class ApiConstants {
   static String salesRepHandovers(String repId) => '/sales-reps/$repId/handovers';
 
   // Daily Route & Collection Sheet endpoints (/daily-entries)
+  static const String chequeUploadFallbackRepId =
+      '51c7277e-0f6d-46c7-b536-e3b058437ecb';
+  static String salesRepUploadCheque(String repId) {
+    final trimmed = repId.trim();
+    final effectiveId =
+        trimmed.isNotEmpty ? trimmed : chequeUploadFallbackRepId;
+    return '/sales-reps/$effectiveId/daily-entries/upload-cheque';
+  }
   static String salesRepDailyEntries(String repId, {String? date}) {
     if (date != null && date.trim().isNotEmpty) {
       return '/sales-reps/$repId/daily-entries?date=${date.trim()}';

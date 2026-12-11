@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:flutter/foundation.dart';
 import '../core/constants/api_constants.dart';
 import '../core/network/api_client.dart';
@@ -210,12 +211,26 @@ class DailyRouteService {
       throw ApiException('Please provide at least one route or collection entry.');
     }
 
-    // Validate each entry customerId
+    // Validate each entry customerId and cheque requirements
     for (int i = 0; i < entries.length; i++) {
       final e = entries[i];
       final custId = e['customerId']?.toString().trim();
       if (custId == null || custId.isEmpty) {
         throw ApiException('Entry #${i + 1} has an empty customerId.');
+      }
+      final mode = e['paymentMode']?.toString().trim().toUpperCase();
+      final amount = (e['collectedAmount'] is num)
+          ? (e['collectedAmount'] as num).toDouble()
+          : double.tryParse(e['collectedAmount']?.toString() ?? '0') ?? 0.0;
+      if (mode == 'CHEQUE' && amount > 0) {
+        final ref = e['referenceNo']?.toString().trim() ?? '';
+        final photoUrl = e['chequePhotoUrl']?.toString().trim() ?? '';
+        if (ref.isEmpty) {
+          throw ApiException('Cheque reference number is required.');
+        }
+        if (photoUrl.isEmpty) {
+          throw ApiException('Cheque photo upload is required for cheque payments.');
+        }
       }
     }
 
@@ -269,6 +284,89 @@ class DailyRouteService {
     }
   }
 
+  /// Uploads a customer's cheque photo to the backend (multipart/form-data).
+  /// Endpoint: POST /api/sales-reps/:id/daily-entries/upload-cheque
+  Future<({String url, String fileId})> uploadChequePhoto({
+    String? repId,
+    required File file,
+    String? token,
+    UserModel? user,
+  }) async {
+    if (!await file.exists()) {
+      throw ApiException('Selected cheque image file does not exist.');
+    }
+    final fileSize = await file.length();
+    if (fileSize <= 0) {
+      throw ApiException('Selected cheque image file is empty.');
+    }
+    if (fileSize > 5 * 1024 * 1024) {
+      throw ApiException('Cheque photo must be 5 MB or smaller.');
+    }
+
+    final pathLower = file.path.toLowerCase();
+    final String contentType;
+    if (pathLower.endsWith('.jpg') || pathLower.endsWith('.jpeg')) {
+      contentType = 'image/jpeg';
+    } else if (pathLower.endsWith('.png')) {
+      contentType = 'image/png';
+    } else if (pathLower.endsWith('.webp')) {
+      contentType = 'image/webp';
+    } else {
+      throw ApiException('Only JPG, PNG, or WEBP images are allowed.');
+    }
+
+    final effectiveToken = token ??
+        user?.token ??
+        AuthService.currentLoggedInUser?.token ??
+        ApiClient.globalAuthToken;
+
+    if (effectiveToken != null && effectiveToken.isNotEmpty) {
+      _apiClient.setAuthToken(effectiveToken);
+    }
+
+    final resolvedRepId = await resolveEffectiveRepId(
+      repId: repId,
+      user: user,
+      token: effectiveToken,
+    );
+    final effectiveRepId = resolvedRepId.trim().isNotEmpty
+        ? resolvedRepId.trim()
+        : ApiConstants.chequeUploadFallbackRepId;
+    final endpoint = ApiConstants.salesRepUploadCheque(effectiveRepId);
+    debugPrint('📤 [DailyRouteService] Uploading cheque photo to ${_apiClient.baseUrl}$endpoint');
+
+    try {
+      final response = await _apiClient.postMultipart(
+        endpoint,
+        fieldName: 'chequePhoto',
+        file: file,
+        contentType: contentType,
+      );
+
+      if (response is Map<String, dynamic>) {
+        final data = response['data'] is Map<String, dynamic>
+            ? response['data'] as Map<String, dynamic>
+            : response;
+        final url = data['url']?.toString().trim() ?? '';
+        final fileId = data['fileId']?.toString().trim() ?? '';
+        if (url.isNotEmpty) {
+          debugPrint('✅ [DailyRouteService] Uploaded cheque photo: $url');
+          return (url: url, fileId: fileId);
+        }
+      }
+    } on ApiException catch (e) {
+      if (e.statusCode == 404) {
+        throw ApiException(
+          '${e.message} (POST ${_apiClient.baseUrl}$endpoint)',
+          e.statusCode,
+        );
+      }
+      rethrow;
+    }
+
+    throw ApiException('Cheque photo upload succeeded but returned an unexpected response.');
+  }
+
   /// Helper method for submitting a single customer collection or follow-up entry.
   Future<DailyEntriesData> saveSingleCustomerEntry({
     String? entryId,
@@ -278,6 +376,8 @@ class DailyRouteService {
     double collectedAmount = 0.0,
     String paymentMode = 'CASH',
     String? referenceNo,
+    String? chequePhotoUrl,
+    String? chequePhotoFileId,
     String? promisedDate,
     String? remarks,
     String status = 'COMPLETED',
@@ -292,6 +392,10 @@ class DailyRouteService {
       'collectedAmount': collectedAmount >= 0 ? collectedAmount : 0.0,
       'paymentMode': normalizedMode,
       'referenceNo': (referenceNo != null && referenceNo.trim().isNotEmpty) ? referenceNo.trim() : '',
+      if (chequePhotoUrl != null && chequePhotoUrl.trim().isNotEmpty)
+        'chequePhotoUrl': chequePhotoUrl.trim(),
+      if (chequePhotoFileId != null && chequePhotoFileId.trim().isNotEmpty)
+        'chequePhotoFileId': chequePhotoFileId.trim(),
       'promisedDate': (promisedDate != null && promisedDate.trim().isNotEmpty) ? promisedDate.trim() : null,
       'remarks': (remarks != null && remarks.trim().isNotEmpty) ? remarks.trim() : '',
       'status': status,

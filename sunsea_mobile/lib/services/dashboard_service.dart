@@ -87,6 +87,7 @@ class DashboardService {
     String? referenceNo,
     String? remarks,
     String? expenseRemarks,
+    List<String> chequeEntryIds = const [],
     String? token,
   }) async {
     final effectiveToken = token ??
@@ -115,6 +116,7 @@ class DashboardService {
       if (referenceNo != null && referenceNo.isNotEmpty) 'referenceNo': referenceNo,
       if (remarks != null && remarks.isNotEmpty) 'remarks': remarks,
       if (expenseRemarks != null && expenseRemarks.isNotEmpty) 'expenseRemarks': expenseRemarks,
+      if (chequeEntryIds.isNotEmpty) 'chequeEntryIds': chequeEntryIds,
     };
 
     try {
