@@ -16,6 +16,17 @@ class ApiException implements Exception {
   String toString() => message;
 }
 
+
+/// Global HttpOverrides pinning ONLY the temporary office server's self-signed X.509 cert
+/// so Image.network / NetworkImage loads `/uploads/cheques/...` securely without disabling TLS.
+class PinnedOfficeHttpOverrides extends HttpOverrides {
+  @override
+  HttpClient createHttpClient(SecurityContext? context) {
+    return super.createHttpClient(context)
+      ..badCertificateCallback = ApiClient.verifyPinnedOfficeCert;
+  }
+}
+
 /// Core API Client handling HTTP requests, Bearer auth headers, serialization,
 /// and automatic smart failover between USB ADB reverse and Wi-Fi IP.
 class ApiClient {
@@ -53,7 +64,7 @@ class ApiClient {
     'ipUAyr8/lMOYzLubfzstsCky36CA5xcGkA9pv4OjFg4UICe+',
   );
 
-  static bool _verifyPinnedOfficeCert(
+  static bool verifyPinnedOfficeCert(
     X509Certificate cert,
     String host,
     int port,
@@ -268,7 +279,7 @@ class ApiClient {
     final effectiveTimeout = requestTimeout ?? timeout;
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 6)
-      ..badCertificateCallback = _verifyPinnedOfficeCert;
+      ..badCertificateCallback = verifyPinnedOfficeCert;
 
     try {
       final uri = Uri.parse(
@@ -315,7 +326,7 @@ class ApiClient {
   }) async {
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 15)
-      ..badCertificateCallback = _verifyPinnedOfficeCert;
+      ..badCertificateCallback = verifyPinnedOfficeCert;
 
     try {
       final uri = Uri.parse(

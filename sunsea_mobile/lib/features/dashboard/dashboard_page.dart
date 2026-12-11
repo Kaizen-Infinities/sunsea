@@ -1115,25 +1115,38 @@ class _DashboardPageState extends State<DashboardPage> {
                                       final hasPhoto = isCheque &&
                                           (entry.chequePhotoUrl != null &&
                                               entry.chequePhotoUrl!.trim().isNotEmpty);
-                                      return InkWell(
+                                        return InkWell(
                                         borderRadius: BorderRadius.circular(8),
                                         onTap: !isCheque
                                             ? null
                                             : () {
                                                 if (hasPhoto) {
-                                                  _showChequePhotoDialog(entry.chequePhotoUrl!.trim());
+                                                  _showChequePhotoDialog(
+                                                    entry.chequePhotoUrl!.trim(),
+                                                    customerName: custName,
+                                                    chequeRef: entry.referenceNo,
+                                                    amountLabel: entry.formattedCollectedAmount,
+                                                  );
                                                 } else {
-                                                  ScaffoldMessenger.of(context).showSnackBar(
-                                                    const SnackBar(
-                                                      content: Text('No cheque photo available for this entry'),
-                                                      behavior: SnackBarBehavior.floating,
-                                                      duration: Duration(seconds: 2),
+                                                  showDialog(
+                                                    context: ctx,
+                                                    builder: (dialogCtx) => AlertDialog(
+                                                      title: const Text('Cheque Photo'),
+                                                      content: Text(
+                                                        'No cheque photo available for $custName.',
+                                                      ),
+                                                      actions: [
+                                                        TextButton(
+                                                          onPressed: () => Navigator.pop(dialogCtx),
+                                                          child: const Text('OK'),
+                                                        ),
+                                                      ],
                                                     ),
                                                   );
                                                 }
                                               },
                                         child: Padding(
-                                          padding: const EdgeInsets.only(top: 8),
+                                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
                                           child: Row(
                                             children: [
                                               Icon(
@@ -1145,9 +1158,10 @@ class _DashboardPageState extends State<DashboardPage> {
                                               Expanded(
                                                 child: Text(
                                                   refText,
-                                                  style: const TextStyle(
+                                                  style: TextStyle(
                                                     fontSize: 12,
-                                                    color: Color(0xFF334155),
+                                                    color: const Color(0xFF334155),
+                                                    fontWeight: isCheque ? FontWeight.w600 : FontWeight.normal,
                                                   ),
                                                   maxLines: 1,
                                                   overflow: TextOverflow.ellipsis,
@@ -1164,14 +1178,44 @@ class _DashboardPageState extends State<DashboardPage> {
                                               ),
                                               if (isCheque) ...[
                                                 const SizedBox(width: 6),
-                                                Icon(
-                                                  hasPhoto
-                                                      ? Icons.image_outlined
-                                                      : Icons.image_not_supported_outlined,
-                                                  size: 15,
-                                                  color: hasPhoto
-                                                      ? accentColor
-                                                      : const Color(0xFF94A3B8),
+                                                Container(
+                                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                                                  decoration: BoxDecoration(
+                                                    color: hasPhoto
+                                                        ? const Color(0xFFFFFBEB)
+                                                        : const Color(0xFFF1F5F9),
+                                                    borderRadius: BorderRadius.circular(6),
+                                                    border: Border.all(
+                                                      color: hasPhoto
+                                                          ? const Color(0xFFFDE68A)
+                                                          : const Color(0xFFE2E8F0),
+                                                    ),
+                                                  ),
+                                                  child: Row(
+                                                    mainAxisSize: MainAxisSize.min,
+                                                    children: [
+                                                      Icon(
+                                                        hasPhoto
+                                                            ? Icons.image_outlined
+                                                            : Icons.image_not_supported_outlined,
+                                                        size: 13,
+                                                        color: hasPhoto
+                                                            ? accentColor
+                                                            : const Color(0xFF94A3B8),
+                                                      ),
+                                                      if (hasPhoto) ...[
+                                                        const SizedBox(width: 3),
+                                                        Text(
+                                                          'View',
+                                                          style: TextStyle(
+                                                            fontSize: 10.5,
+                                                            fontWeight: FontWeight.bold,
+                                                            color: accentColor,
+                                                          ),
+                                                        ),
+                                                      ],
+                                                    ],
+                                                  ),
                                                 ),
                                               ],
                                             ],
@@ -1218,8 +1262,17 @@ class _DashboardPageState extends State<DashboardPage> {
     return '$origin$path';
   }
 
-  void _showChequePhotoDialog(String photoUrl) {
+  void _showChequePhotoDialog(
+    String photoUrl, {
+    String? customerName,
+    String? chequeRef,
+    String? amountLabel,
+  }) {
     final fullUrl = _buildImageUrl(photoUrl);
+    final subtitleParts = <String>[
+      if (chequeRef != null && chequeRef.trim().isNotEmpty) 'Chq: ${chequeRef.trim()}',
+      if (amountLabel != null && amountLabel.trim().isNotEmpty) amountLabel.trim(),
+    ];
     showDialog(
       context: context,
       builder: (ctx) => Dialog(
@@ -1228,19 +1281,41 @@ class _DashboardPageState extends State<DashboardPage> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            // Header row with close button
+            // Header row with customer info & close button
             Padding(
-              padding: const EdgeInsets.fromLTRB(12, 8, 4, 4),
+              padding: const EdgeInsets.fromLTRB(14, 10, 6, 6),
               child: Row(
                 children: [
-                  const Expanded(
-                    child: Text(
-                      'Cheque Photo',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 14,
-                      ),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          customerName?.isNotEmpty == true
+                              ? customerName!
+                              : 'Cheque Photo',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 14,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        if (subtitleParts.isNotEmpty) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            subtitleParts.join(' • '),
+                            style: const TextStyle(
+                              color: Colors.white70,
+                              fontSize: 11.5,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      ],
                     ),
                   ),
                   IconButton(
@@ -1278,22 +1353,25 @@ class _DashboardPageState extends State<DashboardPage> {
                       ),
                     );
                   },
-                  errorBuilder: (context, error, stackTrace) => const SizedBox(
-                    height: 120,
-                    child: Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.broken_image_rounded, color: Colors.white38, size: 40),
-                          SizedBox(height: 8),
-                          Text(
-                            'Could not load image',
-                            style: TextStyle(color: Colors.white54, fontSize: 13),
-                          ),
-                        ],
+                  errorBuilder: (context, error, stackTrace) {
+                    debugPrint('⚠️ [ChequePhotoDialog] Failed loading $fullUrl: $error');
+                    return const SizedBox(
+                      height: 140,
+                      child: Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.broken_image_rounded, color: Colors.white38, size: 40),
+                            SizedBox(height: 8),
+                            Text(
+                              'Could not load cheque image',
+                              style: TextStyle(color: Colors.white70, fontSize: 13),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                  ),
+                    );
+                  },
                 ),
               ),
             ),
