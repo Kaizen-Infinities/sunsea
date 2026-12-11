@@ -243,7 +243,7 @@ const IndiaPhoneInput: React.FC<IndiaPhoneInputProps> = (props) => {
                 setIsOpen(false);
             }
         };
-        const handleF2Capture = (e: KeyboardEvent) => {
+        const handleF2Capture = (e: globalThis.KeyboardEvent) => {
             if (e.key === 'F2' && isOpen) {
                 commitDraftRef.current();
                 setIsOpen(false);
