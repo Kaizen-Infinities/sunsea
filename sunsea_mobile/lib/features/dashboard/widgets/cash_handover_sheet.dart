@@ -674,7 +674,8 @@ class _CashHandoverSheetState extends State<CashHandoverSheet> {
               height: 1.15,
             ),
             maxLines: 2,
-            overflow: TextOverflow.ellipsis,
+            softWrap: true,
+            overflow: TextOverflow.visible,
           ),
           const SizedBox(height: 4),
           Align(

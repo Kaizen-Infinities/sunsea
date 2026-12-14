@@ -1987,8 +1987,9 @@ class _DashboardPageState extends State<DashboardPage> {
                       color: Color(0xFF475569),
                       letterSpacing: -0.2,
                     ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    maxLines: 2,
+                    softWrap: true,
+                    overflow: TextOverflow.visible,
                   ),
                   const SizedBox(height: 3),
                   FittedBox(

@@ -352,8 +352,9 @@ class _CustomerDetailsPageState extends State<CustomerDetailsPage> {
                                   color: Color(0xFF334155),
                                   fontWeight: FontWeight.w600,
                                 ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
+                                maxLines: 2,
+                                softWrap: true,
+                                overflow: TextOverflow.visible,
                               ),
                               SizedBox(height: 2),
                               Text(

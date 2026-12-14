@@ -317,13 +317,9 @@ class _DailyCollectionSheetPageState extends State<DailyCollectionSheetPage> {
     final cleanAmount = rawAmt > 0
         ? (rawAmt == rawAmt.truncateToDouble() ? rawAmt.toInt().toString() : rawAmt.toStringAsFixed(2))
         : '';
-    final amountController = TextEditingController(text: cleanAmount);
-    String selectedMode = 'Cash';
-    final refController = TextEditingController();
+
+    final List<_PayLine> lines = [_PayLine(mode: 'Cash', amount: cleanAmount)];
     final remarksController = TextEditingController();
-    String? chequePhotoUrl;
-    String? chequePhotoFileId;
-    bool isUploadingPhoto = false;
     bool isSubmitting = false;
     String? submitError;
 
@@ -348,11 +344,142 @@ class _DailyCollectionSheetPageState extends State<DailyCollectionSheetPage> {
         return StatefulBuilder(
           builder: (ctx, setModalState) {
             final bottomInset = MediaQuery.viewInsetsOf(ctx).bottom;
-            final enteredText = amountController.text.replaceAll(',', '').trim();
-            final enteredAmt = double.tryParse(enteredText) ?? 0.0;
-            final remainingBalance = (rawAmt - enteredAmt).clamp(0.0, double.infinity);
-            final isPartial = enteredAmt > 0 && enteredAmt < rawAmt;
-            final isFull = enteredAmt >= rawAmt && rawAmt > 0;
+
+            double parseAmt(TextEditingController c) =>
+                double.tryParse(c.text.replaceAll(',', '').trim()) ?? 0.0;
+
+            final totalPaying = lines.fold<double>(0, (s, l) => s + parseAmt(l.amountCtrl));
+            final chequeTotal = lines
+                .where((l) => l.mode == 'Cheque')
+                .fold<double>(0, (s, l) => s + parseAmt(l.amountCtrl));
+            final nonChequeTotal = totalPaying - chequeTotal;
+            final remainingBalance = (rawAmt - nonChequeTotal).clamp(0.0, double.infinity);
+            final isPartial = nonChequeTotal > 0 && nonChequeTotal < rawAmt;
+            final isFull = nonChequeTotal >= rawAmt && rawAmt > 0;
+            final anyUploading = lines.any((l) => l.uploadingPhoto);
+
+            Widget buildLineCard(int i) {
+              final line = lines[i];
+              return Container(
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Text(
+                          'Payment ${i + 1}',
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.bold,
+                            color: Color(0xFF1E293B),
+                          ),
+                        ),
+                        const Spacer(),
+                        if (lines.length > 1)
+                          IconButton(
+                            icon: const Icon(Icons.delete_outline, color: Color(0xFFDC2626), size: 20),
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(),
+                            onPressed: (isSubmitting || anyUploading)
+                                ? null
+                                : () => setModalState(() {
+                                      lines.removeAt(i).dispose();
+                                    }),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    DropdownButtonFormField<String>(
+                      isExpanded: true,
+                      initialValue: line.mode,
+                      items: const [
+                        DropdownMenuItem(value: 'Cash', child: Text('Cash')),
+                        DropdownMenuItem(value: 'UPI (GPay / PhonePe)', child: Text('UPI (GPay / PhonePe)')),
+                        DropdownMenuItem(value: 'Cheque', child: Text('Cheque')),
+                      ],
+                      onChanged: (isSubmitting || line.uploadingPhoto)
+                          ? null
+                          : (v) => setModalState(() {
+                                line.mode = v ?? 'Cash';
+                                submitError = null;
+                              }),
+                      decoration: InputDecoration(
+                        labelText: 'Payment Mode *',
+                        labelStyle: const TextStyle(fontSize: 12.5, color: Color(0xFF64748B)),
+                        filled: true,
+                        fillColor: const Color(0xFFF8FAFC),
+                        border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: line.amountCtrl,
+                      enabled: !isSubmitting,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                      onChanged: (_) => setModalState(() {}),
+                      decoration: InputDecoration(
+                        labelText: 'Amount (₹) *',
+                        labelStyle: const TextStyle(fontSize: 12.5, color: Color(0xFF64748B)),
+                        prefixIcon: const Icon(Icons.currency_rupee, size: 20, color: Color(0xFF1D4ED8)),
+                        filled: true,
+                        fillColor: const Color(0xFFF8FAFC),
+                        border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: line.refCtrl,
+                      enabled: !isSubmitting,
+                      decoration: InputDecoration(
+                        labelText: line.mode == 'Cheque'
+                            ? 'Cheque Reference No. *'
+                            : 'Reference No. (Optional)',
+                        labelStyle: const TextStyle(fontSize: 12.5, color: Color(0xFF64748B)),
+                        hintText: line.mode == 'Cheque'
+                            ? 'Enter Cheque No. (e.g. CHQ-482910)'
+                            : 'e.g. RCP-0910-01 or UTR No.',
+                        hintStyle: const TextStyle(fontSize: 12.5, color: Color(0xFF94A3B8)),
+                        filled: true,
+                        fillColor: const Color(0xFFF8FAFC),
+                        border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      ),
+                    ),
+                    if (line.mode == 'Cheque') ...[
+                      const SizedBox(height: 10),
+                      ChequePhotoPickerSection(
+                        dailyRouteService: _dailyRouteService,
+                        repId: _dailyData?.salesRep?.id,
+                        enabled: !isSubmitting,
+                        uploadedUrl: line.chequePhotoUrl,
+                        onPhotoChanged: (res) => setModalState(() {
+                          line.chequePhotoUrl = res?.url;
+                          line.chequePhotoFileId = res?.fileId;
+                        }),
+                        onUploadingChanged: (val) => setModalState(() => line.uploadingPhoto = val),
+                        onErrorChanged: (err) => setModalState(() => submitError = err),
+                      ),
+                    ],
+                  ],
+                ),
+              );
+            }
 
             return Container(
               constraints: BoxConstraints(maxHeight: screenHeight * 0.9),
@@ -426,6 +553,7 @@ class _DailyCollectionSheetPageState extends State<DailyCollectionSheetPage> {
                           ),
                         ],
                         const Divider(height: 20),
+                        // ── Summary Box ──────────────────────────────────────
                         Container(
                           padding: const EdgeInsets.all(14),
                           decoration: BoxDecoration(
@@ -453,7 +581,7 @@ class _DailyCollectionSheetPageState extends State<DailyCollectionSheetPage> {
                                   const Expanded(child: Text('Paying Now:', style: TextStyle(fontSize: 13, color: Color(0xFF64748B)))),
                                   const SizedBox(width: 8),
                                   Text(
-                                    formatCurrency(enteredAmt),
+                                    formatCurrency(totalPaying),
                                     style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF16A34A)),
                                   ),
                                 ],
@@ -519,93 +647,59 @@ class _DailyCollectionSheetPageState extends State<DailyCollectionSheetPage> {
                                   ),
                                 ),
                               ],
+                              if (chequeTotal > 0) ...[
+                                const SizedBox(height: 10),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFEFF6FF),
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(color: const Color(0xFFBFDBFE)),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      const Icon(Icons.info_outline_rounded, size: 16, color: Color(0xFF1D4ED8)),
+                                      const SizedBox(width: 6),
+                                      Expanded(
+                                        child: Text(
+                                          'Cheque of ${formatCurrency(chequeTotal)} is pending clearance — it will reduce the balance once cleared.',
+                                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF1D4ED8)),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
                             ],
                           ),
                         ),
                         const SizedBox(height: 16),
-                        const Text('Collection Amount (₹) *', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF1E293B))),
-                        const SizedBox(height: 6),
-                        TextField(
-                          controller: amountController,
-                          enabled: !isSubmitting,
-                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                          onChanged: (_) => setModalState(() {}),
-                          decoration: InputDecoration(
-                            prefixIcon: const Icon(Icons.currency_rupee, size: 20, color: Color(0xFF1D4ED8)),
-                            filled: true,
-                            fillColor: const Color(0xFFF8FAFC),
-                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-                        const Text('Payment Mode *', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF1E293B))),
-                        const SizedBox(height: 6),
-                        DropdownButtonFormField<String>(
-                          isExpanded: true,
-                          initialValue: selectedMode,
-                          items: const [
-                            DropdownMenuItem(value: 'Cash', child: Text('Cash')),
-                            DropdownMenuItem(value: 'UPI (GPay / PhonePe)', child: Text('UPI (GPay / PhonePe)')),
-                            DropdownMenuItem(value: 'Cheque', child: Text('Cheque')),
-                            DropdownMenuItem(value: 'Bank Transfer (NEFT/RTGS)', child: Text('Bank Transfer (NEFT/RTGS)')),
+                        // ── Payment Lines Header ─────────────────────────────
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Text(
+                              'Payment Details *',
+                              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF1E293B)),
+                            ),
+                            TextButton.icon(
+                              onPressed: (isSubmitting || anyUploading)
+                                  ? null
+                                  : () => setModalState(() => lines.add(_PayLine(mode: 'Cash'))),
+                              icon: const Icon(Icons.add, size: 16),
+                              label: const Text('Add Payment'),
+                              style: TextButton.styleFrom(
+                                foregroundColor: const Color(0xFF1D4ED8),
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                              ),
+                            ),
                           ],
-                          onChanged: (isSubmitting || isUploadingPhoto)
-                              ? null
-                              : (v) => setModalState(() {
-                                    selectedMode = v ?? 'Cash';
-                                    submitError = null;
-                                  }),
-                          decoration: InputDecoration(
-                            filled: true,
-                            fillColor: const Color(0xFFF8FAFC),
-                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                          ),
                         ),
-                        const SizedBox(height: 14),
-                        Text(
-                          selectedMode == 'Cheque'
-                              ? 'Cheque Reference No. *'
-                              : 'Reference No. (Optional)',
-                          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF1E293B)),
-                        ),
+                        const SizedBox(height: 8),
+                        // ── Per-line Cards ───────────────────────────────────
+                        for (int i = 0; i < lines.length; i++) buildLineCard(i),
                         const SizedBox(height: 6),
-                        TextField(
-                          controller: refController,
-                          enabled: !isSubmitting,
-                          decoration: InputDecoration(
-                            hintText: selectedMode == 'Cheque'
-                                ? 'Enter Cheque No. (e.g. CHQ-482910)'
-                                : 'e.g. RCP-0910-01 or UTR No.',
-                            hintStyle: const TextStyle(fontSize: 12.5, color: Color(0xFF94A3B8)),
-                            filled: true,
-                            fillColor: const Color(0xFFF8FAFC),
-                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-                        if (selectedMode == 'Cheque') ...[
-                          ChequePhotoPickerSection(
-                            dailyRouteService: _dailyRouteService,
-                            repId: _dailyData?.salesRep?.id,
-                            enabled: !isSubmitting,
-                            uploadedUrl: chequePhotoUrl,
-                            onPhotoChanged: (res) => setModalState(() {
-                              chequePhotoUrl = res?.url;
-                              chequePhotoFileId = res?.fileId;
-                            }),
-                            onUploadingChanged: (val) => setModalState(() {
-                              isUploadingPhoto = val;
-                            }),
-                            onErrorChanged: (err) => setModalState(() {
-                              submitError = err;
-                            }),
-                          ),
-                          const SizedBox(height: 14),
-                        ],
+                        // ── Remarks ──────────────────────────────────────────
                         const Text('Collection Remarks (Optional)', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF1E293B))),
                         const SizedBox(height: 6),
                         TextField(
@@ -621,6 +715,7 @@ class _DailyCollectionSheetPageState extends State<DailyCollectionSheetPage> {
                           ),
                         ),
                         const SizedBox(height: 20),
+                        // ── Submit Button ────────────────────────────────────
                         SizedBox(
                           width: double.infinity,
                           height: 48,
@@ -630,29 +725,37 @@ class _DailyCollectionSheetPageState extends State<DailyCollectionSheetPage> {
                               disabledBackgroundColor: const Color(0xFF93C5FD),
                               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                             ),
-                            onPressed: (isSubmitting || isUploadingPhoto)
+                            onPressed: (isSubmitting || anyUploading)
                                 ? null
                                 : () async {
-                                    final amount = double.tryParse(amountController.text.replaceAll(',', '').trim());
-                                    if (amount == null || amount <= 0) {
-                                      setModalState(() => submitError = 'Please enter a valid collection amount.');
+                                    double parseAmtLocal(TextEditingController c) =>
+                                        double.tryParse(c.text.replaceAll(',', '').trim()) ?? 0.0;
+
+                                    final validLines = lines
+                                        .where((l) => parseAmtLocal(l.amountCtrl) > 0)
+                                        .toList();
+
+                                    if (validLines.isEmpty) {
+                                      setModalState(() => submitError = 'Please enter at least one payment amount.');
                                       return;
                                     }
+
                                     final custId = sheetEntry.customerId;
                                     if (custId.isEmpty) {
                                       setModalState(() => submitError = 'Customer ID is missing for this entry.');
                                       return;
                                     }
-                                    final isCheque = selectedMode == 'Cheque';
-                                    final refTrimmed = refController.text.trim();
-                                    if (isCheque) {
-                                      if (refTrimmed.isEmpty) {
-                                        setModalState(() => submitError = 'Please enter the cheque reference number.');
-                                        return;
-                                      }
-                                      if (chequePhotoUrl == null || chequePhotoUrl!.isEmpty) {
-                                        setModalState(() => submitError = 'Please upload a photo of the customer cheque.');
-                                        return;
+
+                                    for (final l in validLines) {
+                                      if (l.mode == 'Cheque') {
+                                        if (l.refCtrl.text.trim().isEmpty) {
+                                          setModalState(() => submitError = 'Please enter the cheque reference number for each cheque payment.');
+                                          return;
+                                        }
+                                        if ((l.chequePhotoUrl ?? '').isEmpty) {
+                                          setModalState(() => submitError = 'Please upload a photo for each cheque payment.');
+                                          return;
+                                        }
                                       }
                                     }
 
@@ -663,27 +766,31 @@ class _DailyCollectionSheetPageState extends State<DailyCollectionSheetPage> {
 
                                     try {
                                       final dateStr = _formatDateYmd(_selectedDate);
+                                      final combinedRemarks = remarksController.text.trim();
 
-                                      final userRemarks = remarksController.text.trim();
-                                      final combinedRemarks = userRemarks;
+                                      final entries = <Map<String, dynamic>>[];
+                                      for (final l in validLines) {
+                                        final isChq = l.mode == 'Cheque';
+                                        entries.add({
+                                          'customerId': custId,
+                                          'collectedAmount': parseAmtLocal(l.amountCtrl),
+                                          'paymentMode': DailyRouteService.normalizePaymentMode(l.mode),
+                                          'referenceNo': l.refCtrl.text.trim(),
+                                          if (isChq && (l.chequePhotoUrl ?? '').isNotEmpty) 'chequePhotoUrl': l.chequePhotoUrl,
+                                          if (isChq && (l.chequePhotoFileId ?? '').isNotEmpty) 'chequePhotoFileId': l.chequePhotoFileId,
+                                          'promisedDate': null,
+                                          'remarks': combinedRemarks,
+                                          'status': isChq ? 'CHEQUE_PENDING' : 'COMPLETED',
+                                        });
+                                      }
 
-                                      final responseData = await _dailyRouteService.saveSingleCustomerEntry(
-                                        entryId: sheetEntry.entry?.id,
+                                      final responseData = await _dailyRouteService.saveDailyEntries(
                                         date: dateStr,
-                                        customerId: custId,
-                                        collectedAmount: amount,
-                                        paymentMode: selectedMode,
-                                        referenceNo: refTrimmed,
-                                        chequePhotoUrl: isCheque ? chequePhotoUrl : null,
-                                        chequePhotoFileId: isCheque ? chequePhotoFileId : null,
-                                        promisedDate: null,
-                                        remarks: combinedRemarks,
-                                        status: isCheque ? 'CHEQUE_PENDING' : 'COMPLETED',
+                                        entries: entries,
                                       );
 
                                       if (ctx.mounted) Navigator.pop(ctx);
                                       if (mounted) {
-                                        // Use backend-returned outstanding (authoritative after decrement)
                                         final updatedEntry = responseData.entries
                                             .cast<DailyEntryItem?>()
                                             .firstWhere((e) => e?.customerId == custId, orElse: () => null);
@@ -692,7 +799,7 @@ class _DailyCollectionSheetPageState extends State<DailyCollectionSheetPage> {
                                         await DailyEntrySummaryDialog.show(
                                           context,
                                           title: 'Collection Saved & Voucher Created',
-                                          subtitle: '${formatCurrency(amount)} received from ${sheetEntry.customerName}.\nUpdated outstanding: $newOutstandingFormatted',
+                                          subtitle: '${formatCurrency(totalPaying)} received from ${sheetEntry.customerName}.\nUpdated outstanding: $newOutstandingFormatted',
                                           extraNote: null,
                                           data: responseData,
                                         );
@@ -714,9 +821,9 @@ class _DailyCollectionSheetPageState extends State<DailyCollectionSheetPage> {
                                   },
                             child: isSubmitting
                                 ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
-                                : Text(
+                                : const Text(
                                     'Confirm & Save Collection',
-                                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.white),
+                                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.white),
                                   ),
                           ),
                         ),
@@ -729,7 +836,12 @@ class _DailyCollectionSheetPageState extends State<DailyCollectionSheetPage> {
           },
         );
       },
-    );
+    ).whenComplete(() {
+      for (final l in lines) {
+        l.dispose();
+      }
+      remarksController.dispose();
+    });
   }
 
   void _showFollowUpSheet(_SheetEntry sheetEntry) {
@@ -1559,5 +1671,25 @@ class _EmptyState extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+/// Represents a single payment line in the split-payment collect sheet.
+class _PayLine {
+  String mode; // 'Cash' | 'UPI (GPay / PhonePe)' | 'Cheque'
+  final TextEditingController amountCtrl;
+  final TextEditingController refCtrl;
+  String? chequePhotoUrl;
+  String? chequePhotoFileId;
+  bool uploadingPhoto;
+
+  _PayLine({this.mode = 'Cash', String amount = ''})
+      : amountCtrl = TextEditingController(text: amount),
+        refCtrl = TextEditingController(),
+        uploadingPhoto = false;
+
+  void dispose() {
+    amountCtrl.dispose();
+    refCtrl.dispose();
   }
 }

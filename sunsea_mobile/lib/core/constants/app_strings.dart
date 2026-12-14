@@ -13,12 +13,12 @@ class AppStrings {
   static const String welcomeBack = 'Welcome Back!';
   static const String loginSubtitle =
       'Sign in to your account to continue managing operations.';
-  static const String usernameOrEmailLabel = 'USERNAME OR EMAIL';
-  static const String usernameOrEmailHint = 'rep@sunsea.com';
+  static const String usernameOrEmailLabel = 'EMAIL';
+  static const String usernameOrEmailHint = 'Enter your mail';
   static const String emailLabel = 'Email Address';
   static const String emailHint = 'Enter your email';
   static const String passwordLabel = 'PASSWORD';
-  static const String passwordHint = '••••••••';
+  static const String passwordHint = 'Enter your password';
   static const String forgotPassword = 'Forgot password?';
   static const String loginButton = 'Login Now';
   static const String signingIn = 'Signing in...';

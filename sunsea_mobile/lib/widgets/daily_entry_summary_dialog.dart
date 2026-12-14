@@ -218,7 +218,9 @@ class _MetricRow extends StatelessWidget {
           child: Text(
             label,
             style: const TextStyle(fontSize: 13, color: Color(0xFF475569)),
-            overflow: TextOverflow.ellipsis,
+            maxLines: 2,
+            softWrap: true,
+            overflow: TextOverflow.visible,
           ),
         ),
         const SizedBox(width: 8),
@@ -264,7 +266,9 @@ class _MiniMetric extends StatelessWidget {
               child: Text(
                 label,
                 style: const TextStyle(fontSize: 11.5, color: Color(0xFF64748B)),
-                overflow: TextOverflow.ellipsis,
+                maxLines: 2,
+                softWrap: true,
+                overflow: TextOverflow.visible,
               ),
             ),
           ],
