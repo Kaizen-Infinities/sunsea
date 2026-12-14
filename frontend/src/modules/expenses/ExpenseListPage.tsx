@@ -7,6 +7,7 @@ import { expenseService, displayExpenseNo, type Expense } from "../../services/e
 import { useListCache } from "../../hooks/useListCache";
 import { usePageShortcuts } from "../../hooks/usePageShortcuts";
 import DatePickerCalendar from "../../components/ui/DatePickerCalendar/DatePickerCalendar";
+import { triggerSafeBack } from "../../providers/NavigationHistoryProvider";
 
 // Busy-style filter panel that opens BEFORE the list — same shape as the
 // voucher list pages (PaymentVoucherPage / ReceiptVoucherPage / etc.).
@@ -57,7 +58,7 @@ const ExpenseListPage: React.FC = () => {
       // Esc chain (matches Ledger Statement's reverse-nav):
       //   Table view  → open the filter panel with current filters pre-loaded
       //                 (the panel is the previous "step" in the flow).
-      //   Panel view  → navigate(-1) back to whichever page came before
+      //   Panel view  → triggerSafeBack() back to whichever page came before
       //                 Expenses (usually the Dashboard).
       //
       // Runs regardless of which control has focus. Earlier revisions
@@ -67,7 +68,7 @@ const ExpenseListPage: React.FC = () => {
       e.preventDefault();
       e.stopPropagation();
       if (panelOpenRef.current) {
-        navigate(-1);
+        triggerSafeBack();
       } else {
         setPending(applied);
         setPanelOpen(true);

@@ -18,6 +18,7 @@ import CommonConfirmModal from "../../../components/ui/CommonConfirmModal/Common
 import { useFormKeyboardNav } from "../../../hooks/useFormKeyboardNav";
 import { useFormShortcuts } from "../../../hooks/useFormShortcuts";
 import { useDirtyNavGuard } from "../../../hooks/useDirtyNavGuard";
+import { triggerSafeBack } from "../../../providers/NavigationHistoryProvider";
 
 const CompanySettings: React.FC = () => {
   const location = useLocation();
@@ -232,7 +233,7 @@ const CompanySettings: React.FC = () => {
       if (isOnboarding) {
         navigate("/dashboard", { replace: true });
       } else {
-        navigate(-1);
+        triggerSafeBack();
       }
     } catch (err: any) {
       toast.error(err?.message || err || "Failed to update company");
@@ -267,7 +268,7 @@ const CompanySettings: React.FC = () => {
     if (location.pathname === "/company/create" || !company?.isOnboarded) {
       return;
     }
-    navigate(-1);
+    triggerSafeBack();
   }, [navigate, location.pathname, company]);
 
   const handleSaveFromModal = useCallback(() => {
@@ -314,7 +315,7 @@ const CompanySettings: React.FC = () => {
   useEffect(() => {
     const handleEsc = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
-      if (document.querySelector("[data-select-portal]")) return;
+      if (document.querySelector("[data-select-portal], [data-dropdown-open='true'], [role='dialog']:not([aria-hidden='true'])")) return;
 
       e.preventDefault();
       e.stopPropagation();
@@ -328,7 +329,7 @@ const CompanySettings: React.FC = () => {
         if (location.pathname === "/company/create" || !company?.isOnboarded) {
           return;
         }
-        navigate(-1);
+        triggerSafeBack();
       }
     };
     window.addEventListener("keydown", handleEsc, { capture: true });
@@ -473,7 +474,7 @@ const CompanySettings: React.FC = () => {
 
   // Normal Settings/Edit Screen Design
   return (
-    <div className="max-w-[1024px] xl:mr-auto">
+    <div data-escape-guarded="true" className="max-w-[1024px] xl:mr-auto">
       <div className="bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
         <form ref={formRef} onSubmit={handleSubmit} onKeyDown={handleFormKeyDown} noValidate>
           <div className="flex flex-col lg:flex-row">

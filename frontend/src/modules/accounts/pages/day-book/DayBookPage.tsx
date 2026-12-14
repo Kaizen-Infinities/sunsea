@@ -11,6 +11,7 @@ import DatePickerCalendar from "../../../../components/ui/DatePickerCalendar/Dat
 import { formatDateDMY } from "../../../../utils/dateUtils";
 import { displayVoucherNo, voucherService, type Voucher } from "../../../../services/voucherService";
 import { formatAmount } from "../../../../utils/pricingUtils";
+import { triggerSafeBack } from "../../../../providers/NavigationHistoryProvider";
 
 // Busy-style Day Book — two-column cashbook: Dr side | Cr side.
 // Each side has: Particulars | Type | Cash Amount | Amount.
@@ -96,7 +97,7 @@ const DayBookPage: React.FC = () => {
       // Filter panel open → walk back one page in history (leave the page).
       // Table view Esc → re-open filter modal with current filters pre-loaded.
       if (panelOpenRef.current) {
-        navigate(-1);
+        triggerSafeBack();
       } else {
         setPending(applied);
         setPanelOpen(true);

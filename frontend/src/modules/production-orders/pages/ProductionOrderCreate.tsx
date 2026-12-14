@@ -23,6 +23,7 @@ import { productService } from "../../../services/productService";
 import { machineService } from "../../../services/machineService";
 import { useSocketSync } from "../../../hooks/useSocketSync";
 import { useDirtyNavGuard } from "../../../hooks/useDirtyNavGuard";
+import { triggerSafeBack } from "../../../providers/NavigationHistoryProvider";
 
 interface WeeklyGroupItem {
     uid: string;
@@ -601,14 +602,14 @@ const ProductionOrderCreate: React.FC = () => {
             p();
             return;
         }
-        navigate(-1);
+        triggerSafeBack();
     }, [navigate]);
 
     const handleBack = useCallback(() => {
         if (isDirtyRef.current) {
             openDiscardModal();
         } else {
-            navigate(-1);
+            triggerSafeBack();
         }
     }, [openDiscardModal, navigate]);
 
@@ -620,7 +621,7 @@ const ProductionOrderCreate: React.FC = () => {
     useEffect(() => {
         const handleEscape = (e: KeyboardEvent) => {
             if (e.key !== "Escape") return;
-            if (document.querySelector("[data-select-portal], [aria-expanded='true'][data-nav]")) return;
+            if (document.querySelector("[data-select-portal], [data-dropdown-open='true'], [aria-expanded='true'][data-nav], [role='dialog']:not([aria-hidden='true'])")) return;
             e.preventDefault();
             e.stopPropagation();
 
@@ -629,7 +630,7 @@ const ProductionOrderCreate: React.FC = () => {
             } else if (isDirtyRef.current) {
                 openDiscardModal();
             } else {
-                navigate(-1);
+                triggerSafeBack();
             }
         };
         window.addEventListener("keydown", handleEscape, { capture: true });
@@ -941,7 +942,7 @@ const ProductionOrderCreate: React.FC = () => {
 
     return (
         <>
-            <div className="w-full">
+            <div data-escape-guarded="true" className="w-full">
                 <div className="bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
                     {/* Page Header */}
                     <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 px-5 py-4 border-b border-line">

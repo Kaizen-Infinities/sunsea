@@ -264,6 +264,11 @@ class GrnInvoiceService {
 
         const effectiveInvoiceNo = data.invoiceNo ?? "";
         const effectiveGrnDate = data.grnDate ? new Date(data.grnDate) : new Date();
+        const now = new Date();
+        const effectiveTxnTime =
+            !data.grnDate || effectiveGrnDate.toISOString().split("T")[0] === now.toISOString().split("T")[0]
+                ? now
+                : effectiveGrnDate;
 
         const grnInvoice = await prisma.$transaction(async (tx) => {
             // Create GRN Invoice
@@ -413,7 +418,7 @@ class GrnInvoiceService {
                             rawMaterialId: item.productId,
                             txnType: "RECEIPT",
                             qty: receivedQtyNum,
-                            txnDateTime: effectiveGrnDate,
+                            txnDateTime: effectiveTxnTime,
                             remarks: `GRN Created (Auto Adjustment): ${grnNumber}`,
                         },
                     });
@@ -984,7 +989,7 @@ class GrnInvoiceService {
                             rawMaterialId: item.productId,
                             txnType: "RECEIPT",
                             qty: newQtyNum,
-                            txnDateTime: new Date(data.grnDate || existing.grnDate),
+                            txnDateTime: new Date(),
                             remarks: `GRN Created (Auto Adjustment): ${existing.grnNumber}`,
                         },
                     });
@@ -1183,7 +1188,7 @@ class GrnInvoiceService {
                                 rawMaterialId: item.productId,
                                 txnType: "RECEIPT",
                                 qty: newQtyNum,
-                                txnDateTime: new Date(data.grnDate || existing.grnDate),
+                                txnDateTime: new Date(),
                                 remarks: `GRN Updated (Auto Adjustment): ${existing.grnNumber}`,
                             },
                         });

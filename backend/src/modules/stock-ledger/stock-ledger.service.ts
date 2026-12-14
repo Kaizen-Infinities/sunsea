@@ -204,6 +204,8 @@ class StockLedgerService {
 
     const closingStock = Math.round((totalOpening + totalInward - totalOutward) * 1000) / 1000;
 
+    entries.reverse();
+
     return {
       item: {
         id: "all",
@@ -365,6 +367,8 @@ class StockLedgerService {
         balance: runningBalance,
       };
     });
+
+    entries.reverse();
 
     return {
       item: itemMeta,

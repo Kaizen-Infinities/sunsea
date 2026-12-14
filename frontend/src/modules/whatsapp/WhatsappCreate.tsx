@@ -13,6 +13,7 @@ import { useDetailCache, invalidateDetailCache } from "../../hooks/useDetailCach
 import { useFormKeyboardNav } from "../../hooks/useFormKeyboardNav";
 import { useFormShortcuts } from "../../hooks/useFormShortcuts";
 import { useDirtyNavGuard } from "../../hooks/useDirtyNavGuard";
+import { triggerSafeBack } from "../../providers/NavigationHistoryProvider";
 
 interface WhatsappConfigForm {
     phoneNumberId: string;
@@ -258,7 +259,7 @@ const WhatsappCreatePage: React.FC = () => {
             p();
             return;
         }
-        navigate(-1);
+        triggerSafeBack();
     }, [navigate]);
 
     const handleSaveFromModal = useCallback(() => {
@@ -299,7 +300,7 @@ const WhatsappCreatePage: React.FC = () => {
     useEffect(() => {
         const handleEsc = (e: KeyboardEvent) => {
             if (e.key !== "Escape") return;
-            if (document.querySelector("[data-select-portal]")) return;
+            if (document.querySelector("[data-select-portal], [data-dropdown-open='true'], [role='dialog']:not([aria-hidden='true'])")) return;
 
             e.preventDefault();
             e.stopPropagation();
@@ -310,7 +311,7 @@ const WhatsappCreatePage: React.FC = () => {
                 lastFocusedElementRef.current = document.activeElement as HTMLElement | null;
                 setSaveConfirmOpen(true);
             } else {
-                navigate(-1);
+                triggerSafeBack();
             }
         };
         window.addEventListener("keydown", handleEsc, { capture: true });
@@ -348,7 +349,7 @@ const WhatsappCreatePage: React.FC = () => {
     if (loading) return <CommonLoader text="Loading ..." fullScreen={false} />;
 
     return (
-        <div className="max-w-[1024px] xl:mr-auto">
+        <div data-escape-guarded="true" className="max-w-[1024px] xl:mr-auto">
             <form ref={formRef} onSubmit={handleSubmit} onKeyDown={handleFormKeyDown} noValidate>
                 <div className="bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
 

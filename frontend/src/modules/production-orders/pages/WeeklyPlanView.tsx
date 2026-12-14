@@ -13,6 +13,7 @@ import { useTableKeyboardNav } from "../../../hooks/useTableKeyboardNav";
 import { usePageShortcuts } from "../../../hooks/usePageShortcuts";
 import { useSocketSync } from "../../../hooks/useSocketSync";
 import { usePermission } from "../../../hooks/usePermission";
+import { triggerSafeBack } from "../../../providers/NavigationHistoryProvider";
 
 interface PlanRow {
     productionOrderId: string;
@@ -326,8 +327,8 @@ const WeeklyPlanView: React.FC = () => {
     });
 
     const handleBack = useCallback(() => {
-        navigate("/production-orders");
-    }, [navigate]);
+        triggerSafeBack();
+    }, []);
 
     // Download PDF handler - renders neat professional table format
     const handleDownloadPdf = useCallback(async () => {
@@ -398,15 +399,17 @@ const WeeklyPlanView: React.FC = () => {
     useEffect(() => {
         const handleKeyDown = (e: KeyboardEvent) => {
             if (e.key === "Escape") {
+                if (document.querySelector("[data-select-portal], [data-dropdown-open='true'], [role='dialog']:not([aria-hidden='true'])")) return;
                 e.preventDefault();
+                e.stopPropagation();
                 handleBack();
             } else if ((e.ctrlKey || e.metaKey) && (e.key === "p" || e.key === "P")) {
                 e.preventDefault();
                 handleDownloadPdf();
             }
         };
-        window.addEventListener("keydown", handleKeyDown);
-        return () => window.removeEventListener("keydown", handleKeyDown);
+        window.addEventListener("keydown", handleKeyDown, { capture: true });
+        return () => window.removeEventListener("keydown", handleKeyDown, { capture: true });
     }, [handleBack, handleDownloadPdf]);
 
     return (

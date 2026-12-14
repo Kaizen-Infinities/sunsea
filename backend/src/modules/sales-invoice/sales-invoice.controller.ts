@@ -42,6 +42,7 @@ class SalesInvoiceController {
       getIO().emit("voucher:created", { source: "salesInvoice" });
       getIO().emit("payment:created", { source: "salesInvoice" });
       getIO().emit("accountLedger:updated", { source: "salesInvoice" });
+      getIO().emit("stockAdjustment:created", { source: "salesInvoice" });
     } catch (e) {}
 
     return res.status(201).json(
@@ -105,6 +106,7 @@ class SalesInvoiceController {
       getIO().emit("voucher:deleted", { id });
       getIO().emit("payment:deleted", { id });
       getIO().emit("accountLedger:updated", { source: "salesInvoice" });
+      getIO().emit("stockAdjustment:deleted", { id, source: "salesInvoice" });
     } catch (e) {}
 
     return res.status(200).json(
@@ -142,6 +144,7 @@ class SalesInvoiceController {
       getIO().emit("voucher:updated", { source: "salesInvoice" });
       getIO().emit("payment:updated", { source: "salesInvoice" });
       getIO().emit("accountLedger:updated", { source: "salesInvoice" });
+      getIO().emit("stockAdjustment:updated", { source: "salesInvoice" });
     } catch (e) {}
 
     return res.status(200).json(

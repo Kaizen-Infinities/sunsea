@@ -12,6 +12,7 @@ import DatePickerCalendar from "../../../../components/ui/DatePickerCalendar/Dat
 import ExportCSVButton from "../../../../components/ui/ExportCSVButton/ExportCSVButton";
 import { formatDateDMY } from "../../../../utils/dateUtils";
 import { formatAmount } from "../../../../utils/pricingUtils";
+import { triggerSafeBack } from "../../../../providers/NavigationHistoryProvider";
 
 // Busy-style pre-list filter for the bank/cash statement. Dynamic — works
 // for every ledger the operator drills into (Cash, Main Bank, Petty Cash,
@@ -74,7 +75,7 @@ const BankStatementPage: React.FC = () => {
       // Filter panel open Esc → leave the page (one Esc past the modal exits history).
       // Table view Esc → OPEN the filter panel with current filters pre-loaded.
       if (panelOpenRef.current) {
-        navigate(-1);
+        triggerSafeBack();
       } else {
         setPending(applied);
         setPanelOpen(true);
@@ -424,7 +425,7 @@ const BankStatementPage: React.FC = () => {
               <div className="text-center pt-1">
                 <button
                   type="button"
-                  onClick={() => navigate(-1)}
+                  onClick={() => triggerSafeBack()}
                   className="text-[13px] text-ink-subtle hover:text-blue-600 underline"
                 >
                   ← Back to Bank & Cash Accounts
@@ -494,7 +495,7 @@ const BankStatementPage: React.FC = () => {
             text="Export"
           />
           <button
-            onClick={() => navigate(-1)}
+            onClick={() => triggerSafeBack()}
             className="flex items-center gap-1.5 px-2.5 py-1 bg-card-2 hover:bg-line text-ink-muted rounded text-xs font-semibold transition-all border border-line cursor-pointer"
           >
             <FaArrowLeft className="text-[13px]" /> Back

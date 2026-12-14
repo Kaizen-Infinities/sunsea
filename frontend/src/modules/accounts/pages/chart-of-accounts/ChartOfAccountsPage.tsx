@@ -21,6 +21,7 @@ import { useTableCellNav } from "../../../../hooks/useTableCellNav";
 import { useFormKeyboardNav } from "../../../../hooks/useFormKeyboardNav";
 import { FKEY_EVENTS } from "../../../../hooks/useGlobalShortcuts";
 import { usePermission } from "../../../../hooks/usePermission";
+import { triggerSafeBack } from "../../../../providers/NavigationHistoryProvider";
 
 export const ChartOfAccountsPage: React.FC = () => {
   const { can } = usePermission();
@@ -104,7 +105,7 @@ export const ChartOfAccountsPage: React.FC = () => {
       if (showModalRef.current) {
         setShowModal(false);
       } else {
-        navigate(-1);
+        triggerSafeBack();
       }
     };
     window.addEventListener("keydown", handleEsc, { capture: true });

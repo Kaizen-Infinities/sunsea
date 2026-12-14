@@ -33,6 +33,7 @@ import { useAppSelector } from "../../../hooks/reduxHooks";
 import { usePermission } from "../../../hooks/usePermission";
 import AutocompleteInput from "../../../components/form/AutocompleteInput/AutocompleteInput";
 import type { AutocompleteOption } from "../../../components/form/AutocompleteInput/AutocompleteInput";
+import { triggerSafeBack } from "../../../providers/NavigationHistoryProvider";
 
 
 // ─── Zod Schema ─────────────────────────────────────────────────────────────
@@ -1296,7 +1297,7 @@ const QuotationForm: React.FC = () => {
                     toast.success("Quotation saved! Press F2 again to Print.");
                 } else if (currentIsEditMode) {
                     toast.success("Quotation confirmed successfully!");
-                    navigate(-1);
+                    triggerSafeBack();
                 } else {
                     reset(defaultValues);
                     f2MovedToSundryRef.current = false;
@@ -1310,7 +1311,7 @@ const QuotationForm: React.FC = () => {
             } else {
                 if (currentIsEditMode) {
                     toast.success("Quotation updated as draft!");
-                    navigate(-1);
+                    triggerSafeBack();
                 } else {
                     reset(defaultValues);
                     toast.success("Saved");
@@ -1728,7 +1729,7 @@ const QuotationForm: React.FC = () => {
                         if (e.key === "Escape") {
                             e.preventDefault();
                             e.stopPropagation();
-                            navigate(-1);
+                            triggerSafeBack();
                             return;
                         }
                         handleFormKeyDown(e);

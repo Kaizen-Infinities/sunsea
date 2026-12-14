@@ -4,6 +4,7 @@ import { initializeAuth } from './features/auth/authSlice';
 import AppRoutes from './routes/AppRoutes';
 import CommonLoader from './components/ui/Loader/CommonLoader';
 import { SocketProvider } from './providers/SocketProvider';
+import { NavigationHistoryProvider } from './providers/NavigationHistoryProvider';
 import { focusPreviousFormField, shouldBackspaceMoveBackward } from './utils/focusNavigation';
 // import ErrorBoundary from './components/common/ErrorBoundary';
 
@@ -42,9 +43,11 @@ const App: React.FC = () => {
 
   return (
     // <ErrorBoundary>
-      <SocketProvider>
-        <AppRoutes />
-      </SocketProvider>
+      <NavigationHistoryProvider>
+        <SocketProvider>
+          <AppRoutes />
+        </SocketProvider>
+      </NavigationHistoryProvider>
     // </ErrorBoundary>
   );
 };

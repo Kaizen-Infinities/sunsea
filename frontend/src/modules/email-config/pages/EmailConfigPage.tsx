@@ -13,6 +13,7 @@ import { useDetailCache, invalidateDetailCache } from "../../../hooks/useDetailC
 import { useFormKeyboardNav } from "../../../hooks/useFormKeyboardNav";
 import { useFormShortcuts } from "../../../hooks/useFormShortcuts";
 import { useDirtyNavGuard } from "../../../hooks/useDirtyNavGuard";
+import { triggerSafeBack } from "../../../providers/NavigationHistoryProvider";
 
 interface EmailConfigForm {
   smtpHost: string;
@@ -249,7 +250,7 @@ const EmailConfigPage: React.FC = () => {
       p();
       return;
     }
-    navigate(-1);
+    triggerSafeBack();
   }, [navigate]);
 
   const handleSaveFromModal = useCallback(() => {
@@ -290,7 +291,7 @@ const EmailConfigPage: React.FC = () => {
   useEffect(() => {
     const handleEsc = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
-      if (document.querySelector("[data-select-portal]")) return;
+      if (document.querySelector("[data-select-portal], [data-dropdown-open='true'], [role='dialog']:not([aria-hidden='true'])")) return;
 
       e.preventDefault();
       e.stopPropagation();
@@ -301,7 +302,7 @@ const EmailConfigPage: React.FC = () => {
         lastFocusedElementRef.current = document.activeElement as HTMLElement | null;
         setSaveConfirmOpen(true);
       } else {
-        navigate(-1);
+        triggerSafeBack();
       }
     };
     window.addEventListener("keydown", handleEsc, { capture: true });
@@ -329,7 +330,7 @@ const EmailConfigPage: React.FC = () => {
   if (loading) return <CommonLoader text="Loading..." fullScreen={false} />;
 
   return (
-    <div className="max-w-[1024px] xl:mr-auto">
+    <div data-escape-guarded="true" className="max-w-[1024px] xl:mr-auto">
       <form ref={formRef} onSubmit={handleSaveConfig} onKeyDown={handleFormKeyDown} noValidate>
         <div className="bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
 

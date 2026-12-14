@@ -22,6 +22,7 @@ import BusyItemsTable, { type BusyColumn, type SundryRow, DEFAULT_SUNDRY_OPTIONS
 import DecimalCell from "../../../../components/form/DecimalCell/DecimalCell";
 import { formatAmount } from "../../../../utils/pricingUtils";
 import { saveStockJournalClipboard } from "../../../../utils/stockJournalClipboard";
+import { triggerSafeBack } from "../../../../providers/NavigationHistoryProvider";
 
 interface ReturnComponent {
   componentProductId: number;
@@ -533,7 +534,7 @@ export const SalesReturnCreatePage: React.FC = () => {
     if (isFormDirty) {
       setSaveConfirmOpen(true);
     } else {
-      navigate(-1);
+      triggerSafeBack();
     }
   }, [isFormDirty, navigate]);
 
@@ -555,7 +556,7 @@ export const SalesReturnCreatePage: React.FC = () => {
 
   const handleDiscard = useCallback(() => {
     setSaveConfirmOpen(false);
-    navigate(-1);
+    triggerSafeBack();
   }, [navigate]);
 
   const handleSaveFromModal = useCallback(() => {
@@ -1036,7 +1037,7 @@ export const SalesReturnCreatePage: React.FC = () => {
           f2SavedRef.current = true;
           setF2Saved(true);
         } else {
-          navigate(-1);
+          triggerSafeBack();
         }
       } else {
         const created = await returnService.createSalesReturn(payload);

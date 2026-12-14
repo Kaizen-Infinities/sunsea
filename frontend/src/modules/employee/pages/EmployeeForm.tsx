@@ -28,6 +28,7 @@ import apiClient from "../../../api/apiClient";
 import SalaryStructureSection from "../../../components/employee/SalaryStructureSection";
 import RecordAuditInfo, { type AuditData } from "../../../components/ui/RecordAuditInfo/RecordAuditInfo";
 import { getImageUrl } from "../../../utils/ImageUrls";
+import { triggerSafeBack } from "../../../providers/NavigationHistoryProvider";
 
 // ─── helpers ────────────────────────────────────────────────────────────────
 
@@ -866,7 +867,7 @@ const EmployeeForm: React.FC = () => {
       }
       setIsDirty(false);
       if (isEdit) {
-        navigate(-1);
+        triggerSafeBack();
       } else {
         setForm(INITIAL_STATE);
         setErrors({});
@@ -992,7 +993,7 @@ const EmployeeForm: React.FC = () => {
       }
       setIsDirty(false);
       if (isEdit) {
-        navigate(-1);
+        triggerSafeBack();
       } else {
         setForm(INITIAL_STATE);
         setErrors({});
@@ -1024,8 +1025,7 @@ const EmployeeForm: React.FC = () => {
   useEffect(() => {
     const handleEsc = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
-      const openPortal = document.querySelector("[data-select-portal]");
-      if (openPortal && openPortal.contains(document.activeElement)) return;
+      if (document.querySelector("[data-select-portal], [data-dropdown-open='true'], [role='dialog']:not([aria-hidden='true'])")) return;
       e.preventDefault();
       e.stopPropagation();
       e.stopImmediatePropagation();
@@ -1037,7 +1037,7 @@ const EmployeeForm: React.FC = () => {
         lastFocusedRef.current = document.activeElement as HTMLElement | null;
         setSaveConfirmOpen(true);
       } else {
-        navigate(-1);
+        triggerSafeBack();
       }
     };
     window.addEventListener("keydown", handleEsc, { capture: true });
@@ -1457,7 +1457,7 @@ const EmployeeForm: React.FC = () => {
 
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center h-64 bg-card rounded-xl border border-line-soft shadow-xs">
+      <div data-escape-guarded="true" className="flex items-center justify-center h-64 bg-card rounded-xl border border-line-soft shadow-xs">
         <div className="flex flex-col items-center gap-3 text-ink-muted">
           <div className="w-10 h-10 border-4 border-primary/30 border-t-primary rounded-full animate-spin" />
           <span className="text-sm font-medium">Loading employee data…</span>
@@ -1467,7 +1467,7 @@ const EmployeeForm: React.FC = () => {
   }
 
   return (
-    <div className="w-full">
+    <div data-escape-guarded="true" className="w-full">
       <div className="bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between gap-2.5 sm:gap-3 px-3.5 sm:px-5 py-3 sm:py-4 border-b border-line">
@@ -1587,7 +1587,7 @@ const EmployeeForm: React.FC = () => {
       <CommonConfirmModal
         isOpen={saveConfirmOpen}
         onClose={() => { setSaveConfirmOpen(false); if (resetRef.current) { const r = resetRef.current; proceedRef.current = null; resetRef.current = null; r(); } setTimeout(() => { lastFocusedRef.current?.focus() ?? tabContentRef.current?.querySelector<HTMLElement>("[data-nav]:not([disabled])")?.focus(); }, 50); }}
-        onCancel={() => { setSaveConfirmOpen(false); if (proceedRef.current) { const p = proceedRef.current; proceedRef.current = null; resetRef.current = null; p(); return; } navigate(-1); }}
+        onCancel={() => { setSaveConfirmOpen(false); if (proceedRef.current) { const p = proceedRef.current; proceedRef.current = null; resetRef.current = null; p(); return; } triggerSafeBack(); }}
         onConfirm={
           (!isEdit || isOriginallyDraft)
             ? async () => { setSaveConfirmOpen(false); await handleSaveDraft(); }

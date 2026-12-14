@@ -17,6 +17,7 @@ import { usePageShortcuts } from "../../../../hooks/usePageShortcuts";
 import { useTableCellNav } from "../../../../hooks/useTableCellNav";
 import type { SupplierPayableSummary } from "../../../../services/payableService";
 import { formatAmount } from "../../../../utils/pricingUtils";
+import { triggerSafeBack } from "../../../../providers/NavigationHistoryProvider";
 
 // ─── Options ────────────────────────────────────────────────────────
 type ShownBy = "name" | "code";
@@ -311,7 +312,7 @@ const AmountPayablePage: React.FC = () => {
       e.preventDefault();
       e.stopPropagation();
       if (showOptionsDialogRef.current) {
-        navigate(-1);
+        triggerSafeBack();
       } else {
         setShowOptionsDialog(true);
       }

@@ -14,6 +14,7 @@ import type {
     SupplierMaterialPriceRow,
     SupplierMaterialPrice,
 } from "../../../features/supplier/types";
+import { triggerSafeBack } from "../../../providers/NavigationHistoryProvider";
 
 const fmtDate = (d: string | null) => (d ? formatDate(d) : "—");
 const fmtMoney = (n: number) => (n > 0 ? `₹${Number(n).toFixed(2)}` : "—");
@@ -182,7 +183,7 @@ const SupplierMaterialPricingList: React.FC = () => {
                     <button
                         type="button"
                         className="inline-flex items-center gap-2 px-4 py-2.5 bg-white border border-slate-300 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-all duration-200 shadow-sm hover:shadow active:scale-95"
-                        onClick={() => navigate(-1)}
+                        onClick={() => triggerSafeBack()}
                     >
                         <FaArrowLeft className="text-slate-400" />
                         Back to Suppliers

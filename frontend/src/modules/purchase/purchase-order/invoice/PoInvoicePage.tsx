@@ -10,6 +10,7 @@ import CommonLoader from "../../../../components/ui/Loader/CommonLoader";
 import { purchaseOrderService } from "../../../../services/purchaseOrderService";
 import { rawMaterialService } from "../../../../services/rawMaterialService";
 import { grnInvoiceService } from "../../../../services/grnInvoiceService";
+import { triggerSafeBack } from "../../../../providers/NavigationHistoryProvider";
 
 // ─── Formatting helpers ─────────────────────────────────────────────────
 const formatMoney = (val: string | number | null | undefined) => {
@@ -82,7 +83,7 @@ const PoInvoicePage: React.FC = () => {
                 handleCreateInvoiceNavigate();
             } else if (e.key === "Escape") {
                 e.preventDefault();
-                navigate(-1);
+                triggerSafeBack();
             }
         };
         document.addEventListener("keydown", handleKeyDown, true);
@@ -231,7 +232,7 @@ const PoInvoicePage: React.FC = () => {
                 <div className="flex flex-wrap items-center justify-between gap-4 mb-6 no-print">
                     <div className="flex items-center gap-2">
                         <button
-                            onClick={() => navigate(-1)}
+                            onClick={() => triggerSafeBack()}
                             className="flex items-center gap-1.5 text-ink-muted hover:text-ink font-semibold bg-transparent border-none outline-none cursor-pointer"
                         >
                             <FaArrowLeft className="text-xs" /> Back

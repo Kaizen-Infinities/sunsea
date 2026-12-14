@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef ,useCallback} from "react";
 import { useFormShortcuts } from "../../../hooks/useFormShortcuts";
 import { useFormKeyboardNav } from "../../../hooks/useFormKeyboardNav";
 import { useDirtyNavGuard } from "../../../hooks/useDirtyNavGuard";
+import { triggerSafeBack } from "../../../providers/NavigationHistoryProvider";
 import { z } from "zod";
 import { FaSave, FaEraser, FaCheck } from "react-icons/fa";
 import { useNavigate, useParams, useLocation } from "react-router-dom";
@@ -250,8 +251,8 @@ const CategoryForm: React.FC = () => {
       p();
       return;
     }
-    navigate("/categories");
-  }, [navigate]);
+    triggerSafeBack();
+  }, []);
 
   const isFormValid = Boolean(
     formData.type &&
@@ -345,7 +346,7 @@ const CategoryForm: React.FC = () => {
   useEffect(() => {
     const handleEscape = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
-      if (document.querySelector("[data-select-portal], [aria-expanded='true'][data-nav]")) return;
+      if (document.querySelector("[data-select-portal], [data-dropdown-open='true'], [aria-expanded='true'][data-nav], [role='dialog']:not([aria-hidden='true'])")) return;
       e.preventDefault();
       e.stopPropagation();
       if (saveConfirmOpenRef.current) {
@@ -354,23 +355,23 @@ const CategoryForm: React.FC = () => {
         lastFocusedRef.current = document.activeElement as HTMLElement;
         setSaveConfirmOpen(true);
       } else {
-        navigate("/categories");
+        triggerSafeBack();
       }
     };
     window.addEventListener("keydown", handleEscape, { capture: true });
     return () => window.removeEventListener("keydown", handleEscape, { capture: true });
-  }, [handleResume, navigate]);
+  }, [handleResume]);
 
   if (isFetchingData) {
     return (
-      <div className="flex justify-center items-center h-64">
+      <div data-escape-guarded="true" className="flex justify-center items-center h-64">
         <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-primary"></div>
       </div>
     );
   }
 
   return (
-    <div>
+    <div data-escape-guarded="true">
       <div className="max-w-[1024px] xl:mr-auto bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between gap-2.5 sm:gap-3 px-3.5 sm:px-5 py-3 sm:py-4 border-b border-line">

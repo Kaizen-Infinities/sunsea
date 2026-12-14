@@ -309,7 +309,7 @@ const PurchaseOrderListPage: React.FC = () => {
   }, []);
 
   return (
-    <div className="w-full p-4 sm:p-5">
+    <div className="w-full">
       <div className="w-full bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
         {/* Page Header */}
         <div className="shrink-0 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 p-6 border-b border-line">

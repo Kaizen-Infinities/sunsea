@@ -15,6 +15,7 @@ import StatusBadge from "../../../components/ui/StatusBadge/Badge";
 import ExportCSVButton from "../../../components/ui/ExportCSVButton/ExportCSVButton";
 import { userService } from "../../../services/userService";
 import { useInfiniteList } from "../../../hooks/useInfiniteList";
+import { triggerSafeBack } from "../../../providers/NavigationHistoryProvider";
 
 const UserList: React.FC = () => {
     const navigate = useNavigate();
@@ -86,13 +87,13 @@ const UserList: React.FC = () => {
         const onKey = (e: KeyboardEvent) => {
             if (e.key !== "Escape") return;
             if (showFormModal || showViewModal) return;
-            if (document.querySelector("[data-select-portal]")) return;
+            if (document.querySelector("[data-select-portal], [data-dropdown-open='true'], [role='dialog']:not([aria-hidden='true'])")) return;
             e.preventDefault();
             e.stopPropagation();
-            navigate(-1);
+            triggerSafeBack();
         };
-        window.addEventListener("keydown", onKey);
-        return () => window.removeEventListener("keydown", onKey);
+        window.addEventListener("keydown", onKey, { capture: true });
+        return () => window.removeEventListener("keydown", onKey, { capture: true });
     }, [navigate, showFormModal, showViewModal]);
 
     const handleSearch = (e: React.ChangeEvent<HTMLInputElement>) => {

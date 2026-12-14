@@ -138,12 +138,24 @@ class ProductShiftRecordService {
     const db = dbTx || prisma;
     const pId = BigInt(productId);
 
-    // Snapshot the current best BEFORE any writes so we can report it accurately.
-    const prevProduct = await db.product.findUnique({
-      where: { id: pId },
-      select: { capacityLitres: true },
-    });
-    const previousBest = Number(prevProduct?.capacityLitres || 0);
+    // Snapshot the current best from BOTH Product.capacityLitres and ProductCapacityHistory
+    // BEFORE evaluating hourlyProduction candidates, so a lower shift run never downgrades
+    // or overwrites an already-saved higher capacity.
+    const [prevProduct, maxHistory] = await Promise.all([
+      db.product.findUnique({
+        where: { id: pId },
+        select: { capacityLitres: true },
+      }),
+      db.productCapacityHistory.findFirst({
+        where: { productId: pId },
+        orderBy: { newCapacity: "desc" },
+        select: { newCapacity: true },
+      }),
+    ]);
+    const previousBest = Math.max(
+      Number(prevProduct?.capacityLitres || 0),
+      Number(maxHistory?.newCapacity || 0)
+    );
 
     // 1. Fetch all hourly production rows for this product
     const hps = await db.hourlyProduction.findMany({
@@ -224,7 +236,7 @@ class ProductShiftRecordService {
     candidates.sort((a, b) => b.achievedQty - a.achievedQty || b.recordedDate.getTime() - a.recordedDate.getTime());
     const winner = candidates.length > 0 ? candidates[0] : null;
 
-    if (winner) {
+    if (winner && winner.achievedQty > previousBest) {
       // Find matching employees
       const empOrConditions: any[] = [];
       if (winner.operatorEmpIds.size > 0) {
@@ -309,15 +321,7 @@ class ProductShiftRecordService {
         });
       }
 
-      // Clean up stale ProductCapacityHistory > winner.achievedQty
-      await db.productCapacityHistory.deleteMany({
-        where: {
-          productId: pId,
-          newCapacity: { gt: winner.achievedQty },
-        },
-      });
-
-      // Update / create capacity history for winner
+      // Update / create capacity history for winner (never delete higher existing records)
       const existingCap = await db.productCapacityHistory.findFirst({
         where: {
           productId: pId,
@@ -366,6 +370,7 @@ class ProductShiftRecordService {
 
       return {
         hasRecord: true,
+        isNewRecord: true,
         previousBest,
         newCapacity: winner.achievedQty,
         record: winningRecord,
@@ -383,21 +388,19 @@ class ProductShiftRecordService {
         }
       };
     } else {
-      // No records with > 0 produced
-      await db.productShiftRecord.updateMany({
-        where: { productId: pId, isHighest: true },
-        data: { isHighest: false },
-      });
-      await db.productCapacityHistory.deleteMany({
-        where: { productId: pId },
-      });
-      await db.product.update({
-        where: { id: pId },
-        data: { capacityLitres: 0 },
-      });
+      // No hourly shift exceeded the saved capacity (`previousBest`) — preserve existing
+      // Product.capacityLitres and ProductCapacityHistory without downgrading.
+      if (previousBest > Number(prevProduct?.capacityLitres || 0)) {
+        await db.product.update({
+          where: { id: pId },
+          data: { capacityLitres: previousBest },
+        });
+      }
       return {
-        hasRecord: false,
-        newCapacity: 0,
+        hasRecord: previousBest > 0,
+        isNewRecord: false,
+        previousBest,
+        newCapacity: previousBest,
         record: null,
         operators: null,
         newHighDetails: null,
