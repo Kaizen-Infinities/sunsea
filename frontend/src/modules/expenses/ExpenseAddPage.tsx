@@ -10,6 +10,7 @@ import { useFormShortcuts } from "../../hooks/useFormShortcuts";
 import { handleGridArrow } from "../../hooks/useFormGridNav";
 import { useListCache, prependToListCacheByPrefix } from "../../hooks/useListCache";
 import { formatAmount, formatAmountOnBlur } from "../../utils/pricingUtils";
+import { triggerSafeBack } from "../../providers/NavigationHistoryProvider";
 
 // Column order for grid arrow nav (matches focusCell field names below).
 // ↑↓ jump rows; ← / → hop columns when the cursor is at the value edge.
@@ -382,7 +383,7 @@ const ExpenseAddPage: React.FC = () => {
             <div className="flex gap-2">
               <button
                 type="button"
-                onClick={() => navigate(-1)}
+                onClick={() => triggerSafeBack()}
                 className="px-4 py-1 text-ink bg-card-2 hover:bg-card border border-line rounded font-semibold text-[11px] transition cursor-pointer"
               >
                 Quit

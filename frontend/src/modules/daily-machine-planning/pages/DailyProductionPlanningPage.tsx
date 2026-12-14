@@ -132,21 +132,27 @@ const DailyProductionPlanningPage: React.FC = () => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         if (contextMenu) {
+          e.preventDefault();
+          e.stopPropagation();
           setContextMenu(null);
         } else if (showWeekSelectModal) {
+          e.preventDefault();
+          e.stopPropagation();
           setShowWeekSelectModal(false);
         } else if (selectedDay !== "ALL") {
+          e.preventDefault();
+          e.stopPropagation();
           setSelectedDay("ALL");
         }
       }
     };
     window.addEventListener("click", handleClickOutside);
     window.addEventListener("scroll", handleClickOutside, true);
-    window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("keydown", handleKeyDown, { capture: true });
     return () => {
       window.removeEventListener("click", handleClickOutside);
       window.removeEventListener("scroll", handleClickOutside, true);
-      window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("keydown", handleKeyDown, { capture: true });
     };
   }, [contextMenu, showWeekSelectModal, selectedDay]);
 

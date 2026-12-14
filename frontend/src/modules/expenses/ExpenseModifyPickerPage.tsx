@@ -5,6 +5,7 @@ import { expenseService, type Expense } from "../../services/expenseService";
 import DatePickerCalendar from "../../components/ui/DatePickerCalendar/DatePickerCalendar";
 import { useListCache } from "../../hooks/useListCache";
 import { useFormShortcuts } from "../../hooks/useFormShortcuts";
+import { triggerSafeBack } from "../../providers/NavigationHistoryProvider";
 
 // Busy-style "Select Expense To Modify" picker. Operator enters Vch No
 // and/or Date → OK finds the expense and navigates to the Modify page.
@@ -107,11 +108,14 @@ const ExpenseModifyPickerPage: React.FC = () => {
         e.preventDefault();
         (document.getElementById("modify-picker-form") as HTMLFormElement | null)?.requestSubmit();
       } else if (e.key === "Escape") {
-        navigate(-1);
+        if (document.querySelector("[data-select-portal], [data-dropdown-open='true'], [role='dialog']:not([aria-hidden='true'])")) return;
+        e.preventDefault();
+        e.stopPropagation();
+        triggerSafeBack();
       }
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, { capture: true });
+    return () => window.removeEventListener("keydown", onKey, { capture: true });
   }, [navigate]);
 
   return (

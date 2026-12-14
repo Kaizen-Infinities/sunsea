@@ -37,13 +37,20 @@ class SalesInvoiceService {
     let subTotal = 0;
     let taxTotal = 0;
 
-    // Look up sales product names for invoice item descriptions
+    // Resolve SalesProduct descriptions & valid Product IDs so SalesInvoiceItem FK never fails
     const spIds = [...new Set(data.items.map(i => String(i.productId)))];
-    const salesProductsForDesc = await prisma.salesProduct.findMany({
-      where: { id: { in: spIds.map(id => BigInt(id)) } },
-      select: { id: true, salesProductName: true, salesProductCode: true },
-    }).catch(() => []);
-    const spNameMap = new Map(salesProductsForDesc.map((sp: any) => [sp.id.toString(), sp.salesProductName || sp.salesProductCode || ""]));
+    const [salesProductsForDesc, validProductsForCreate] = await Promise.all([
+      prisma.salesProduct.findMany({
+        where: { id: { in: spIds.map(id => BigInt(id)) } },
+        include: { components: true },
+      }).catch(() => []),
+      prisma.product.findMany({
+        where: { id: { in: spIds.map(id => BigInt(id)) } },
+        select: { id: true },
+      }).catch(() => []),
+    ]);
+    const spMap = new Map(salesProductsForDesc.map((sp: any) => [sp.id.toString(), sp]));
+    const validProductIdSet = new Set(validProductsForCreate.map((p: any) => p.id.toString()));
 
     const invoiceItems = data.items.map((item) => {
       const qty = Number(item.qty);
@@ -76,9 +83,14 @@ class SalesInvoiceService {
       subTotal += lineSubtotal;
       taxTotal += lineTax;
 
+      const sp = spMap.get(String(item.productId)) as any;
+      const resolvedProductId = validProductIdSet.has(String(item.productId))
+        ? BigInt(item.productId)
+        : (sp?.components?.[0]?.componentProductId ?? BigInt(item.productId));
+
       return {
-        productId: BigInt(item.productId),
-        description: spNameMap.get(String(item.productId)) || null,
+        productId: resolvedProductId,
+        description: sp ? (sp.salesProductName || sp.salesProductCode || null) : null,
         quantity: qty,
         unitPrice: rate,
         weight: Number(item.weight) || 0,

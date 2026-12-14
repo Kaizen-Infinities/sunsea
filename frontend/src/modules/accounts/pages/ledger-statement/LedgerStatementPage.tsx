@@ -30,6 +30,7 @@ import { useDetailCache, invalidateDetailCache, prefetchDetail } from "../../../
 import { usePageShortcuts } from "../../../../hooks/usePageShortcuts";
 import { useListCache } from "../../../../hooks/useListCache";
 import { formatAmount } from "../../../../utils/pricingUtils";
+import { triggerSafeBack } from "../../../../providers/NavigationHistoryProvider";
 
 type ViewMode = "one" | "group" | "all" | "selected";
 
@@ -453,7 +454,7 @@ export const LedgerStatementPage: React.FC = () => {
         // ledger page.
         e.preventDefault();
         setShowFormatDialog(false);
-        navigate(-1);
+        triggerSafeBack();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -531,7 +532,7 @@ export const LedgerStatementPage: React.FC = () => {
       // Mode picker they never saw. Manual flows (bare URL at mount) still walk
       // back step-by-step.
       if (urlSeed.fmtRaw && urlSeed.modeRaw && !isMerged) {
-        navigate(-1);
+        triggerSafeBack();
         return;
       }
       if (isMerged) setShowMergedDialog(true);
@@ -565,7 +566,7 @@ export const LedgerStatementPage: React.FC = () => {
         // exits the ledger page instead of staring at a blank screen.
         e.preventDefault();
         setShowMergedDialog(false);
-        navigate(-1);
+        triggerSafeBack();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -946,7 +947,7 @@ export const LedgerStatementPage: React.FC = () => {
       } else if (e.key === "Escape") {
         // Reverse-nav chain: Table Esc re-opens the Options dialog with
         // current filters pre-loaded. From there Esc walks back further:
-        // Options → Mode → Format → navigate(-1) exits the page. Each
+        // Options → Mode → Format → triggerSafeBack() exits the page. Each
         // Esc unwinds one step; the FINAL entry dialog (Format/Merged)
         // is what actually leaves the page.
         e.preventDefault();

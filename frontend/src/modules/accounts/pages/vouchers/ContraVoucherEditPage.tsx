@@ -11,6 +11,7 @@ import { useListCache, upsertInListCacheByPrefix } from "../../../../hooks/useLi
 import { useDetailCache, updateDetailCache, getDetailFromCache } from "../../../../hooks/useDetailCache";
 import { formatAmount, formatAmountOnBlur } from "../../../../utils/pricingUtils";
 import { handleGridArrow } from "../../../../hooks/useFormGridNav";
+import { triggerSafeBack } from "../../../../providers/NavigationHistoryProvider";
 
 // Excel-style arrow-key nav uses this field order for ← / → within a row.
 // ↑ / ↓ jump between rows in the same column.
@@ -238,7 +239,7 @@ const ContraVoucherEditPage: React.FC = () => {
         updateDetailCache<Voucher>(`voucher-${updated.id}`, updated);
       }
       toast.success("Contra voucher updated");
-      navigate(-1);
+      triggerSafeBack();
     } catch (err: any) {
       toast.error(err?.response?.data?.message || err?.message || "Failed to update");
     } finally {
@@ -480,7 +481,7 @@ const ContraVoucherEditPage: React.FC = () => {
             <div className="flex gap-2">
               <button
                 type="button"
-                onClick={() => navigate(-1)}
+                onClick={() => triggerSafeBack()}
                 className="px-4 py-1 text-ink bg-card-2 hover:bg-card border border-line rounded font-semibold text-[13px] transition cursor-pointer"
               >
                 Quit

@@ -14,6 +14,7 @@ import { useDetailCache } from "../../../../hooks/useDetailCache";
 import { usePageShortcuts } from "../../../../hooks/usePageShortcuts";
 import { useListCache } from "../../../../hooks/useListCache";
 import { accountService, type AccountLedger } from "../../../../services/accountService";
+import { triggerSafeBack } from "../../../../providers/NavigationHistoryProvider";
 
 // ─── Backend response shape ─────────────────────────────────────────
 interface PLAccount {
@@ -227,7 +228,7 @@ const ProfitLossPage: React.FC = () => {
       // Options dialog open Esc → leave the page (one Esc past the modal exits).
       // Table view Esc → open the options dialog with current filters pre-loaded.
       if (showOptionsDialogRef.current) {
-        navigate(-1);
+        triggerSafeBack();
       } else {
         setShowOptionsDialog(true);
       }

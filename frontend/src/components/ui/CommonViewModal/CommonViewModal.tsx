@@ -18,11 +18,16 @@ const CommonViewModal: React.FC<CommonViewModalProps> = ({
   const modalRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    if (!show) return;
     const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && show) onHide();
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        onHide();
+      }
     };
-    document.addEventListener("keydown", handleEscape);
-    return () => document.removeEventListener("keydown", handleEscape);
+    document.addEventListener("keydown", handleEscape, true);
+    return () => document.removeEventListener("keydown", handleEscape, true);
   }, [show, onHide]);
 
   useEffect(() => {

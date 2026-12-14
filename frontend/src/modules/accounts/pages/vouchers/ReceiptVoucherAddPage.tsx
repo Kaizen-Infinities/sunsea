@@ -10,6 +10,7 @@ import DatePickerCalendar from "../../../../components/ui/DatePickerCalendar/Dat
 import { useListCache, prependToListCacheByPrefix } from "../../../../hooks/useListCache";
 import { formatAmount, formatAmountOnBlur } from "../../../../utils/pricingUtils";
 import { handleGridArrow } from "../../../../hooks/useFormGridNav";
+import { triggerSafeBack } from "../../../../providers/NavigationHistoryProvider";
 
 // Excel-style arrow-key nav uses this field order for ← / → within a row.
 // ↑ / ↓ jump between rows in the same column.
@@ -463,7 +464,7 @@ const ReceiptVoucherAddPage: React.FC = () => {
             <div className="flex gap-2">
               <button
                 type="button"
-                onClick={() => navigate(-1)}
+                onClick={() => triggerSafeBack()}
                 className="px-4 py-1 text-ink bg-card-2 hover:bg-card border border-line rounded font-semibold text-[13px] transition cursor-pointer"
               >
                 Quit

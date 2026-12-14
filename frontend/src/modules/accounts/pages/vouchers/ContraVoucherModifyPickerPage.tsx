@@ -5,6 +5,7 @@ import { voucherService, type Voucher } from "../../../../services/voucherServic
 import DatePickerCalendar from "../../../../components/ui/DatePickerCalendar/DatePickerCalendar";
 import { useListCache } from "../../../../hooks/useListCache";
 import { useFormShortcuts } from "../../../../hooks/useFormShortcuts";
+import { triggerSafeBack } from "../../../../providers/NavigationHistoryProvider";
 
 // Busy-style "Select Voucher To Modify (Contra)" picker.
 const ContraVoucherModifyPickerPage: React.FC = () => {
@@ -131,11 +132,14 @@ const ContraVoucherModifyPickerPage: React.FC = () => {
         (document.getElementById("modify-picker-form") as HTMLFormElement | null)
           ?.requestSubmit();
       } else if (e.key === "Escape") {
-        navigate(-1);
+        if (document.querySelector("[data-select-portal], [data-dropdown-open='true'], [role='dialog']:not([aria-hidden='true'])")) return;
+        e.preventDefault();
+        e.stopPropagation();
+        triggerSafeBack();
       }
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, { capture: true });
+    return () => window.removeEventListener("keydown", onKey, { capture: true });
   }, [navigate]);
 
   return (

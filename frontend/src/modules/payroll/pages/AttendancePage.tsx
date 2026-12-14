@@ -15,6 +15,7 @@ import { shiftService } from '../../../services/shiftService';
 import type { Shift } from '../../../features/shifts/types';
 import { usePermission } from '../../../hooks/usePermission';
 import { formatDate } from '../../../utils/dateUtils';
+import { triggerSafeBack } from "../../../providers/NavigationHistoryProvider";
 
 // ─── Status Config ────────────────────────────────────────────────────────────
 const STATUSES = ['PRESENT', 'ABSENT', 'HALF_DAY', 'HOLIDAY'] as const;
@@ -1093,7 +1094,7 @@ const AttendancePage: React.FC = () => {
       p();
       return;
     }
-    navigate(-1);
+    triggerSafeBack();
   }, [navigate]);
 
   // ── Derived: employees filtered by salary type ────────────────────────────
@@ -1469,7 +1470,7 @@ const AttendancePage: React.FC = () => {
         resetRef.current = null;
         p();
       } else {
-        navigate(-1);
+        triggerSafeBack();
       }
     }
   }, [handleSave, navigate]);
@@ -1478,7 +1479,7 @@ const AttendancePage: React.FC = () => {
     if (isDirty || totalMarked > 0) {
       setPageConfirmOpen(true);
     } else {
-      navigate(-1);
+      triggerSafeBack();
     }
   }, [isDirty, totalMarked, navigate]);
 
@@ -1498,7 +1499,7 @@ const AttendancePage: React.FC = () => {
       } else if (isDirtyRef.current || totalMarkedRef.current > 0) {
         setTimeout(() => setPageConfirmOpen(true), 0);
       } else {
-        navigate(-1);
+        triggerSafeBack();
       }
     };
     window.addEventListener('keydown', handleEsc, { capture: true });

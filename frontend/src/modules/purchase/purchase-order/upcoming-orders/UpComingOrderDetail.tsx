@@ -14,6 +14,7 @@ import type { RawMaterial } from "../../../../features/raw-materials/types";
 import Section from "../../../../components/ui/Section/Section";
 import SelectInput from "../../../../components/form/SelectInput/SelectInput";
 import BackButton from "../../../../components/ui/BackButton/BackButton";
+import { triggerSafeBack } from "../../../../providers/NavigationHistoryProvider";
 
 
 // â”€â”€â”€ Report-style read-only Field (matches QuotationForm / SalesOrderDetail) â”€â”€
@@ -209,7 +210,7 @@ const UpComingOrderDetailPage: React.FC = () => {
             });
 
             toast.success("Purchase Order updated successfully!");
-            navigate(-1);
+            triggerSafeBack();
         } catch (err: any) {
             toast.error(err?.message || "Failed to update purchase order");
         } finally {

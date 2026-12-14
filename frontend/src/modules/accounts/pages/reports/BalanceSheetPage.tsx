@@ -12,6 +12,7 @@ import { useDetailCache } from "../../../../hooks/useDetailCache";
 import { usePageShortcuts } from "../../../../hooks/usePageShortcuts";
 import DatePickerCalendar from "../../../../components/ui/DatePickerCalendar/DatePickerCalendar";
 import { formatAmount } from "../../../../utils/pricingUtils";
+import { triggerSafeBack } from "../../../../providers/NavigationHistoryProvider";
 
 // ─── Types (backend response shape) ──────────────────────────────────
 interface BSItem {
@@ -319,7 +320,7 @@ const BalanceSheetPage: React.FC = () => {
       // Table view Esc → re-open the options dialog with current filters pre-loaded
       // (draft state is synced from committed state in the dialog-open effect).
       if (showOptionsDialogRef.current) {
-        navigate(-1);
+        triggerSafeBack();
       } else {
         setShowOptionsDialog(true);
       }

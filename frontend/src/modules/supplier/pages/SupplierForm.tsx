@@ -23,6 +23,7 @@ import { useSocket } from "../../../providers/SocketProvider";
 import { formatAmountOnBlur } from "../../../utils/pricingUtils";
 import { formatDate } from "../../../utils/dateUtils";
 import RecordAuditInfo, { type AuditData } from "../../../components/ui/RecordAuditInfo/RecordAuditInfo";
+import { triggerSafeBack } from "../../../providers/NavigationHistoryProvider";
 
 const supplierFormSchema = z.object({
     companyId: z.string().optional(),
@@ -177,14 +178,14 @@ const SupplierForm: React.FC = () => {
     const handleDiscard = useCallback(() => {
         setSaveConfirmOpen(false);
         if (proceedRef.current) { const p = proceedRef.current; proceedRef.current = null; resetRef.current = null; p(); return; }
-        navigate(-1);
+        triggerSafeBack();
     }, [navigate]);
 
     const handleBack = useCallback(() => {
         if (isDirty) {
             openDiscardModal();
         } else {
-            navigate(-1);
+            triggerSafeBack();
         }
     }, [isDirty, openDiscardModal, navigate]);
 
@@ -201,7 +202,7 @@ const SupplierForm: React.FC = () => {
     useEffect(() => {
         const handleEsc = (e: KeyboardEvent) => {
             if (e.key !== "Escape") return;
-            if (document.querySelector("[data-select-portal], [aria-expanded='true'][data-nav]")) return;
+            if (document.querySelector("[data-select-portal], [data-dropdown-open='true'], [aria-expanded='true'][data-nav], [role='dialog']:not([aria-hidden='true'])")) return;
             e.preventDefault();
             e.stopPropagation();
 
@@ -210,7 +211,7 @@ const SupplierForm: React.FC = () => {
             } else if (isDirtyRef.current) {
                 openDiscardModal();
             } else {
-                navigate(-1);
+                triggerSafeBack();
             }
         };
         window.addEventListener("keydown", handleEsc, { capture: true });
@@ -488,7 +489,7 @@ const SupplierForm: React.FC = () => {
                 }
                 toast.success("Supplier updated successfully!");
                 setIsDirty(false);
-                navigate(-1);
+                triggerSafeBack();
             } else {
                 await addSupplier(payload);
                 toast.success("Supplier created successfully!");
@@ -521,14 +522,14 @@ const SupplierForm: React.FC = () => {
 
     if (isLoadingData) {
         return (
-            <div className="p-6 text-center text-ink-muted">
+            <div data-escape-guarded="true" className="p-6 text-center text-ink-muted">
                 Loading supplier details...
             </div>
         );
     }
 
     return (
-        <div className="max-w-[1400px] xl:mr-auto">
+        <div data-escape-guarded="true" className="max-w-[1400px] xl:mr-auto">
             <div className="bg-card rounded-2xl shadow-sm border border-line overflow-visible">
 
                 {/* Header */}

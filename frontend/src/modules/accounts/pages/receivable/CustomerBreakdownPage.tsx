@@ -25,6 +25,7 @@ import { receivableService, type CustomerReceivableDetail } from "../../../../se
 import { useListCache } from "../../../../hooks/useListCache";
 import { usePageShortcuts } from "../../../../hooks/usePageShortcuts";
 import { formatAmount } from "../../../../utils/pricingUtils";
+import { triggerSafeBack } from "../../../../providers/NavigationHistoryProvider";
 
 export const CustomerBreakdownPage: React.FC = () => {
   const { customerId } = useParams<{ customerId: string }>();
@@ -316,7 +317,7 @@ export const CustomerBreakdownPage: React.FC = () => {
         <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-line">
           <div className="flex items-center gap-2 min-w-0">
             <button
-              onClick={() => navigate(-1)}
+              onClick={() => triggerSafeBack()}
               className="inline-flex items-center gap-1 px-2 py-1 bg-card-2 hover:bg-line text-ink-muted font-semibold rounded text-[13px] transition-colors border border-line shrink-0"
             >
               <FaArrowLeft size={9} /> Back

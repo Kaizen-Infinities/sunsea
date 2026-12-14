@@ -9,6 +9,7 @@ import { usePageShortcuts } from "../../../../hooks/usePageShortcuts";
 import { useFormKeyboardNav } from "../../../../hooks/useFormKeyboardNav";
 import DatePickerCalendar from "../../../../components/ui/DatePickerCalendar/DatePickerCalendar";
 import { formatAmount } from "../../../../utils/pricingUtils";
+import { triggerSafeBack } from "../../../../providers/NavigationHistoryProvider";
 
 // Busy-style filter — Journal defaults: Voucher Series = <<-ALL->>, all
 // display toggles = N (matches Busy's "List of Journal Vouchers" screen).
@@ -79,7 +80,7 @@ const JournalEntryPage: React.FC = () => {
       // Filter panel open → Esc leaves the page (one step past the modal).
       // Table view Esc → re-open the filter panel with current filters pre-loaded.
       if (panelOpenRef.current) {
-        navigate(-1);
+        triggerSafeBack();
       } else {
         setPending(applied);
         setPanelOpen(true);

@@ -22,6 +22,7 @@ import CommonConfirmModal from "../../../components/ui/CommonConfirmModal/Common
 import { useFormKeyboardNav } from "../../../hooks/useFormKeyboardNav";
 import { useFormShortcuts } from "../../../hooks/useFormShortcuts";
 import { useDirtyNavGuard } from "../../../hooks/useDirtyNavGuard";
+import { triggerSafeBack } from "../../../providers/NavigationHistoryProvider";
 import { markStaleByPrefix } from "../../../hooks/useListCache";
 import RecordAuditInfo, { type AuditData } from "../../../components/ui/RecordAuditInfo/RecordAuditInfo";
 
@@ -250,8 +251,8 @@ const CustomerFormPage: React.FC = () => {
       p();
       return;
     }
-    navigate("/customers");
-  }, [navigate]);
+    triggerSafeBack();
+  }, []);
 
   useDirtyNavGuard(isDirty, (proceed, reset) => {
     proceedRef.current = proceed;
@@ -263,9 +264,9 @@ const CustomerFormPage: React.FC = () => {
     if (isDirty) {
       openDiscardModal();
     } else {
-      navigate("/customers");
+      triggerSafeBack();
     }
-  }, [isDirty, openDiscardModal, navigate]);
+  }, [isDirty, openDiscardModal]);
 
   // Keep refs in sync so the Esc handler always reads the latest values
   // without needing to tear-down and re-register the listener on every render.
@@ -292,13 +293,13 @@ const CustomerFormPage: React.FC = () => {
       } else if (isDirtyRef.current) {
         openDiscardModal();
       } else {
-        navigate("/customers");
+        triggerSafeBack();
       }
     };
     window.addEventListener("keydown", handleEsc, { capture: true });
     return () => window.removeEventListener("keydown", handleEsc, { capture: true });
     // Only stable callbacks + navigate here — volatile state is read via refs above.
-  }, [handleResume, openDiscardModal, navigate]);
+  }, [handleResume, openDiscardModal]);
 
   const handleRemoveAddress = (index: number) => {
     remove(index);
@@ -531,11 +532,11 @@ const CustomerFormPage: React.FC = () => {
 
 
   if (loading) {
-    return <div className="p-6 text-center text-ink-muted">Loading customer details...</div>;
+    return <div data-escape-guarded="true" className="p-6 text-center text-ink-muted">Loading customer details...</div>;
   }
 
   return (
-    <div className="max-w-[1400px] xl:mr-auto">
+    <div data-escape-guarded="true" className="max-w-[1400px] xl:mr-auto">
       <div className="bg-card rounded-2xl shadow-sm border border-line overflow-visible">
         <div className="flex items-center justify-between gap-2.5 sm:gap-3 px-3.5 sm:px-5 py-3 sm:py-4 border-b border-line">
           <div className="flex flex-col min-w-0">

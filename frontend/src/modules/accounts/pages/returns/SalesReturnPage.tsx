@@ -434,7 +434,7 @@ export const SalesReturnPage: React.FC = () => {
   ];
 
   return (
-    <div data-escape-guarded className="w-full p-4 sm:p-5">
+    <div className="w-full p-4 sm:p-5">
       <div className="w-full bg-card rounded-2xl shadow-sm border border-line overflow-hidden flex-1 flex flex-col min-h-[calc(100vh-140px)]">
 
         {/* Header */}

@@ -9,6 +9,7 @@ import { usePageShortcuts } from "../../../../hooks/usePageShortcuts";
 import { useFormKeyboardNav } from "../../../../hooks/useFormKeyboardNav";
 import DatePickerCalendar from "../../../../components/ui/DatePickerCalendar/DatePickerCalendar";
 import { formatAmount } from "../../../../utils/pricingUtils";
+import { triggerSafeBack } from "../../../../providers/NavigationHistoryProvider";
 
 // Contra filter — same defaults as Journal per Busy's convention:
 // Voucher Series = <<-ALL->>, all display toggles = N.
@@ -85,7 +86,7 @@ const ContraVoucherPage: React.FC = () => {
       // Filter panel open → walk back one page in history.
       // Table view Esc → open the filter panel pre-loaded with the applied filters.
       if (panelOpenRef.current) {
-        navigate(-1);
+        triggerSafeBack();
       } else {
         setPending(applied);
         setPanelOpen(true);

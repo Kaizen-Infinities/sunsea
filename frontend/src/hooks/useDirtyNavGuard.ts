@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { triggerSafeBack } from "../providers/NavigationHistoryProvider";
 
 /**
  * useDirtyNavGuard — block in-app navigation while a form is dirty.
@@ -33,6 +34,9 @@ let globalSuppressPop = false;
  */
 export function discardAndLeave(fallbackNavigate?: () => void) {
   globalSuppressPop = true;
+  if (triggerSafeBack()) {
+    return;
+  }
   if (typeof window !== "undefined" && window.history.state?.__dirtyGuardSentinel) {
     window.history.go(-2);
   } else if (fallbackNavigate) {
@@ -80,9 +84,11 @@ export function useDirtyNavGuard(
       pendingDestRef.current = null;
       onBlockedRef.current(
         () => {
-          // proceed: pop past sentinel + original entry.
+          // proceed: leave via safe back stack (never crossing /dashboard) or fallback.
           suppressPopRef.current = true;
-          window.history.go(-2);
+          if (!triggerSafeBack()) {
+            window.history.go(-2);
+          }
         },
         () => {
           // reset: nothing to do; sentinel already keeps user on this page.

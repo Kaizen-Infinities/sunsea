@@ -2,6 +2,7 @@ import React from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { formatDateTime } from "../utils/dateUtils";
 import { ArrowLeft, History, User as UserIcon, Calendar } from "lucide-react";
+import { triggerSafeBack } from "../providers/NavigationHistoryProvider";
 
 export const RecordAuditHistoryPage: React.FC = () => {
   const location = useLocation();
@@ -15,7 +16,7 @@ export const RecordAuditHistoryPage: React.FC = () => {
     return (
       <div className="w-full min-w-0 ">
         <div className="p-6">
-          <div className="flex items-center gap-2 mb-6 cursor-pointer text-primary" onClick={() => navigate(-1)}>
+          <div className="flex items-center gap-2 mb-6 cursor-pointer text-primary" onClick={() => triggerSafeBack()}>
             <ArrowLeft size={20} />
             <span className="font-medium">Go Back</span>
           </div>
@@ -31,7 +32,7 @@ export const RecordAuditHistoryPage: React.FC = () => {
     <div className="p-6 max-w-5xl mx-auto h-[calc(100vh-10rem)] flex flex-col">
       <div className="flex items-center gap-4 mb-6 shrink-0">
         <button
-          onClick={() => navigate(-1)}
+          onClick={() => triggerSafeBack()}
           className="p-2 -ml-2 rounded-lg hover:bg-card-2 text-ink-subtle hover:text-ink transition-colors cursor-pointer"
           title="Go Back"
         >

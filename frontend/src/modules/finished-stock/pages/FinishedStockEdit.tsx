@@ -9,6 +9,7 @@ import SelectInput from "../../../components/form/SelectInput/SelectInput";
 import CustomButton from "../../../components/ui/Button/Button";
 import BackButton from "../../../components/ui/BackButton/BackButton";
 import { formatAmountOnBlur } from "../../../utils/pricingUtils";
+import { triggerSafeBack } from "../../../providers/NavigationHistoryProvider";
 
 const CATEGORY_OPTIONS = [
     { label: "T-Shirt", value: "T-Shirt" },
@@ -67,7 +68,7 @@ const FinishedStockEdit: React.FC = () => {
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
         toast.success("Finished stock updated successfully!");
-        navigate(-1);
+        triggerSafeBack();
     };
 
     return (
@@ -191,7 +192,7 @@ const FinishedStockEdit: React.FC = () => {
                         <CustomButton
                             text="Cancel"
                             icon={FaEraser}
-                            onClick={() => navigate(-1)}
+                            onClick={() => triggerSafeBack()}
                         />
                         <div className="ms-2">
                             <CustomButton

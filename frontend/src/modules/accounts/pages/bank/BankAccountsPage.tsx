@@ -8,6 +8,7 @@ import { useListCache, invalidateCache, prefetchCache } from "../../../../hooks/
 import { usePageShortcuts } from "../../../../hooks/usePageShortcuts";
 import { useSocketSync } from "../../../../hooks/useSocketSync";
 import { formatAmount, formatAmountOnBlur } from "../../../../utils/pricingUtils";
+import { triggerSafeBack } from "../../../../providers/NavigationHistoryProvider";
 
 interface BankAccount {
   id: number;
@@ -56,6 +57,29 @@ const BankAccountsPage: React.FC = () => {
   const [editOpeningBalance, setEditOpeningBalance] = useState<string>("");
   const [editSubmitting, setEditSubmitting] = useState(false);
   const [repairRunning, setRepairRunning] = useState(false);
+
+  useEffect(() => {
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (document.querySelector("[data-select-portal], [data-dropdown-open='true']")) return;
+      if (editingBank) {
+        e.preventDefault();
+        e.stopPropagation();
+        setEditingBank(null);
+        setEditOpeningBalance("");
+      } else if (showAddForm) {
+        e.preventDefault();
+        e.stopPropagation();
+        setShowAddForm(false);
+      } else if (!document.querySelector("[role='dialog']:not([aria-hidden='true'])")) {
+        e.preventDefault();
+        e.stopPropagation();
+        triggerSafeBack();
+      }
+    };
+    window.addEventListener("keydown", handleEsc, { capture: true });
+    return () => window.removeEventListener("keydown", handleEsc, { capture: true });
+  }, [editingBank, showAddForm]);
 
   const cacheKey = `accounts:bank-accounts`;
 
@@ -375,7 +399,7 @@ const BankAccountsPage: React.FC = () => {
 
       {/* Add Bank Account Modal */}
       {showAddForm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm">
           <div className="bg-card border border-line rounded-lg shadow-2xl w-[520px] max-w-[95vw] overflow-hidden">
             <div className="px-4 py-2.5 bg-blue-600 text-white flex items-center gap-2">
               <FaUniversity className="text-sm" />
@@ -495,7 +519,7 @@ const BankAccountsPage: React.FC = () => {
 
       {/* Edit Opening Balance Modal */}
       {editingBank && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm">
           <div className="bg-card border border-line rounded-lg shadow-2xl w-[480px] max-w-[95vw] overflow-hidden">
             <div className="px-4 py-2.5 bg-blue-600 text-white flex items-center gap-2">
               <FaPen className="text-xs" />

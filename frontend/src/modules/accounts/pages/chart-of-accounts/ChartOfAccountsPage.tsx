@@ -18,6 +18,7 @@ import { useListCache, prependToListCacheByPrefix } from "../../../../hooks/useL
 import { usePageShortcuts } from "../../../../hooks/usePageShortcuts";
 import { useTableCellNav } from "../../../../hooks/useTableCellNav";
 import { usePermission } from "../../../../hooks/usePermission";
+import { triggerSafeBack } from "../../../../providers/NavigationHistoryProvider";
 
 export const ChartOfAccountsPage: React.FC = () => {
   const { can } = usePermission();
@@ -77,7 +78,7 @@ export const ChartOfAccountsPage: React.FC = () => {
       if (showModalRef.current) {
         setShowModal(false);
       } else {
-        navigate(-1);
+        triggerSafeBack();
       }
     };
     window.addEventListener("keydown", handleEsc, { capture: true });

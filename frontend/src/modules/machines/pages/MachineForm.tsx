@@ -20,6 +20,7 @@ import { useSocketSync } from "../../../hooks/useSocketSync";
 import { useDirtyNavGuard } from "../../../hooks/useDirtyNavGuard";
 
 import { invalidateCacheByPrefix } from "../../../hooks/useListCache";
+import { triggerSafeBack } from "../../../providers/NavigationHistoryProvider";
 
 const machineSchema = z.object({
     machineId: z.string().min(1, "Machine ID is required").max(20, "Maximum 20 characters allowed"),
@@ -248,7 +249,7 @@ const MachineForm: React.FC = () => {
             invalidateCacheByPrefix("machines:");
             setIsDirty(false);
             if (isEdit) {
-                navigate(-1);
+                triggerSafeBack();
             } else {
                 setFormData(initialFormState);
                 setErrors({});
@@ -270,7 +271,7 @@ const MachineForm: React.FC = () => {
     useEffect(() => {
         const handleEsc = (e: KeyboardEvent) => {
             if (e.key !== "Escape") return;
-            if (document.querySelector("[data-select-portal], [aria-expanded='true'][data-nav]")) return;
+            if (document.querySelector("[data-select-portal], [data-dropdown-open='true'], [aria-expanded='true'][data-nav], [role='dialog']:not([aria-hidden='true'])")) return;
             e.preventDefault();
             e.stopPropagation();
 
@@ -281,7 +282,7 @@ const MachineForm: React.FC = () => {
                 lastFocusedRef.current = document.activeElement as HTMLElement | null;
                 setSaveConfirmOpen(true);
             } else {
-                navigate(-1);
+                triggerSafeBack();
             }
         };
         window.addEventListener("keydown", handleEsc, { capture: true });
@@ -331,7 +332,7 @@ const MachineForm: React.FC = () => {
 
     if (loading) {
         return (
-            <div className="flex justify-center items-center h-64">
+            <div data-escape-guarded="true" className="flex justify-center items-center h-64">
                 <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-primary"></div>
             </div>
         );
@@ -339,7 +340,7 @@ const MachineForm: React.FC = () => {
 
     return (
         <>
-            <div className="max-w-[1024px] xl:mr-auto">
+            <div data-escape-guarded="true" className="max-w-[1024px] xl:mr-auto">
                 <div className="bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
                     <div className="flex items-center justify-between gap-2.5 sm:gap-3 px-3.5 sm:px-5 py-3 sm:py-4 border-b border-line">
                         <div className="flex flex-col min-w-0">
@@ -350,7 +351,7 @@ const MachineForm: React.FC = () => {
                             {isEdit && <RecordAuditInfo auditData={auditInfo} title="Machine" />}
                         </div>
                         <div className="shrink-0">
-                            <BackButton text="Back to List" onClick={() => navigate(-1)} />
+                            <BackButton text="Back to List" onClick={() => triggerSafeBack()} />
                         </div>
                     </div>
 
@@ -484,7 +485,7 @@ const MachineForm: React.FC = () => {
                 onCancel={() => {
                     setSaveConfirmOpen(false);
                     if (proceedRef.current) { const p = proceedRef.current; proceedRef.current = null; resetRef.current = null; p(); return; }
-                    navigate(-1);
+                    triggerSafeBack();
                 }}
                 onConfirm={() => {
                     setSaveConfirmOpen(false);

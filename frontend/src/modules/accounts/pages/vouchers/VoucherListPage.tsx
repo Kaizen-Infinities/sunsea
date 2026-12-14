@@ -145,6 +145,7 @@ export const VoucherListPage: React.FC = () => {
       if (isModalOpen) {
         if (e.key === "Escape") {
           e.preventDefault();
+          e.stopPropagation();
           closeViewModal();
         }
         return;
@@ -176,8 +177,8 @@ export const VoucherListPage: React.FC = () => {
         openViewModal(vouchers[selectedRowIdx]);
       }
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, { capture: true });
+    return () => window.removeEventListener("keydown", onKey, { capture: true });
   }, [isModalOpen, vouchers, selectedRowIdx]);
 
   const renderStatusBadge = (statusStr?: string) => {

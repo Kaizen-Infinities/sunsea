@@ -21,6 +21,7 @@ import { useFormKeyboardNav } from "../../../hooks/useFormKeyboardNav";
 import { markStaleByPrefix } from "../../../hooks/useListCache";
 import { salesRepService } from "../../../services/salesRepService";
 import type { SalesRep, SalesRepFormData, AvailableCustomer } from "../../../types/salesRep.types";
+import { triggerSafeBack } from "../../../providers/NavigationHistoryProvider";
 
 const INDIA_COUNTRY_ID = 101;
 
@@ -90,6 +91,9 @@ export const SalesRepFormPage: React.FC = () => {
   const proceedRef = useRef<(() => void) | null>(null);
   const resetRef = useRef<(() => void) | null>(null);
   const handleSaveRef = useRef<() => void>(() => {});
+  const isDirtyRef = useRef(false);
+  const saveConfirmOpenRef = useRef(false);
+  useEffect(() => { saveConfirmOpenRef.current = saveConfirmOpen; }, [saveConfirmOpen]);
 
   const formRef = useRef<HTMLFormElement>(null);
   const handleFormKeyDown = useFormKeyboardNav(formRef);
@@ -111,6 +115,32 @@ export const SalesRepFormPage: React.FC = () => {
     resetRef.current = resetGuard;
     setSaveConfirmOpen(true);
   });
+
+  useEffect(() => { isDirtyRef.current = isDirty; }, [isDirty]);
+
+  useEffect(() => {
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (document.querySelector("[data-select-portal], [data-dropdown-open='true'], [role='dialog']:not([aria-hidden='true'])")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (saveConfirmOpenRef.current) {
+        setSaveConfirmOpen(false);
+        if (resetRef.current) {
+          const r = resetRef.current;
+          proceedRef.current = null;
+          resetRef.current = null;
+          r();
+        }
+      } else if (isDirtyRef.current) {
+        setSaveConfirmOpen(true);
+      } else {
+        triggerSafeBack();
+      }
+    };
+    window.addEventListener("keydown", handleEsc, { capture: true });
+    return () => window.removeEventListener("keydown", handleEsc, { capture: true });
+  }, []);
 
   useFormShortcuts({
     onSave: () => handleSaveRef.current(),
@@ -442,7 +472,7 @@ export const SalesRepFormPage: React.FC = () => {
   const currentRepCode = watch("repCode");
 
   return (
-    <div className="w-full flex-1 flex flex-col min-h-0">
+    <div data-escape-guarded="true" className="w-full flex-1 flex flex-col min-h-0">
       <div className="w-full flex-1 flex flex-col bg-card rounded-2xl shadow-sm border border-line overflow-hidden min-h-[calc(100vh-140px)]">
         {/* Header */}
         <div className="shrink-0 flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 py-3 border-b border-line">
@@ -788,7 +818,7 @@ export const SalesRepFormPage: React.FC = () => {
         onCancel={() => {
           setSaveConfirmOpen(false);
           if (proceedRef.current) proceedRef.current();
-          else navigate(-1);
+          else triggerSafeBack();
         }}
         title="Discard Changes?"
         message="Are you sure you want to leave? Any unsaved details will be lost."

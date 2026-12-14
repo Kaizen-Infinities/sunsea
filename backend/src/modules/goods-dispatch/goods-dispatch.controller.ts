@@ -38,6 +38,7 @@ class GoodsDispatchController {
       getIO().emit("finishedGoodsStock:updated", { source: "goodsDispatch" });
       getIO().emit("product:updated", { source: "goodsDispatch" });
       getIO().emit("inventory:stockUpdated", { source: "goodsDispatch" });
+      getIO().emit("stockAdjustment:created", { source: "goodsDispatch" });
     } catch (_) {}
 
     return res.status(201).json(
@@ -102,6 +103,7 @@ class GoodsDispatchController {
       getIO().emit("finishedGoodsStock:updated", { source: "goodsDispatch" });
       getIO().emit("product:updated", { source: "goodsDispatch" });
       getIO().emit("inventory:stockUpdated", { source: "goodsDispatch" });
+      getIO().emit("stockAdjustment:updated", { source: "goodsDispatch" });
     } catch (_) {}
 
     return res.status(200).json(
@@ -125,6 +127,7 @@ class GoodsDispatchController {
       getIO().emit("finishedGoodsStock:updated", { source: "goodsDispatch" });
       getIO().emit("product:updated", { source: "goodsDispatch" });
       getIO().emit("inventory:stockUpdated", { source: "goodsDispatch" });
+      getIO().emit("stockAdjustment:updated", { source: "goodsDispatch" });
     } catch (_) {}
 
     return res.status(200).json(

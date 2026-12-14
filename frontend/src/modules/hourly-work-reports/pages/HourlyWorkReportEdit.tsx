@@ -15,6 +15,7 @@ import { useAppDispatch } from "../../../hooks/reduxHooks";
 import { updateHourlyProduction } from "../../../features/hourly-productions/hourlyProductionSlice";
 import BackButton from "../../../components/ui/BackButton/BackButton";
 import CommonModal from "../../../components/ui/Modal/CommonModal";
+import { triggerSafeBack } from "../../../providers/NavigationHistoryProvider";
 
 const HourlyWorkReportEdit: React.FC = () => {
     const navigate = useNavigate();
@@ -77,11 +78,11 @@ const HourlyWorkReportEdit: React.FC = () => {
     useEffect(() => {
         const handleEscape = (e: KeyboardEvent) => {
             if (e.key !== "Escape") return;
-            if (document.querySelector("[data-select-portal], [aria-expanded='true'][data-nav]")) return;
+            if (document.querySelector("[data-select-portal], [data-dropdown-open='true'], [aria-expanded='true'][data-nav], [role='dialog']:not([aria-hidden='true'])")) return;
             e.preventDefault(); e.stopPropagation();
             if (saveConfirmOpenRef.current) { setSaveConfirmOpen(false); return; }
             if (isDirtyRef.current) { lastFocusedRef.current = document.activeElement as HTMLElement; setSaveConfirmOpen(true); }
-            else { navigate(-1); }
+            else { triggerSafeBack(); }
         };
         window.addEventListener("keydown", handleEscape, { capture: true });
         return () => window.removeEventListener("keydown", handleEscape, { capture: true });
@@ -148,7 +149,7 @@ const HourlyWorkReportEdit: React.FC = () => {
                 setShowNewHighModal(true);
             } else {
                 if (proceedRef.current) { const p = proceedRef.current; proceedRef.current = null; resetRef.current = null; p(); return; }
-                navigate(-1);
+                triggerSafeBack();
             }
         } catch (err: any) {
             toast.error(err || "Failed to update report");
@@ -159,7 +160,7 @@ const HourlyWorkReportEdit: React.FC = () => {
 
     return (
         <>
-        <div className="p-4 md:p-6 min-h-screen">
+        <div data-escape-guarded="true" className="p-4 md:p-6 min-h-screen">
             <div className="bg-card rounded-2xl shadow-sm border border-line-soft">
 
                 {/* Page Header */}
@@ -348,7 +349,7 @@ const HourlyWorkReportEdit: React.FC = () => {
                         <CustomButton
                             text="Cancel"
                             icon={FaEraser}
-                            onClick={() => navigate(-1)}
+                            onClick={() => triggerSafeBack()}
                             disabled={isSubmitting}
                             variant="secondary"
                         />
@@ -369,7 +370,7 @@ const HourlyWorkReportEdit: React.FC = () => {
                 show={showNewHighModal}
                 onHide={() => {
                     setShowNewHighModal(false);
-                    navigate(-1);
+                    triggerSafeBack();
                 }}
                 title={
                     <div className="flex items-center gap-2 text-indigo-400 font-bold">
@@ -382,7 +383,7 @@ const HourlyWorkReportEdit: React.FC = () => {
                         text="Awesome!"
                         onClick={() => {
                             setShowNewHighModal(false);
-                            navigate(-1);
+                            triggerSafeBack();
                         }}
                     />
                 }
@@ -460,7 +461,7 @@ const HourlyWorkReportEdit: React.FC = () => {
             cancelText="Discard"
             confirmVariant="primary"
             confirmIcon={FaCheck}
-            onCancel={() => { setSaveConfirmOpen(false); setIsDirty(false); if (proceedRef.current) { const p = proceedRef.current; proceedRef.current = null; resetRef.current = null; p(); return; } navigate(-1); }}
+            onCancel={() => { setSaveConfirmOpen(false); setIsDirty(false); if (proceedRef.current) { const p = proceedRef.current; proceedRef.current = null; resetRef.current = null; p(); return; } triggerSafeBack(); }}
         />
         </>
     );

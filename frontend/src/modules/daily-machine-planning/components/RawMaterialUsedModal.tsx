@@ -212,7 +212,7 @@ export const RawMaterialUsedModal: React.FC<RawMaterialUsedModalProps> = ({
   const kpiCards = [
     { label: "Total Produced",    val: fmt(summary.totalProduced, 0),   unit: "pcs",   cls: "text-ink" },
     { label: "Perfect Pieces",    val: fmt(summary.totalGoodPieces, 0), unit: "pcs",   cls: "text-emerald-500" },
-    { label: "Rejected / Scrap",  val: fmt((summary.totalRejectedPieces || 0) + (summary.totalScrapQty || 0), 1), unit: "pcs", cls: "text-rose-500" },
+    { label: "Rejected / Scrap",  val: `${fmt(summary.totalRejectedPieces || 0, 0)} / ${fmt(summary.totalScrapQty || 0, 2)}`, unit: "pcs / kg", cls: "text-rose-500" },
     { label: "RM Used (Perfect)", val: fmt(summary.totalRmUsedForGood), unit: "kg",    cls: "text-sky-500" },
     { label: "RM Wastage",        val: fmt(summary.totalRmWastage),     unit: "kg",    cls: "text-amber-500" },
     { label: "Total RM Used",     val: fmt(summary.totalRmUsed),        unit: "kg",    cls: "text-accent" },
@@ -307,12 +307,13 @@ export const RawMaterialUsedModal: React.FC<RawMaterialUsedModalProps> = ({
               </div>
             )}
             {mode === "day" && (
-              <input
-                type="date"
-                value={selectedDate}
-                onChange={(e) => setSelectedDate(e.target.value)}
-                className="h-9 rounded-lg border border-line bg-card px-3 text-xs font-medium text-ink focus:outline-none focus:ring-1 focus:ring-accent focus:border-accent transition-colors"
-              />
+              <div className="w-40">
+                <DatePickerCalendar
+                  name="selectedDate"
+                  value={selectedDate}
+                  onChange={(e) => setSelectedDate(e.target.value)}
+                />
+              </div>
             )}
           </div>
 
@@ -355,15 +356,20 @@ export const RawMaterialUsedModal: React.FC<RawMaterialUsedModalProps> = ({
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1.5">
                       <p className="text-[10px] font-bold uppercase tracking-widest text-ink-subtle">From Date</p>
-                      <input type="date" value={pendingFromDate}
+                      <DatePickerCalendar
+                        name="pendingFromDate"
+                        value={pendingFromDate}
                         onChange={(e) => setPendingFromDate(e.target.value)}
-                        className="w-full h-9 rounded-lg border border-line bg-card-2 px-3 text-xs font-medium text-ink focus:outline-none focus:ring-1 focus:ring-accent transition-colors" />
+                      />
                     </div>
                     <div className="space-y-1.5">
                       <p className="text-[10px] font-bold uppercase tracking-widest text-ink-subtle">To Date</p>
-                      <input type="date" value={pendingToDate} min={pendingFromDate || undefined}
+                      <DatePickerCalendar
+                        name="pendingToDate"
+                        value={pendingToDate}
+                        minDate={pendingFromDate || undefined}
                         onChange={(e) => setPendingToDate(e.target.value)}
-                        className="w-full h-9 rounded-lg border border-line bg-card-2 px-3 text-xs font-medium text-ink focus:outline-none focus:ring-1 focus:ring-accent transition-colors" />
+                      />
                     </div>
                   </div>
                   <FilterRow label="Machine" value={pendingMachine} onChange={setPendingMachine}

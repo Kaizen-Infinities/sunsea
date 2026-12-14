@@ -15,6 +15,7 @@ import {
   clearCurrent,
 } from "../../../features/stock-adjustments/stockAdjustmentSlice";
 import { usePermission } from "../../../hooks/usePermission";
+import { useSocketSync } from "../../../hooks/useSocketSync";
 import CustomButton from "../../../components/ui/Button/Button";
 import BackButton from "../../../components/ui/BackButton/BackButton";
 import StatusBadge from "../../../components/ui/StatusBadge/Badge";
@@ -78,6 +79,10 @@ const StockAdjustmentView: React.FC = () => {
     if (id) dispatch(fetchStockAdjustmentById(id));
     return () => { dispatch(clearCurrent()); };
   }, [dispatch, id]);
+
+  useSocketSync("stockAdjustment", undefined, () => {
+    if (id) dispatch(fetchStockAdjustmentById(id));
+  });
 
   const handleApprove = async (targetStatus: string) => {
     if (!id || isApproving) return;

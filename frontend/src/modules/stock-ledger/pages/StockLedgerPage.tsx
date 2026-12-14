@@ -125,18 +125,35 @@ export const StockLedgerPage: React.FC = () => {
 
   useEffect(() => {
     if (!socket) return;
-    const reload = () => fetchLedger();
-    socket.on("stockJournal:created", reload);
-    socket.on("stockJournal:updated", reload);
-    socket.on("stockJournal:deleted", reload);
-    socket.on("rawMaterial:updated", reload);
-    socket.on("finishedStock:updated", reload);
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const reload = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = null;
+        fetchLedger();
+      }, 50);
+    };
+    const events = [
+      "stockJournal:created",
+      "stockJournal:updated",
+      "stockJournal:deleted",
+      "stockAdjustment:created",
+      "stockAdjustment:updated",
+      "stockAdjustment:deleted",
+      "grnInvoice:created",
+      "grnInvoice:updated",
+      "grnInvoice:deleted",
+      "salesInvoice:created",
+      "salesInvoice:updated",
+      "salesInvoice:deleted",
+      "rawMaterial:updated",
+      "finishedStock:updated",
+      "inventory:stockUpdated",
+    ];
+    events.forEach((ev) => socket.on(ev, reload));
     return () => {
-      socket.off("stockJournal:created", reload);
-      socket.off("stockJournal:updated", reload);
-      socket.off("stockJournal:deleted", reload);
-      socket.off("rawMaterial:updated", reload);
-      socket.off("finishedStock:updated", reload);
+      if (timer) clearTimeout(timer);
+      events.forEach((ev) => socket.off(ev, reload));
     };
   }, [socket, fetchLedger]);
 

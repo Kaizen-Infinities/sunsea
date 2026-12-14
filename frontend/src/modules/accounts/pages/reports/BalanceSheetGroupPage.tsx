@@ -12,6 +12,7 @@ import apiClient from "../../../../api/apiClient";
 import { useDetailCache } from "../../../../hooks/useDetailCache";
 import { useListCache } from "../../../../hooks/useListCache";
 import { usePageShortcuts } from "../../../../hooks/usePageShortcuts";
+import { triggerSafeBack } from "../../../../providers/NavigationHistoryProvider";
 import { accountService, type AccountLedger } from "../../../../services/accountService";
 import { formatAmount } from "../../../../utils/pricingUtils";
 
@@ -230,8 +231,8 @@ const BalanceSheetGroupPage: React.FC = () => {
   );
 
   const goBackToBalanceSheet = useCallback(() => {
-    navigate("/accounts/balance-sheet");
-  }, [navigate]);
+    triggerSafeBack();
+  }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

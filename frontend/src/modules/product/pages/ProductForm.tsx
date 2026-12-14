@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useRef, useCallback } from "react"
 import { useFormShortcuts } from "../../../hooks/useFormShortcuts";
 import { useFormKeyboardNav } from "../../../hooks/useFormKeyboardNav";
 import { useDirtyNavGuard } from "../../../hooks/useDirtyNavGuard";
+import { triggerSafeBack } from "../../../providers/NavigationHistoryProvider";
 import { useNavigate, useParams } from "react-router-dom";
 import { FaSave, FaEraser, FaTimes, FaPlus, FaImage, FaCheck } from "react-icons/fa";
 import { toast } from "react-toastify";
@@ -602,8 +603,8 @@ const ProductForm: React.FC = () => {
             p();
             return;
         }
-        navigate("/products");
-    }, [navigate]);
+        triggerSafeBack();
+    }, []);
 
     const handleSaveFromModal = useCallback(async () => {
         setSaveConfirmOpen(false);
@@ -630,7 +631,7 @@ const ProductForm: React.FC = () => {
     useEffect(() => {
         const handleEscape = (e: KeyboardEvent) => {
             if (e.key !== "Escape") return;
-            if (document.querySelector("[data-select-portal], [aria-expanded='true'][data-nav]")) return;
+            if (document.querySelector("[data-select-portal], [data-dropdown-open='true'], [aria-expanded='true'][data-nav], [role='dialog']:not([aria-hidden='true'])")) return;
             e.preventDefault();
             e.stopPropagation();
             if (saveConfirmOpenRef.current) {
@@ -639,12 +640,12 @@ const ProductForm: React.FC = () => {
                 lastFocusedRef.current = document.activeElement as HTMLElement;
                 setSaveConfirmOpen(true);
             } else {
-                navigate("/products");
+                triggerSafeBack();
             }
         };
         window.addEventListener("keydown", handleEscape, { capture: true });
         return () => window.removeEventListener("keydown", handleEscape, { capture: true });
-    }, [handleResume, navigate]);
+    }, [handleResume]);
 
     const isFormValid = Boolean(
         formData.productName.trim() &&
@@ -1042,7 +1043,7 @@ const ProductForm: React.FC = () => {
 
     if (isLoadingData) {
         return (
-            <div className="flex justify-center items-center py-20">
+            <div data-escape-guarded="true" className="flex justify-center items-center py-20">
                 <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
             </div>
         );
@@ -1050,7 +1051,7 @@ const ProductForm: React.FC = () => {
 
     return (
         <>
-        <div className="w-full max-w-[1200px] mr-auto product-form-compact">
+        <div data-escape-guarded="true" className="w-full max-w-[1200px] mr-auto product-form-compact">
             {/* Compact overrides for child form components */}
             <style>{`
                 .product-form-compact label { margin-bottom: 3px !important; font-size: 11px !important; }

@@ -132,6 +132,7 @@ export function useFormShortcuts({ onSave, onDelete, autoFocusField, gridDeleteR
     };
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e as any).__fkeyHandled) return;
       if (e.key === "F2") {
         e.preventDefault();
         e.stopPropagation();

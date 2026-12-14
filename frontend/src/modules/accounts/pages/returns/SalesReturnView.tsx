@@ -10,6 +10,7 @@ import SearchInput from "../../../../components/ui/SearchInput/SearchInput";
 import CustomButton from "../../../../components/ui/Button/Button";
 import { fetchCompany } from "../../../../features/company/companySlice";
 import { copySavedSalesReturnToStockJournal } from "../../../../utils/stockJournalClipboard";
+import { triggerSafeBack } from "../../../../providers/NavigationHistoryProvider";
 
 // ─── Formatting helpers ─────────────────────────────────────────────────────
 const formatMoney = (val: number | null | undefined) => {
@@ -146,7 +147,13 @@ const SalesReturnView: React.FC = () => {
         const handleKeyDown = (e: KeyboardEvent) => {
             const target = e.target as HTMLElement;
             const inField = target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
-            if (e.key === "Escape") { e.preventDefault(); navigate(-1); return; }
+            if (e.key === "Escape") {
+                if (document.querySelector("[data-select-portal], [data-dropdown-open='true'], [role='dialog']:not([aria-hidden='true'])")) return;
+                e.preventDefault();
+                e.stopPropagation();
+                triggerSafeBack();
+                return;
+            }
             if (e.key === "F10") { e.preventDefault(); window.print(); return; }
             if (!inField && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
                 if (filteredReturns.length === 0) return;
@@ -155,19 +162,19 @@ const SalesReturnView: React.FC = () => {
                     const nextIdx = Math.min((currentIdx >= 0 ? currentIdx : -1) + 1, filteredReturns.length - 1);
                     if (nextIdx !== currentIdx && filteredReturns[nextIdx]) {
                         e.preventDefault();
-                        navigate(`/sales-returns/details/${filteredReturns[nextIdx].id}`);
+                        navigate(`/sales-returns/details/${filteredReturns[nextIdx].id}`, { replace: true });
                     }
                 } else {
                     const prevIdx = Math.max((currentIdx >= 0 ? currentIdx : 1) - 1, 0);
                     if (prevIdx !== currentIdx && filteredReturns[prevIdx]) {
                         e.preventDefault();
-                        navigate(`/sales-returns/details/${filteredReturns[prevIdx].id}`);
+                        navigate(`/sales-returns/details/${filteredReturns[prevIdx].id}`, { replace: true });
                     }
                 }
             }
         };
-        window.addEventListener("keydown", handleKeyDown);
-        return () => window.removeEventListener("keydown", handleKeyDown);
+        window.addEventListener("keydown", handleKeyDown, { capture: true });
+        return () => window.removeEventListener("keydown", handleKeyDown, { capture: true });
     }, [filteredReturns, idParam, salesReturn, navigate]);
 
     const handleSocketUpdate = useCallback(() => {
@@ -242,7 +249,7 @@ const SalesReturnView: React.FC = () => {
             <div className="hidden md:flex w-72 md:w-80 flex-shrink-0 bg-card border-r border-line flex-col h-full no-print">
                 <div className="p-4 border-b border-line flex flex-col gap-3">
                     <button
-                        onClick={() => navigate(-1)}
+                        onClick={() => triggerSafeBack()}
                         className="flex items-center gap-2 text-ink hover:text-primary font-bold text-lg transition-colors"
                     >
                         <FaArrowLeft className="text-sm" /> Sales Returns
@@ -264,7 +271,7 @@ const SalesReturnView: React.FC = () => {
                         return (
                             <div
                                 key={r.id}
-                                onClick={() => navigate(`/sales-returns/details/${r.id}`)}
+                                onClick={() => navigate(`/sales-returns/details/${r.id}`, { replace: true })}
                                 className={`p-4 cursor-pointer hover:bg-card-2 transition-colors ${isSelected ? "bg-primary/10 border-l-4 border-primary" : ""}`}
                             >
                                 <div className="flex justify-between items-start mb-1">

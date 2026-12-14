@@ -24,6 +24,7 @@ import CommonViewModal from "../../../../components/ui/CommonViewModal/CommonVie
 import StatusBadge from "../../../../components/ui/StatusBadge/Badge";
 import { usePermission } from "../../../../hooks/usePermission";
 import { formatAmount, formatAmountOnBlur } from "../../../../utils/pricingUtils";
+import { triggerSafeBack } from "../../../../providers/NavigationHistoryProvider";
 
 interface FormReturnRow {
   rawMaterialId: string;
@@ -172,6 +173,19 @@ export const PurchaseReturnPage: React.FC = () => {
       exportBtn?.click();
     },
   });
+
+  useEffect(() => {
+    if (!showModal) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (document.querySelector("[data-select-portal], [data-dropdown-open='true']")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setShowModal(false);
+    };
+    window.addEventListener("keydown", handleEsc, { capture: true });
+    return () => window.removeEventListener("keydown", handleEsc, { capture: true });
+  }, [showModal]);
 
   useSocketSync("grnInvoice", undefined, refresh);
   useSocketSync("supplier", undefined, refresh);
@@ -567,7 +581,7 @@ export const PurchaseReturnPage: React.FC = () => {
   ];
 
   return (
-    <div data-escape-guarded className="w-full p-4 sm:p-5">
+    <div className="w-full p-4 sm:p-5">
       <div className="w-full bg-card rounded-2xl shadow-sm border border-line overflow-hidden flex-1 flex flex-col min-h-[calc(100vh-140px)]">
 
         {/* Header */}
@@ -690,7 +704,7 @@ export const PurchaseReturnPage: React.FC = () => {
 
       {/* â”€â”€ Purchase Return Modal â”€â”€ */}
       {showModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm" onClick={() => setShowModal(false)}>
+        <div data-escape-guarded="true" role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm" onClick={() => setShowModal(false)}>
           <div className="bg-card border border-line-soft rounded-xl shadow-2xl w-[720px] max-w-[95vw] max-h-[90vh] flex flex-col overflow-hidden po-return-compact" onClick={(e) => e.stopPropagation()}>
             <style>{`
               .po-return-compact input, .po-return-compact select { height: 30px !important; min-height: 30px !important; font-size: 12px !important; padding-top: 0 !important; padding-bottom: 0 !important; }

@@ -16,6 +16,7 @@ import { createShift, updateShift, fetchShifts } from "../../../features/shifts/
 import { shiftService } from "../../../services/shiftService";
 import { invalidateCacheByPrefix } from "../../../hooks/useListCache";
 import type { RootState, AppDispatch } from "../../../app/store";
+import { triggerSafeBack } from "../../../providers/NavigationHistoryProvider";
 const initialFormState = {
     id: 0,
     shiftCode: "",
@@ -142,7 +143,7 @@ const ShiftForm: React.FC = () => {
                 toast.success("Shift updated successfully!");
                 invalidateCacheByPrefix("shifts:");
                 setIsDirty(false);
-                navigate(-1);
+                triggerSafeBack();
             } else {
                 await dispatch(createShift(payload)).unwrap();
                 toast.success("Shift created successfully!");
@@ -173,7 +174,7 @@ const ShiftForm: React.FC = () => {
     useEffect(() => {
         const handleEscape = (e: KeyboardEvent) => {
             if (e.key !== "Escape") return;
-            if (document.querySelector("[data-select-portal], [aria-expanded='true'][data-nav]")) return;
+            if (document.querySelector("[data-select-portal], [data-dropdown-open='true'], [aria-expanded='true'][data-nav], [role='dialog']:not([aria-hidden='true'])")) return;
             e.preventDefault();
             e.stopPropagation();
             if (saveConfirmOpenRef.current) {
@@ -183,7 +184,7 @@ const ShiftForm: React.FC = () => {
                 lastFocusedRef.current = document.activeElement as HTMLElement;
                 setSaveConfirmOpen(true);
             } else {
-                navigate(-1);
+                triggerSafeBack();
             }
         };
         window.addEventListener("keydown", handleEscape, { capture: true });
@@ -221,13 +222,13 @@ const ShiftForm: React.FC = () => {
 
     if (fetchingData) {
         return (
-            <div className="flex justify-center items-center h-64">
+            <div data-escape-guarded="true" className="flex justify-center items-center h-64">
                 <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-primary"></div>
             </div>
         );
     }
     return (
-        <div className="max-w-[1024px] xl:mr-auto">
+        <div data-escape-guarded="true" className="max-w-[1024px] xl:mr-auto">
             <form ref={formRef} onSubmit={handleSubmit} onKeyDown={handleFormKeyDown} noValidate>
                 <div className="bg-card rounded-2xl shadow-sm border border-line overflow-visible">
                     <div className="flex items-center justify-between gap-2.5 sm:gap-3 px-3.5 sm:px-5 py-3 sm:py-4 border-b border-line">
@@ -323,7 +324,7 @@ const ShiftForm: React.FC = () => {
                     setSaveConfirmOpen(false);
                     handleSubmitRef.current();
                 }}
-                onCancel={() => { setSaveConfirmOpen(false); setIsDirty(false); if (proceedRef.current) { const p = proceedRef.current; proceedRef.current = null; resetRef.current = null; p(); return; } navigate(-1); }}
+                onCancel={() => { setSaveConfirmOpen(false); setIsDirty(false); if (proceedRef.current) { const p = proceedRef.current; proceedRef.current = null; resetRef.current = null; p(); return; } triggerSafeBack(); }}
                 title="Discard Changes?"
                 message="Are you sure you want to leave? Any unsaved shift details will be lost."
                 warningText="Save to keep your changes, or Discard to leave."

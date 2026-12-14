@@ -10,6 +10,7 @@ import { useListCache, upsertInListCacheByPrefix } from "../../hooks/useListCach
 import { useDetailCache, updateDetailCache, getDetailFromCache } from "../../hooks/useDetailCache";
 import { useFormShortcuts } from "../../hooks/useFormShortcuts";
 import { formatAmountOnBlur } from "../../utils/pricingUtils";
+import { triggerSafeBack } from "../../providers/NavigationHistoryProvider";
 
 const ACTIVE_CELL = "focus:bg-slate-900 focus:text-white focus:font-semibold";
 
@@ -132,7 +133,7 @@ const ExpenseEditPage: React.FC = () => {
         updateDetailCache<Expense>(`expense-${updated.id}`, updated);
       }
       toast.success("Expense updated");
-      navigate(-1);
+      triggerSafeBack();
     } catch (err: any) {
       toast.error(err?.response?.data?.message || err?.message || "Failed to update");
     } finally {
@@ -230,7 +231,7 @@ const ExpenseEditPage: React.FC = () => {
             <div className="flex gap-2">
               <button
                 type="button"
-                onClick={() => navigate(-1)}
+                onClick={() => triggerSafeBack()}
                 className="px-4 py-1 text-ink bg-card-2 hover:bg-card border border-line rounded font-semibold text-[11px] transition cursor-pointer"
               >
                 Quit

@@ -68,16 +68,6 @@ const HorizontalNav = () => {
   // Click outside listener for navigation dropdown menus
   useEffect(() => {
     const handleOutsideClick = (e: MouseEvent | TouchEvent) => {
-      if (e.key === "Escape" && activeMenuIdRef.current) {
-        e.preventDefault();
-        e.stopPropagation();
-        closeAll();
-        if (activeNavIdxRef.current >= 0) {
-          focusNav(activeNavIdxRef.current);
-        }
-        return;
-      }
-
       const target = e.target as HTMLElement | null;
       if (!target) return;
 
