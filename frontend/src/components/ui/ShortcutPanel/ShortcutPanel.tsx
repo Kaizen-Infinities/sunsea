@@ -5,6 +5,7 @@ import {
   type ShortcutCategory,
 } from "../../../config/shortcuts";
 import { usePermission } from "../../../hooks/usePermission";
+import { triggerSafeBack } from "../../../providers/NavigationHistoryProvider";
 import { FaKeyboard, FaChevronRight, FaChevronLeft, FaCalculator } from "react-icons/fa";
 
 interface ShortcutPanelProps {
@@ -91,7 +92,7 @@ const ShortcutPanel: React.FC<ShortcutPanelProps> = ({
 
   const handleClick = useCallback((sc: (typeof SHORTCUTS)[number]) => {
     if (sc.route)                     { navigate(sc.route);                                        return; }
-    if (sc.action === "back")         { navigate(-1);                                              return; }
+    if (sc.action === "back")         { triggerSafeBack();                                         return; }
     if (sc.action === "dashboard")    { navigate("/dashboard");                                    return; }
     if (sc.action === "toggle-panel") { onToggle();                                                return; }
     if (sc.action === "calculator")   { onOpenCalculator();                                        return; }

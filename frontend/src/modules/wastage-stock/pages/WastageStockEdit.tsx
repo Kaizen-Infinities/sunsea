@@ -10,6 +10,7 @@ import CustomButton from "../../../components/ui/Button/Button";
 import UOMSelect from "../../../components/form/SelectInput/UOMSelect";
 import BackButton from "../../../components/ui/BackButton/BackButton";
 import { formatAmountOnBlur } from "../../../utils/pricingUtils";
+import { triggerSafeBack } from "../../../providers/NavigationHistoryProvider";
 
 const CATEGORY_OPTIONS = [
     { label: "Fabric Scraps", value: "Fabric Scraps" },
@@ -71,7 +72,7 @@ const WastageStockEdit: React.FC = () => {
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
         toast.success("Wastage Stock updated successfully!");
-        navigate(-1);
+        triggerSafeBack();
     };
 
     return (
@@ -196,7 +197,7 @@ const WastageStockEdit: React.FC = () => {
                         <CustomButton
                             text="Cancel"
                             icon={FaEraser}
-                            onClick={() => navigate(-1)}
+                            onClick={() => triggerSafeBack()}
                         />
                         <div className="ms-2">
                             <CustomButton

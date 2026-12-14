@@ -10,6 +10,7 @@ import SceneSales from "./scenes/SceneSales";
 import SceneInventoryFinance from "./scenes/SceneInventoryFinance";
 import SceneFieldSales from "./scenes/SceneFieldSales";
 import { inrCompact } from "./tvFormat";
+import { triggerSafeBack } from "../../../providers/NavigationHistoryProvider";
 
 /* ══════════════════════════════════════════════════════════════════
    MANAGEMENT TV DASHBOARD
@@ -115,14 +116,18 @@ const TvDashboard: React.FC = () => {
           else document.documentElement.requestFullscreen?.().catch(() => {});
           break;
         case "Escape":
-          if (!document.fullscreenElement) navigate(-1);
+          if (!document.fullscreenElement) {
+            e.preventDefault();
+            e.stopPropagation();
+            triggerSafeBack();
+          }
           break;
         default:
           break;
       }
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, { capture: true });
+    return () => window.removeEventListener("keydown", onKey, { capture: true });
   }, [step, toggleTheme, navigate]);
 
   /* ── Summary banner ───────────────────────────────────────────── */
@@ -301,10 +306,10 @@ const TvDashboard: React.FC = () => {
 
             {/* Exit — a full-screen route needs a visible way back. */}
             <div
-              onClick={() => navigate(-1)}
+              onClick={() => triggerSafeBack()}
               role="button"
               tabIndex={0}
-              onKeyDown={(e) => e.key === "Enter" && navigate(-1)}
+              onKeyDown={(e) => e.key === "Enter" && triggerSafeBack()}
               title="Switch to the regular dashboard (Esc)"
               style={{
                 background: T.badgeBg,

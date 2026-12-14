@@ -124,6 +124,7 @@ export const SalesRepDailyLogPage: React.FC = () => {
   // Cheque Photo Upload & Preview State
   const [uploadingRowIndex, setUploadingRowIndex] = useState<number | null>(null);
   const [previewPhotoUrl, setPreviewPhotoUrl] = useState<string | null>(null);
+  console.log(previewPhotoUrl,'previewPhotoUrl')
 
   const { socket } = useSocket();
 

@@ -14,6 +14,7 @@ import SearchInput from "../../../../components/ui/SearchInput/SearchInput";
 import { fetchCompany } from "../../../../features/company/companySlice";
 import CommonLoader from "../../../../components/ui/Loader/CommonLoader";
 import { getImageUrl } from "../../../../utils/ImageUrls";
+import { triggerSafeBack } from "../../../../providers/NavigationHistoryProvider";
 
 // ─── Formatting helpers ─────────────────────────────────────────────────
 const formatMoney = (val: string | number | null | undefined) => {
@@ -148,7 +149,10 @@ const GrnInvoiceViewPage: React.FC = () => {
         const handleKeyDown = (e: KeyboardEvent) => {
             if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
             if (e.key === "Escape") {
-                navigate(-1);
+                if (document.querySelector("[data-select-portal], [data-dropdown-open='true'], [role='dialog']:not([aria-hidden='true'])")) return;
+                e.preventDefault();
+                e.stopPropagation();
+                triggerSafeBack();
             } else if (e.key === "e" || e.key === "E") {
                 if (selectedItem?.id) {
                     e.preventDefault();
@@ -159,8 +163,8 @@ const GrnInvoiceViewPage: React.FC = () => {
                 window.print();
             }
         };
-        window.addEventListener("keydown", handleKeyDown);
-        return () => window.removeEventListener("keydown", handleKeyDown);
+        window.addEventListener("keydown", handleKeyDown, { capture: true });
+        return () => window.removeEventListener("keydown", handleKeyDown, { capture: true });
     }, [selectedItem?.id, navigate]);
 
     // Fetch supplier balance when invoice loads
@@ -312,7 +316,9 @@ const GrnInvoiceViewPage: React.FC = () => {
                     .replace(/\s+/g, " ")
                     .trim()
                     .replace(/\b\w/g, (c: string) => c.toUpperCase());
-                rows.push({ label: cleanLabel || "Sundry", sign: isDeduction ? -1 : 1, amount: Number(r.amount) });
+                const rateNum = Number(r.rate);
+                const rateText = Number.isFinite(rateNum) && rateNum > 0 ? ` (${Number(rateNum.toFixed(2))}%)` : "";
+                rows.push({ label: `${cleanLabel || "Sundry"}${rateText}`, sign: isDeduction ? -1 : 1, amount: Number(r.amount) });
             });
         }
         return rows;
@@ -365,7 +371,7 @@ const GrnInvoiceViewPage: React.FC = () => {
                 {/* Header */}
                 <div className="p-4 border-b border-line flex flex-col gap-3">
                     <button
-                        onClick={() => navigate(-1)}
+                        onClick={() => triggerSafeBack()}
                         className="flex items-center gap-2 text-ink hover:text-primary font-bold text-lg bg-transparent border-none outline-none cursor-pointer text-left transition-colors"
                     >
                         <FaArrowLeft className="text-sm" /> Bill & Invoice
@@ -436,7 +442,7 @@ const GrnInvoiceViewPage: React.FC = () => {
                         <div className="flex items-center justify-between gap-4 mb-6 no-print">
                             <div className="flex items-center gap-2">
                                 <button
-                                    onClick={() => navigate(-1)}
+                                    onClick={() => triggerSafeBack()}
                                     className="md:hidden flex items-center gap-1.5 text-ink-muted hover:text-ink font-semibold bg-transparent border-none outline-none cursor-pointer"
                                 >
                                     <FaArrowLeft className="text-xs" /> Back

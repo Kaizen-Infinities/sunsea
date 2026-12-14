@@ -9,6 +9,7 @@ import { useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
 
 import { useInfiniteList } from "../../../hooks/useInfiniteList";
+import { useSocket } from "../../../providers/SocketProvider";
 import { stockAdjustmentService } from "../../../services/stockAdjustmentService";
 import { usePermission } from "../../../hooks/usePermission";
 
@@ -243,6 +244,24 @@ const StockAdjustmentList: React.FC = () => {
     socketModule: "stockAdjustment",
     enabled: can("stock-adjustments.view"),
   });
+
+  const { socket } = useSocket();
+  useEffect(() => {
+    if (!socket) return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const handleStockUpdated = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = null;
+        refresh();
+      }, 50);
+    };
+    socket.on("inventory:stockUpdated", handleStockUpdated);
+    return () => {
+      if (timer) clearTimeout(timer);
+      socket.off("inventory:stockUpdated", handleStockUpdated);
+    };
+  }, [socket, refresh]);
 
   usePageShortcuts({
     onRefresh: () => refresh(),

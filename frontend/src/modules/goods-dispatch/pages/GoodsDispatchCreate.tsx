@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useMemo } from "react";
 import { useFormShortcuts } from "../../../hooks/useFormShortcuts";
 import { useFormKeyboardNav } from "../../../hooks/useFormKeyboardNav";
 import { useDirtyNavGuard } from "../../../hooks/useDirtyNavGuard";
+import { triggerSafeBack } from "../../../providers/NavigationHistoryProvider";
 import { useNavigate, useParams } from "react-router-dom";
 import { toast } from "react-toastify";
 import { FaSave, FaArrowLeft, FaPlus } from "react-icons/fa";
@@ -102,18 +103,19 @@ const GoodsDispatchCreate: React.FC = () => {
     const handleEscape = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       if (saveConfirmOpenRef.current) return;
+      if (document.querySelector("[data-select-portal], [data-dropdown-open='true'], [role='dialog']:not([aria-hidden='true'])")) return;
       e.preventDefault();
       e.stopPropagation();
       if (isDirtyRef.current) {
         lastFocusedRef.current = document.activeElement as HTMLElement;
         setSaveConfirmOpen(true);
       } else {
-        navigate("/production/goods-dispatch");
+        triggerSafeBack();
       }
     };
     document.addEventListener("keydown", handleEscape, true);
     return () => document.removeEventListener("keydown", handleEscape, true);
-  }, [navigate]);
+  }, []);
 
   useEffect(() => {
     dispatch(fetchEligibleOrders({}));
@@ -550,7 +552,7 @@ const GoodsDispatchCreate: React.FC = () => {
 
   return (
     <>
-    <div ref={formRef} onKeyDown={handleFormKeyDown} onInput={() => setIsDirty(true)}
+    <div data-escape-guarded="true" ref={formRef} onKeyDown={handleFormKeyDown} onInput={() => setIsDirty(true)}
       className="w-full bg-card rounded-2xl border border-line shadow-sm overflow-hidden flex flex-col"
       style={{ height: "calc(100vh - 120px)", minHeight: "580px" }}
     >
@@ -717,7 +719,7 @@ const GoodsDispatchCreate: React.FC = () => {
       onConfirm={() => {
         setSaveConfirmOpen(false);
         if (proceedRef.current) { const p = proceedRef.current; proceedRef.current = null; resetRef.current = null; p(); return; }
-        navigate(-1);
+        triggerSafeBack();
       }}
       title="Discard Changes?"
       message="You have unsaved changes. Are you sure you want to leave without saving?"

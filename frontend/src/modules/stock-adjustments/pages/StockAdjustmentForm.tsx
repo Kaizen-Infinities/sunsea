@@ -31,6 +31,7 @@ import DatePickerCalendar from "../../../components/ui/DatePickerCalendar/DatePi
 import CommonConfirmModal from "../../../components/ui/CommonConfirmModal/CommonConfirmModal";
 import BusyItemsTable, { type BusyColumn } from "../../../components/form/OrderItemsTable/BusyItemsTable";
 import AutocompleteInput, { type AutocompleteOption } from "../../../components/form/AutocompleteInput/AutocompleteInput";
+import { triggerSafeBack } from "../../../providers/NavigationHistoryProvider";
 
 // ──────────────────────────────────────────
 // Constants
@@ -863,7 +864,7 @@ const StockAdjustmentForm: React.FC = () => {
       lastFocusedRef.current = document.activeElement as HTMLElement;
       setSaveConfirmOpen(true);
     } else {
-      navigate(-1);
+      triggerSafeBack();
     }
   };
 
@@ -875,7 +876,7 @@ const StockAdjustmentForm: React.FC = () => {
   useEffect(() => {
     const handleEscape = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
-      if (document.querySelector("[data-select-portal], [aria-expanded='true'][data-nav]")) return;
+      if (document.querySelector("[data-select-portal], [data-dropdown-open='true'], [aria-expanded='true'][data-nav], [role='dialog']:not([aria-hidden='true'])")) return;
       e.preventDefault();
       e.stopPropagation();
       if (saveConfirmOpenRef.current) {
@@ -885,7 +886,7 @@ const StockAdjustmentForm: React.FC = () => {
         lastFocusedRef.current = document.activeElement as HTMLElement;
         setSaveConfirmOpen(true);
       } else {
-        navigate(-1);
+        triggerSafeBack();
       }
     };
     window.addEventListener("keydown", handleEscape, { capture: true });
@@ -972,7 +973,7 @@ const StockAdjustmentForm: React.FC = () => {
           toast.success("Material Issue updated successfully");
           setIsDirty(false);
           if (proceedRef.current) { const p = proceedRef.current; proceedRef.current = null; resetRef.current = null; p(); return; }
-          navigate(-1);
+          triggerSafeBack();
         } else {
           await dispatch(createStockAdjustment(payload)).unwrap();
           toast.success("Material Issue saved successfully");
@@ -981,7 +982,7 @@ const StockAdjustmentForm: React.FC = () => {
             setSaveConfirmOpen(false);
             setIsSubmitting(false);
             if (proceedRef.current) { const p = proceedRef.current; proceedRef.current = null; resetRef.current = null; p(); return; }
-            navigate(-1);
+            triggerSafeBack();
             return;
           }
           setFormData({
@@ -1087,7 +1088,7 @@ const StockAdjustmentForm: React.FC = () => {
         toast.success("Stock Adjustment updated successfully");
         setIsDirty(false);
         if (proceedRef.current) { const p = proceedRef.current; proceedRef.current = null; resetRef.current = null; p(); return; }
-        navigate(-1);
+        triggerSafeBack();
       } else {
         await dispatch(createStockAdjustment(finalPayload)).unwrap();
         toast.success("Stock Adjustment created successfully");
@@ -1096,7 +1097,7 @@ const StockAdjustmentForm: React.FC = () => {
           setSaveConfirmOpen(false);
           setIsSubmitting(false);
           if (proceedRef.current) { const p = proceedRef.current; proceedRef.current = null; resetRef.current = null; p(); return; }
-          navigate(-1);
+          triggerSafeBack();
           return;
         }
         setFormData({
@@ -1130,7 +1131,7 @@ const StockAdjustmentForm: React.FC = () => {
   const validItemsCount = formData.items.filter((item: any) => item.uniqueKey || item.rawMaterialId || item.productItemId || item.name).length;
 
   return (
-    <div className="w-full mx-auto">
+    <div data-escape-guarded="true" className="w-full mx-auto">
       <div className="max-w-[1300px] xl:mr-auto bg-card rounded-2xl shadow-sm border border-line overflow-visible">
         {/* Page Header */}
         <div className="flex items-center justify-between gap-2.5 sm:gap-3 px-3.5 sm:px-6 py-3 sm:py-4 border-b border-line">
@@ -1352,7 +1353,7 @@ const StockAdjustmentForm: React.FC = () => {
           setSaveConfirmOpen(false);
           setIsDirty(false);
           if (proceedRef.current) { const p = proceedRef.current; proceedRef.current = null; resetRef.current = null; p(); return; }
-          navigate(-1);
+          triggerSafeBack();
         }}
       />
     </div>

@@ -1,5 +1,5 @@
 
-import React, { useState, useEffect, useCallback, useMemo } from "react";
+import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { toast } from "react-toastify";
 import { FaBoxOpen, FaExclamationTriangle, FaListAlt, FaClipboardList, FaCheckCircle } from "react-icons/fa";
 import type { RawMaterial } from "../../../features/raw-materials/types";
@@ -172,6 +172,25 @@ const DailyRawMaterialIssueModal: React.FC<Props> = ({ show, onHide, defaultDate
   const [activeTab, setActiveTab] = useState<"detail" | "issue">("detail");
   const [shiftFilter, setShiftFilter] = useState<string>("ALL");
   const [showConfirmDialog, setShowConfirmDialog] = useState(false);
+  const issueTableWrapperRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!show || loading || activeTab !== "issue") return;
+    const timer = setTimeout(() => {
+      const container = issueTableWrapperRef.current;
+      if (!container) return;
+      const firstInput = container.querySelector<HTMLElement>(
+        "[data-r='0'] input:not([disabled]):not([readonly]), input:not([disabled]):not([readonly]), [data-r='0'][data-c]"
+      );
+      if (firstInput) {
+        firstInput.focus();
+        if (firstInput instanceof HTMLInputElement) {
+          try { firstInput.select(); } catch {}
+        }
+      }
+    }, 60);
+    return () => clearTimeout(timer);
+  }, [show, loading, activeTab]);
 
   // ── Fetch ────────────────────────────────────────────────────────────────
 
@@ -1154,18 +1173,20 @@ const DailyRawMaterialIssueModal: React.FC<Props> = ({ show, onHide, defaultDate
                     </div>
                   </div>
                 )}
-                <BusyItemsTable
-                  columns={issueRowColumns}
-                  rows={issueRows}
-                  onChange={(newRows) => setIssueRows(newRows)}
-                  onAdd={addManualRow}
-                  onRemove={(i) => setIssueRows((prev) => prev.filter((_, j) => j !== i))}
-                  isRowDeletable={() => true}
-                  editable
-                  emptyRow={emptyIssueRow}
-                  visibleRows={6}
-                  rowHeight={44}
-                />
+                <div ref={issueTableWrapperRef}>
+                  <BusyItemsTable
+                    columns={issueRowColumns}
+                    rows={issueRows}
+                    onChange={(newRows) => setIssueRows(newRows)}
+                    onAdd={addManualRow}
+                    onRemove={(i) => setIssueRows((prev) => prev.filter((_, j) => j !== i))}
+                    isRowDeletable={() => true}
+                    editable
+                    emptyRow={emptyIssueRow}
+                    visibleRows={6}
+                    rowHeight={44}
+                  />
+                </div>
 
                 {hasInsufficientStock && !alreadyIssued && (
                   <div className="flex items-center gap-2.5 bg-rose-50 dark:bg-rose-950/30 border border-rose-300 dark:border-rose-500/30 rounded-xl p-3 text-xs text-rose-800 dark:text-rose-300">

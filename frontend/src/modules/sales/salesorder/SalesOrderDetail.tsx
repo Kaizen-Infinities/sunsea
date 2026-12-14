@@ -4,6 +4,7 @@ import { useNavigate, useParams, useLocation } from "react-router-dom";
 import { toast } from "react-toastify";
 
 import BackButton from "../../../components/ui/BackButton/BackButton";
+import { triggerSafeBack } from "../../../providers/NavigationHistoryProvider";
 import CustomButton from "../../../components/ui/Button/Button";
 import DetailBox from "../../../components/ui/DetailBox/DetailBox";
 import CommonLoader from "../../../components/ui/Loader/CommonLoader";
@@ -176,13 +177,15 @@ const SalesOrderDetail: React.FC = () => {
                 e.stopPropagation();
                 handleCreateInvoiceNavigate();
             } else if (e.key === "Escape") {
+                if (document.querySelector("[data-select-portal], [data-dropdown-open='true'], [role='dialog']:not([aria-hidden='true'])")) return;
                 e.preventDefault();
-                navigate("/sales-order");
+                e.stopPropagation();
+                triggerSafeBack();
             }
         };
         document.addEventListener("keydown", handleKeyDown, true);
         return () => document.removeEventListener("keydown", handleKeyDown, true);
-    }, [handleCreateInvoiceNavigate, navigate]);
+    }, [handleCreateInvoiceNavigate]);
 
     const isInterState = Boolean((order as any)?.isInterState);
 
@@ -553,7 +556,7 @@ const SalesOrderDetail: React.FC = () => {
         : customer?.shippingPincode || customer?.addresses?.[1]?.address?.pincode || "";
 
     return (
-        <div className="w-full mx-auto space-y-3">
+        <div data-escape-guarded="true" className="w-full mx-auto space-y-3">
             <div className="max-w-[1024px] xl:mr-auto bg-card rounded-2xl shadow-sm border border-line overflow-hidden">
                 {/* ── Page Header ── */}
                 <div className="px-4 py-3 border-b border-line bg-card-2">

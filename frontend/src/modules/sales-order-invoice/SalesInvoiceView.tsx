@@ -12,6 +12,7 @@ import { useSocketSync } from "../../hooks/useSocketSync";
 import CustomButton from "../../components/ui/Button/Button";
 import SearchInput from "../../components/ui/SearchInput/SearchInput";
 import { fetchCompany } from "../../features/company/companySlice";
+import { triggerSafeBack } from "../../providers/NavigationHistoryProvider";
 
 
 // ─── Formatting helpers ─────────────────────────────────────────────────
@@ -161,8 +162,10 @@ const SalesInvoiceView: React.FC = () => {
             const inField = target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
 
             if (e.key === "Escape") {
+                if (document.querySelector("[data-select-portal], [data-dropdown-open='true'], [role='dialog']:not([aria-hidden='true'])")) return;
                 e.preventDefault();
-                navigate(-1);
+                e.stopPropagation();
+                triggerSafeBack();
                 return;
             }
 
@@ -180,20 +183,20 @@ const SalesInvoiceView: React.FC = () => {
                     const nextIdx = Math.min((currentIndex >= 0 ? currentIndex : -1) + 1, filteredInvoices.length - 1);
                     if (nextIdx !== currentIndex && filteredInvoices[nextIdx]) {
                         e.preventDefault();
-                        navigate(`/sales-invoices/details/${filteredInvoices[nextIdx].id}`);
+                        navigate(`/sales-invoices/details/${filteredInvoices[nextIdx].id}`, { replace: true });
                     }
                 } else if (e.key === "ArrowUp") {
                     const prevIdx = Math.max((currentIndex >= 0 ? currentIndex : 1) - 1, 0);
                     if (prevIdx !== currentIndex && filteredInvoices[prevIdx]) {
                         e.preventDefault();
-                        navigate(`/sales-invoices/details/${filteredInvoices[prevIdx].id}`);
+                        navigate(`/sales-invoices/details/${filteredInvoices[prevIdx].id}`, { replace: true });
                     }
                 }
             }
         };
 
-        window.addEventListener("keydown", handleKeyDown);
-        return () => window.removeEventListener("keydown", handleKeyDown);
+        window.addEventListener("keydown", handleKeyDown, { capture: true });
+        return () => window.removeEventListener("keydown", handleKeyDown, { capture: true });
     }, [filteredInvoices, idParam, invoice, navigate]);
 
     const handleSocketUpdate = useCallback(() => {
@@ -273,7 +276,15 @@ const SalesInvoiceView: React.FC = () => {
                 const parsed = JSON.parse(invoice.narration);
                 (parsed?.__chargeRows__ || [])
                     .filter((r: any) => Number(r.amount) > 0)
-                    .forEach((r: any) => rows.push({ label: CHARGE_META[r.type]?.label || r.type, sign: CHARGE_META[r.type]?.sign ?? 1, amount: Number(r.amount) }));
+                    .forEach((r: any) => {
+                        const rateNum = Number(r.rate);
+                        const rateText = Number.isFinite(rateNum) && rateNum > 0 ? ` (${Number(rateNum.toFixed(2))}%)` : "";
+                        rows.push({
+                            label: `${CHARGE_META[r.type]?.label || r.type}${rateText}`,
+                            sign: CHARGE_META[r.type]?.sign ?? 1,
+                            amount: Number(r.amount),
+                        });
+                    });
             } catch {}
         }
         // From billSundry
@@ -290,7 +301,9 @@ const SalesInvoiceView: React.FC = () => {
                     .replace(/\s+/g, " ")
                     .trim()
                     .replace(/\b\w/g, (c: string) => c.toUpperCase());
-                rows.push({ label: cleanLabel || "Sundry", sign, amount: Number(r.amount) });
+                const rateNum = Number(r.rate);
+                const rateText = Number.isFinite(rateNum) && rateNum > 0 ? ` (${Number(rateNum.toFixed(2))}%)` : "";
+                rows.push({ label: `${cleanLabel || "Sundry"}${rateText}`, sign, amount: Number(r.amount) });
             });
         }
         return rows;
@@ -378,7 +391,7 @@ const SalesInvoiceView: React.FC = () => {
                 <div className="p-4 border-b border-line flex flex-col gap-3">
                     <div className="flex items-center justify-between">
                         <button
-                            onClick={() => navigate(-1)}
+                            onClick={() => triggerSafeBack()}
                             className="flex items-center gap-2 text-ink hover:text-primary font-bold text-lg transition-colors"
                         >
                             <FaArrowLeft className="text-sm" /> Sales Invoices
@@ -403,7 +416,7 @@ const SalesInvoiceView: React.FC = () => {
                         return (
                             <div
                                 key={inv.id}
-                                onClick={() => navigate(`/sales-invoices/details/${inv.id}`)}
+                                onClick={() => navigate(`/sales-invoices/details/${inv.id}`, { replace: true })}
                                 className={`p-4 cursor-pointer hover:bg-card-2 transition-colors ${isSelected ? "bg-primary/10 border-l-4 border-primary" : ""}`}
                             >
                                 <div className="flex justify-between items-start mb-1">

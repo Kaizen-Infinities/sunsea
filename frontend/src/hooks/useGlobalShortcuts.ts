@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { SHORTCUTS } from "../config/shortcuts";
 import { usePermission } from "./usePermission";
 import { getCurrentLedgerContext } from "./useCurrentLedgerContext";
+import { useSafeBack } from "../providers/NavigationHistoryProvider";
 
 // ── Custom event names fired by F-keys ───────────────────────────────────────
 // Any component can listen:  window.addEventListener('fkey-save', handler)
@@ -47,6 +48,7 @@ export function useGlobalShortcuts({
   onToggleSidebar,
 }: UseGlobalShortcutsOptions) {
   const navigate = useNavigate();
+  const { goBack } = useSafeBack();
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const { can, isSuperAdmin } = usePermission();
 
@@ -201,6 +203,7 @@ export function useGlobalShortcuts({
 
             // F2  Save — tell any active form to save
             case "F2":
+              (e as any).__fkeyHandled = true;
               dispatchFKey(FKEY_EVENTS.SAVE);
               break;
 
@@ -259,6 +262,7 @@ export function useGlobalShortcuts({
 
             // F8  Delete / Clear — forms and list pages listen for this
             case "F8":
+              (e as any).__fkeyHandled = true;
               dispatchFKey(FKEY_EVENTS.DELETE);
               break;
 
@@ -350,22 +354,8 @@ export function useGlobalShortcuts({
         }
       }
 
-      // ── ESC smart back — MUST run before the inField guard so Esc works
-      // even when focus is on an <input>/<textarea>/<select> (e.g. on the
-      // voucher Modify pages where the account cell is auto-focused; the
-      // old ordering swallowed Esc there because inField=true returned first
-      // and Esc handling at the bottom of this handler was never reached).
-      if (key === "Escape") {
-        if (e.defaultPrevented) return;
-        if (document.querySelector("[data-escape-guarded]")) return;
-        const openLayer = document.querySelector<HTMLElement>(
-          "[role='dialog']:not([aria-hidden='true']), [data-radix-popper-content-wrapper], [data-select-portal], [data-dropdown-open='true']"
-        );
-        if (openLayer) return;
-        flash("Esc");
-        navigate(-1);
-        return;
-      }
+      // Escape is handled in a separate bubble-phase listener below so modals,
+      // dropdowns, inputs, and form dirty-guards always execute first.
 
       // Guard: skip plain/ctrl shortcuts when inside form fields
       if (inField) return;
@@ -412,6 +402,28 @@ export function useGlobalShortcuts({
     window.addEventListener("keydown", handleKeyDown, { capture: true });
     return () => window.removeEventListener("keydown", handleKeyDown, { capture: true });
   }, [navigate, onTogglePanel, onOpenCalculator, flash, allowedShortcuts]);
+
+  // Global Escape smart-back fallback in bubble phase so open dropdowns,
+  // pickers, modals, and form dirty-check Esc handlers always run first.
+  useEffect(() => {
+    const handleEscapeFallback = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (e.defaultPrevented) return;
+      if (document.querySelector("[data-escape-guarded]")) return;
+      const openLayer = document.querySelector<HTMLElement>(
+        "[role='dialog']:not([aria-hidden='true']), [data-radix-popper-content-wrapper], [data-select-portal], [data-dropdown-open='true']"
+      );
+      if (openLayer) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (goBack()) {
+        flash("Esc");
+      }
+    };
+
+    window.addEventListener("keydown", handleEscapeFallback, false);
+    return () => window.removeEventListener("keydown", handleEscapeFallback, false);
+  }, [goBack, flash]);
 
   return { activeKey };
 }

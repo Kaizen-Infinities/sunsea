@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useFormShortcuts } from "../../../hooks/useFormShortcuts";
 import { useFormKeyboardNav } from "../../../hooks/useFormKeyboardNav";
 import { useDirtyNavGuard } from "../../../hooks/useDirtyNavGuard";
+import { triggerSafeBack } from "../../../providers/NavigationHistoryProvider";
 import { FaSave, FaEraser, FaCheck } from "react-icons/fa";
 import { useNavigate, useLocation, useParams } from "react-router-dom";
 import { toast } from "react-toastify";
@@ -220,8 +221,8 @@ const WastageStoreForm: React.FC = () => {
             p();
             return;
         }
-        navigate("/wastage-store");
-    }, [navigate]);
+        triggerSafeBack();
+    }, []);
 
     const handleSaveFromModal = useCallback(async () => {
         setSaveConfirmOpen(false);
@@ -238,7 +239,7 @@ const WastageStoreForm: React.FC = () => {
     useEffect(() => {
         const handleEscape = (e: KeyboardEvent) => {
             if (e.key !== "Escape") return;
-            if (document.querySelector("[data-select-portal], [aria-expanded='true'][data-nav]")) return;
+            if (document.querySelector("[data-select-portal], [data-dropdown-open='true'], [aria-expanded='true'][data-nav], [role='dialog']:not([aria-hidden='true'])")) return;
             e.preventDefault();
             e.stopPropagation();
             if (saveConfirmOpenRef.current) {
@@ -247,12 +248,12 @@ const WastageStoreForm: React.FC = () => {
                 lastFocusedRef.current = document.activeElement as HTMLElement;
                 setSaveConfirmOpen(true);
             } else {
-                navigate("/wastage-store");
+                triggerSafeBack();
             }
         };
         window.addEventListener("keydown", handleEscape, { capture: true });
         return () => window.removeEventListener("keydown", handleEscape, { capture: true });
-    }, [handleResume, navigate]);
+    }, [handleResume]);
 
     const isFormValid = Boolean(
         formData.rawMaterialId?.trim() &&
@@ -341,7 +342,7 @@ const WastageStoreForm: React.FC = () => {
     };
 
     return (
-        <div className="w-full max-w-[1024px] xl:mr-auto h-full flex flex-col">
+        <div data-escape-guarded="true" className="w-full max-w-[1024px] xl:mr-auto h-full flex flex-col">
             <div className="bg-card rounded-xl shadow-xs border border-line-soft flex flex-col flex-1 h-full">
                 <div className="px-3.5 sm:px-6 py-3 sm:py-4 border-b border-line-soft flex items-center justify-between gap-2.5 sm:gap-4">
                     <div className="flex flex-col min-w-0">

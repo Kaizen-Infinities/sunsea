@@ -20,6 +20,7 @@ import { useListCache } from "../../../../hooks/useListCache";
 import { useTableCellNav } from "../../../../hooks/useTableCellNav";
 import { accountService, type AccountLedger } from "../../../../services/accountService";
 import { formatAmount } from "../../../../utils/pricingUtils";
+import { triggerSafeBack } from "../../../../providers/NavigationHistoryProvider";
 
 // ─── Backend row shape ──────────────────────────────────────────────
 interface TBRow {
@@ -216,7 +217,7 @@ const TrialBalancePage: React.FC = () => {
         document.querySelector<HTMLButtonElement>(`[data-mode-hl="${modeHlRef.current}"]`)?.click();
       } else if (e.key === "Escape") {
         e.preventDefault();
-        navigate(-1);
+        triggerSafeBack();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -370,7 +371,7 @@ const TrialBalancePage: React.FC = () => {
       e.preventDefault();
       e.stopPropagation();
       if (showOptionsDialogRef.current) {
-        navigate(-1);
+        triggerSafeBack();
       } else if (drillGroupRef.current) {
         setDrillGroup(null);
         setTableSearch("");

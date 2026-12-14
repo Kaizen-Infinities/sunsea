@@ -7,6 +7,7 @@ import { toast } from 'react-toastify';
 import { payrollService } from '../../../services/payrollService';
 import type { ApiSalaryAdvance } from '../../../services/payrollService';
 import { usePermission } from '../../../hooks/usePermission';
+import { triggerSafeBack } from "../../../providers/NavigationHistoryProvider";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 const fmtRs = (n: number) => `₹${Number(n).toLocaleString('en-IN')}`;
@@ -39,7 +40,7 @@ const SalaryAdvancePage: React.FC = () => {
         setDeleteId(null);
         return;
       }
-      navigate(-1);
+      triggerSafeBack();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);

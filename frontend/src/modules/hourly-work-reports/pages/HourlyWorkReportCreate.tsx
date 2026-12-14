@@ -24,6 +24,7 @@ import { fetchMachines } from "../../../features/machines/machineSlice";
 import { dailyPlanService } from "../../../services/dailyPlanService";
 import apiClient from "../../../api/apiClient";
 import config from "../../../api/config";
+import { triggerSafeBack } from "../../../providers/NavigationHistoryProvider";
 
 
 
@@ -143,7 +144,7 @@ const HourlyWorkReportCreate: React.FC = () => {
     useEffect(() => {
         const handleEscape = (e: KeyboardEvent) => {
             if (e.key !== "Escape") return;
-            if (document.querySelector("[data-select-portal], [aria-expanded='true'][data-nav]")) return;
+            if (document.querySelector("[data-select-portal], [data-dropdown-open='true'], [aria-expanded='true'][data-nav], [role='dialog']:not([aria-hidden='true'])")) return;
             e.preventDefault(); e.stopImmediatePropagation();
             if (saveConfirmOpenRef.current) { setSaveConfirmOpen(false); return; }
             if (backConfirmOpenRef.current) { setBackConfirmOpen(false); return; }
@@ -905,7 +906,7 @@ const HourlyWorkReportCreate: React.FC = () => {
 
     return (
         <>
-        <div className="w-full">
+        <div data-escape-guarded="true" className="w-full">
             <form ref={formRef} onSubmit={handleSubmit} onInput={() => setIsDirty(true)} onKeyDown={handleFormKeyDown} data-escape-guarded className="bg-card rounded-2xl shadow-xs border border-line-soft overflow-hidden">
                 <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-3 px-5 py-3 border-b border-line-soft">
                     <div>
@@ -1474,7 +1475,7 @@ const HourlyWorkReportCreate: React.FC = () => {
                 setSaveConfirmOpen(false);
                 setIsDirty(false);
                 if (proceedRef.current) { const p = proceedRef.current; proceedRef.current = null; resetRef.current = null; p(); return; }
-                navigate(-1);
+                triggerSafeBack();
             }}
         />
         <CommonConfirmModal
@@ -1490,7 +1491,7 @@ const HourlyWorkReportCreate: React.FC = () => {
             cancelText="Discard"
             confirmVariant="primary"
             confirmIcon={FaCheck}
-            onCancel={() => { setBackConfirmOpen(false); isDirtyRef.current = false; navigate(-1); }}
+            onCancel={() => { setBackConfirmOpen(false); isDirtyRef.current = false; triggerSafeBack(); }}
         />
         </>
     );

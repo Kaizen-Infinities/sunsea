@@ -8,6 +8,7 @@ import { useListCache } from "../../../../hooks/useListCache";
 import { usePageShortcuts } from "../../../../hooks/usePageShortcuts";
 import DatePickerCalendar, { smartParseDate, formatLocalDate } from "../../../../components/ui/DatePickerCalendar/DatePickerCalendar";
 import { formatAmount } from "../../../../utils/pricingUtils";
+import { triggerSafeBack } from "../../../../providers/NavigationHistoryProvider";
 
 // Busy-style filter options shown BEFORE the list opens. Kept as its own
 // piece of state so the operator can re-open the panel with "Change Filters".
@@ -131,7 +132,7 @@ const PaymentVoucherPage: React.FC = () => {
       // Filter panel open Esc → walk back one page in history.
       // Table view Esc → re-open the filter panel with current filters pre-loaded.
       if (panelOpenRef.current) {
-        navigate(-1);
+        triggerSafeBack();
       } else {
         setPending({ ...appliedRef.current });
         setPanelOpen(true);

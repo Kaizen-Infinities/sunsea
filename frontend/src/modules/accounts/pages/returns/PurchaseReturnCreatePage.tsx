@@ -17,6 +17,7 @@ import BusyItemsTable, { type BusyColumn } from "../../../../components/form/Ord
 import DecimalCell from "../../../../components/form/DecimalCell/DecimalCell";
 import { formatAmount } from "../../../../utils/pricingUtils";
 import apiClient from "../../../../api/apiClient";
+import { triggerSafeBack } from "../../../../providers/NavigationHistoryProvider";
 
 interface PurchaseReturnLineItem {
   id: string;
@@ -268,13 +269,13 @@ export const PurchaseReturnCreatePage: React.FC = () => {
     if (isFormDirty) {
       setSaveConfirmOpen(true);
     } else {
-      navigate(-1);
+      triggerSafeBack();
     }
   }, [isFormDirty, navigate]);
 
   const handleDiscard = useCallback(() => {
     setSaveConfirmOpen(false);
-    navigate(-1);
+    triggerSafeBack();
   }, [navigate]);
 
   const handleSaveFromModal = useCallback(() => {
@@ -286,6 +287,29 @@ export const PurchaseReturnCreatePage: React.FC = () => {
     setSaveConfirmOpen(false);
     focusFirstField();
   }, [focusFirstField]);
+
+  const isDirtyRef = useRef(isFormDirty);
+  useEffect(() => { isDirtyRef.current = isFormDirty; }, [isFormDirty]);
+  const saveConfirmOpenRef = useRef(saveConfirmOpen);
+  useEffect(() => { saveConfirmOpenRef.current = saveConfirmOpen; }, [saveConfirmOpen]);
+
+  useEffect(() => {
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (document.querySelector("[data-select-portal], [data-dropdown-open='true'], [role='dialog']:not([aria-hidden='true'])")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (saveConfirmOpenRef.current) {
+        handleResume();
+      } else if (isDirtyRef.current) {
+        setSaveConfirmOpen(true);
+      } else {
+        triggerSafeBack();
+      }
+    };
+    window.addEventListener("keydown", handleEsc, { capture: true });
+    return () => window.removeEventListener("keydown", handleEsc, { capture: true });
+  }, [handleResume]);
 
   // ── Return Columns for BusyItemsTable ──
   const returnColumns: BusyColumn<PurchaseReturnLineItem>[] = useMemo(() => {
@@ -454,7 +478,7 @@ export const PurchaseReturnCreatePage: React.FC = () => {
       if (isEditMode && id) {
         await returnService.updatePurchaseReturn(id, payload);
         toast.success("Purchase Return updated successfully!");
-        navigate(-1);
+        triggerSafeBack();
       } else {
         await returnService.createPurchaseReturn(payload);
         toast.success("Saved");
@@ -479,7 +503,7 @@ export const PurchaseReturnCreatePage: React.FC = () => {
   const totalAmount = lines.reduce((s, l) => s + (Number(l.amount) || 0), 0);
 
   return (
-    <div className="max-w-[1150px] xl:mr-auto">
+    <div data-escape-guarded="true" className="max-w-[1150px] xl:mr-auto">
       <div className="bg-card rounded-2xl shadow-sm border border-line overflow-visible">
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-6 py-4 border-b border-line">
@@ -500,7 +524,6 @@ export const PurchaseReturnCreatePage: React.FC = () => {
         <form
           ref={formRef}
           onKeyDown={handleFormKeyDown}
-          data-escape-guarded
           onSubmit={(e) => { e.preventDefault(); handleSubmit(); }}
           noValidate
         >

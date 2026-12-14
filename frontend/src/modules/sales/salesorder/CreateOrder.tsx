@@ -31,6 +31,7 @@ import { salesInvoiceService } from "../../../services/salesInvoiceService";
 import { usePermission } from "../../../hooks/usePermission";
 import { formatDate } from "../../../utils/dateUtils";
 import { formatAmountOnBlur } from "../../../utils/pricingUtils";
+import { triggerSafeBack } from "../../../providers/NavigationHistoryProvider";
 
 // ─── Zod Schemas ──────────────────────────────────────────────────────────────
 
@@ -579,7 +580,7 @@ const SalesOrderForm: React.FC = () => {
             p();
             return;
         }
-        discardAndLeave(() => navigate(-1));
+        discardAndLeave(() => triggerSafeBack());
     }, [navigate]);
 
     useFormShortcuts({ onSave: () => handleF2Ref.current() });
@@ -632,7 +633,7 @@ const SalesOrderForm: React.FC = () => {
                     lastFocusedRef.current = document.activeElement as HTMLElement;
                     setSaveConfirmOpen(true);
                 } else {
-                    navigate(-1);
+                    triggerSafeBack();
                 }
             } else if (e.key === "F6") {
                 e.preventDefault();
@@ -1299,7 +1300,7 @@ const SalesOrderForm: React.FC = () => {
                     reset(getValues(), { keepValues: true });
                     f2SavedRef.current = true;
                 } else {
-                    navigate(-1);
+                    triggerSafeBack();
                 }
             } else {
                 const created = await salesOrderService.create(payload);
@@ -1535,7 +1536,7 @@ const SalesOrderForm: React.FC = () => {
     // ─── Render ──────────────────────────────────────────────────────
     return (
         <>
-        <div className="max-w-[1400px] xl:mr-auto no-print">
+        <div data-escape-guarded="true" className="max-w-[1400px] xl:mr-auto no-print">
             <div className="bg-card rounded-2xl shadow-sm border border-line overflow-visible">
                 {/* Header */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-5 py-3 border-b border-line">

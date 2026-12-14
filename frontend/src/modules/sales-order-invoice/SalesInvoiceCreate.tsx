@@ -39,6 +39,7 @@ import { salesOrderService } from "../../services/salesOrderService";
 import { salesProductService } from "../../services/salesProductService";
 import { finishedGoodsStockService } from "../../services/finishedGoodsStockService";
 import { useSocketSync } from "../../hooks/useSocketSync";
+import { triggerSafeBack } from "../../providers/NavigationHistoryProvider";
 
 // ---- Types ----
 interface InvoiceLineItem {
@@ -458,7 +459,7 @@ const SalesInvoiceForm: React.FC = () => {
   const handleDiscard = useCallback(() => {
     setSaveConfirmOpen(false);
     if (proceedRef.current) { const p = proceedRef.current; proceedRef.current = null; resetRef.current = null; p(); return; }
-    discardAndLeave(() => navigate(-1));
+    discardAndLeave(() => triggerSafeBack());
   }, [navigate]);
 
   // Ref to remember blocker's proceed()/reset() from the current block-attempt
@@ -475,7 +476,7 @@ const SalesInvoiceForm: React.FC = () => {
     if (isDirty) {
       openDiscardModal();
     } else {
-      navigate(-1);
+      triggerSafeBack();
     }
   }, [isDirty, openDiscardModal, navigate]);
 
@@ -499,7 +500,7 @@ const SalesInvoiceForm: React.FC = () => {
       } else if (isDirtyRef.current) {
         openDiscardModal();
       } else {
-        navigate(-1);
+        triggerSafeBack();
       }
     };
     window.addEventListener("keydown", handleEsc, { capture: true });
@@ -1454,7 +1455,7 @@ const SalesInvoiceForm: React.FC = () => {
           f2SavedRef.current = true;
           setF2Saved(true);
         } else {
-          navigate(-1);
+          triggerSafeBack();
         }
       } else {
         const created = await salesInvoiceService.create(payload);
@@ -2558,10 +2559,12 @@ const SalesInvoiceForm: React.FC = () => {
                     .replace(/\s+/g, " ")
                     .trim()
                     .replace(/\b\w/g, (c: string) => c.toUpperCase());
+                  const rateNum = Number(r.rate);
+                  const rateText = Number.isFinite(rateNum) && rateNum > 0 ? ` (${Number(rateNum.toFixed(2))}%)` : "";
                   return (
                     <tr key={idx}>
                       <td colSpan={4} className="border border-black px-2 py-1 text-right text-[11px]">
-                        {cleanLabel}
+                        {cleanLabel}{rateText}
                       </td>
                       <td className="border border-black px-2 py-1 wt-hide"></td>
                       <td className="border border-black px-2 py-1 text-right text-[11px]">
@@ -2645,7 +2648,7 @@ const SalesInvoiceForm: React.FC = () => {
   if (loading) return <CommonLoader text="Loading Invoice Form..." fullScreen={false} />;
 
   return (
-    <div className="w-full">
+    <div data-escape-guarded="true" className="w-full">
       <div className="bg-card rounded-2xl shadow-sm border border-line max-w-[1600px] overflow-visible no-print">
 
         {/* Page Header */}

@@ -2,6 +2,7 @@ import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FaArrowLeft } from 'react-icons/fa';
 import CustomButton from '../Button/Button';
+import { useSafeBack } from '../../../providers/NavigationHistoryProvider';
 
 interface BackButtonProps {
   /** Optional path to navigate to. If not provided, it will go back in history. */
@@ -21,6 +22,7 @@ const BackButton: React.FC<BackButtonProps> = ({
   onClick,
 }) => {
   const navigate = useNavigate();
+  const { goBack } = useSafeBack();
 
   const handleBack = () => {
     if (onClick) {
@@ -28,7 +30,7 @@ const BackButton: React.FC<BackButtonProps> = ({
     } else if (to) {
       navigate(to);
     } else {
-      navigate(-1); // Go back one step in browser history
+      goBack();
     }
   };
 

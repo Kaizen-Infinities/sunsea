@@ -51,8 +51,47 @@ const DOWNTIME_REASONS = [
 
 interface WeekProductOption {
   productionOrderId: string;
-  product: { id: number | string; productName: string; productCode?: string };
+  product: {
+    id: number | string;
+    productName: string;
+    productCode?: string;
+    weightPerPiece?: number;
+    weightUom?: string;
+  };
 }
+
+const toKg = (w: number, uom?: string | null): number => {
+  if (!w || isNaN(w)) return 0;
+  const u = (uom || "g").trim().toLowerCase();
+  if (u === "g" || u === "gram" || u === "grams" || u === "gm") return w / 1000;
+  if (u === "kg" || u === "kgs" || u === "kilogram") return w;
+  if (u === "t" || u === "ton" || u === "tonne") return w * 1000;
+  return w > 50 ? w / 1000 : w;
+};
+
+const computeAutoRejWeightKg = (
+  rowsList: RowData[],
+  optionsList: WeekProductOption[],
+  plan: any
+): number => {
+  const defaultProd = plan?.productionOrder?.productItem;
+  const defaultWeightKg = toKg(
+    Number(plan?.productionOrder?.weightPerPieceUsed || defaultProd?.weightPerPiece || 0),
+    defaultProd?.weightUom || "g"
+  );
+  let totalKg = 0;
+  for (const r of rowsList) {
+    const rej = Number(r.rejectQty || 0);
+    if (rej <= 0) continue;
+    const poId = r.productionOrderId || plan?.productionOrderId;
+    const opt = optionsList.find((o) => o.productionOrderId === poId);
+    const weightKg = opt?.product?.weightPerPiece
+      ? toKg(Number(opt.product.weightPerPiece), opt.product.weightUom || "g")
+      : defaultWeightKg;
+    totalKg += rej * weightKg;
+  }
+  return Math.round(totalKg * 1000) / 1000;
+};
 
 interface RowData {
   hourIndex: number;
@@ -143,6 +182,8 @@ export const HourlyProductionEntryPage: React.FC = () => {
   const [previousShiftsGood, setPreviousShiftsGood] = useState<number>(0);
   const [totalWastageWeight, setTotalWastageWeight] = useState<string | number>("");
   const [totalWastageUom, setTotalWastageUom] = useState<string>("g");
+  const lastAutoRejWeightKgRef = useRef<number>(0);
+  const isWastageManuallyEditedRef = useRef<boolean>(false);
   const [roles, setRoles] = useState<any[]>([]);
   const [selectedRoleIds, setSelectedRoleIds] = useState<string[]>([]);
   const roleFilterRef = useRef<HTMLDivElement>(null);
@@ -344,6 +385,8 @@ export const HourlyProductionEntryPage: React.FC = () => {
               id: sp.productionOrder?.productItem?.id,
               productName: sp.productionOrder?.productItem?.productName || sp.productionOrderId,
               productCode: sp.productionOrder?.productItem?.productCode,
+              weightPerPiece: Number(sp.productionOrder?.weightPerPieceUsed || sp.productionOrder?.productItem?.weightPerPiece || 0),
+              weightUom: sp.productionOrder?.productItem?.weightUom || "g",
             },
           }
         );
@@ -620,6 +663,22 @@ export const HourlyProductionEntryPage: React.FC = () => {
       }
 
       loadedRowProductRef.current = loadedRowProduct;
+      const initialAutoRejKg = computeAutoRejWeightKg(generatedRows, weekProducts, plan);
+      lastAutoRejWeightKgRef.current = initialAutoRejKg;
+      if (totalScrapLogged > 0) {
+        isWastageManuallyEditedRef.current = Math.abs(totalScrapLogged - initialAutoRejKg) > 0.001;
+      } else if (initialAutoRejKg > 0) {
+        if (initialAutoRejKg < 1) {
+          setTotalWastageWeight(Number((initialAutoRejKg * 1000).toFixed(2)));
+          setTotalWastageUom("g");
+        } else {
+          setTotalWastageWeight(initialAutoRejKg);
+          setTotalWastageUom("kg");
+        }
+        isWastageManuallyEditedRef.current = false;
+      } else {
+        isWastageManuallyEditedRef.current = false;
+      }
       setRows(generatedRows);
     } catch (err: any) {
       console.error("Failed to load shift data:", err);
@@ -632,6 +691,35 @@ export const HourlyProductionEntryPage: React.FC = () => {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  // Auto-calculate Total Wastage Weight from Rej Qty × product weight, preserving any manual extra scrap
+  useEffect(() => {
+    const autoRejKg = computeAutoRejWeightKg(rows, weekProductOptions, dailyPlan);
+    const prevAutoKg = lastAutoRejWeightKgRef.current;
+    if (Math.abs(autoRejKg - prevAutoKg) <= 0.0001) return;
+
+    const currentKg =
+      totalWastageWeight === ""
+        ? 0
+        : toKg(Number(totalWastageWeight || 0), totalWastageUom);
+    const extraKg = isWastageManuallyEditedRef.current
+      ? Math.max(0, currentKg - prevAutoKg)
+      : 0;
+    const nextKg = Math.round((autoRejKg + extraKg) * 1000) / 1000;
+
+    if (nextKg <= 0) {
+      setTotalWastageWeight("");
+      setTotalWastageUom("g");
+      isWastageManuallyEditedRef.current = false;
+    } else if (nextKg < 1) {
+      setTotalWastageWeight(Number((nextKg * 1000).toFixed(2)));
+      setTotalWastageUom("g");
+    } else {
+      setTotalWastageWeight(nextKg);
+      setTotalWastageUom("kg");
+    }
+    lastAutoRejWeightKgRef.current = autoRejKg;
+  }, [rows, weekProductOptions, dailyPlan]);
 
   // Real-time sync
   useSocketSync("hourlyProduction", undefined, loadData);
@@ -1667,6 +1755,8 @@ export const HourlyProductionEntryPage: React.FC = () => {
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
         setShowSaveModal(false);
         return;
       }
@@ -1688,8 +1778,8 @@ export const HourlyProductionEntryPage: React.FC = () => {
       }
     };
 
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
+    window.addEventListener("keydown", handleKeyDown, { capture: true });
+    return () => window.removeEventListener("keydown", handleKeyDown, { capture: true });
   }, [showSaveModal]);
 
   useFormShortcuts({
@@ -2068,7 +2158,7 @@ export const HourlyProductionEntryPage: React.FC = () => {
                 Total Wastage Weight
               </h3>
               <p className="text-[11px] text-ink-subtle mt-0.5">
-                Single overall wastage / scrap weight for this shift (e.g. 100g, 3kg).
+                Auto-calculated from Rej Qty × piece weight (editable to add extra scrap, e.g. 100g, 3kg).
               </p>
             </div>
 
@@ -2096,6 +2186,7 @@ export const HourlyProductionEntryPage: React.FC = () => {
                 onUomChange={(uom) => setTotalWastageUom(uom)}
                 onChange={(e) => {
                   setHasAttemptedSubmit(false);
+                  isWastageManuallyEditedRef.current = e.target.value !== "";
                   setTotalWastageWeight(e.target.value);
                 }}
                 disabled={isReadOnly}

@@ -147,6 +147,7 @@ const ProductList: React.FC = () => {
     const [capMachine, setCapMachine] = useState("");
     const [capQty, setCapQty] = useState("");
     const [savingCap, setSavingCap] = useState(false);
+    const savingCapRef = useRef(false);
     const [capErrors, setCapErrors] = useState<Record<string, string>>({});
     const [capHistoryRecords, setCapHistoryRecords] = useState<any[]>([]);
     const [employees, setEmployees] = useState<any[]>([]);
@@ -258,6 +259,7 @@ const ProductList: React.FC = () => {
     };
 
     const handleCapSave = async () => {
+        if (savingCapRef.current) return;
         const errs: Record<string, string> = {};
         if (!capDate) errs.capDate = "Date is required";
         if (!capShift) errs.capShift = "Shift is required";
@@ -275,6 +277,7 @@ const ProductList: React.FC = () => {
         }
         setCapErrors(errs);
         if (Object.keys(errs).length > 0) return;
+        savingCapRef.current = true;
         setSavingCap(true);
         try {
             await productCapacityHistoryService.manualChange({
@@ -292,6 +295,7 @@ const ProductList: React.FC = () => {
         } catch (err: any) {
             toast.error(err.message || "Failed to update capacity");
         } finally {
+            savingCapRef.current = false;
             setSavingCap(false);
         }
     };
@@ -327,8 +331,8 @@ const ProductList: React.FC = () => {
                 setTimeout(() => tableRef.current?.focus({ preventScroll: true }), 50);
             }
         };
-        window.addEventListener("keydown", handleKeyDown);
-        return () => window.removeEventListener("keydown", handleKeyDown);
+        window.addEventListener("keydown", handleKeyDown, { capture: true });
+        return () => window.removeEventListener("keydown", handleKeyDown, { capture: true });
     }, [showCapModal]);
 
     const triggerDelete = useCallback((id: string) => {

@@ -34,6 +34,7 @@ import { fetchStores } from "../../../../features/stores/storeSlice";
 import { useSocketSync } from "../../../../hooks/useSocketSync";
 import { useFormKeyboardNav } from "../../../../hooks/useFormKeyboardNav";
 import { useDirtyNavGuard, discardAndLeave } from "../../../../hooks/useDirtyNavGuard";
+import { triggerSafeBack } from "../../../../providers/NavigationHistoryProvider";
 
 
 const emptyPOItem: PurchaseOrderItem = {
@@ -314,13 +315,14 @@ const PurchaseOrderForm: React.FC = () => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         if (saveConfirmOpenRef.current || showPrintModalRef.current) return;
+        if (document.querySelector("[data-select-portal], [data-dropdown-open='true'], [role='dialog']:not([aria-hidden='true'])")) return;
         e.preventDefault();
         e.stopPropagation();
         if (isDirtyRef.current) {
           lastFocusedRef.current = document.activeElement as HTMLElement;
           setSaveConfirmOpen(true);
         } else {
-          navigate(-1);
+          triggerSafeBack();
         }
       } else if (e.key === "F6") {
         e.preventDefault();
@@ -1109,7 +1111,7 @@ const PurchaseOrderForm: React.FC = () => {
     window.dispatchEvent(new CustomEvent("sunsea:close-autocompletes"));
     requestAnimationFrame(() => window.dispatchEvent(new CustomEvent("sunsea:close-autocompletes")));
     const fakeEvent = { preventDefault: () => {} } as React.FormEvent;
-    handleSubmit(fakeEvent, "DRAFT", { preserveForm: true });
+    handleSubmit(fakeEvent, "APPROVED", { preserveForm: true });
   };
 
   const handleOpenPrintPreview = useCallback(() => {
@@ -1506,7 +1508,7 @@ const PurchaseOrderForm: React.FC = () => {
   ], [formData.items, productOptions, rawMaterials, errors, isLocked, handleItemChange, handleItemProductChange, isInterState]);
 
   return (
-    <div className="max-w-[1200px] xl:mr-auto">
+    <div data-escape-guarded="true" className="w-full lg:w-3/4">
       <div className="bg-card rounded-2xl shadow-sm border border-line overflow-visible">
 
         {/* Header */}
@@ -1640,7 +1642,7 @@ const PurchaseOrderForm: React.FC = () => {
                 <>
                   <CustomButton text="Clear" variant="danger" onClick={handleClear} disabled={isSubmitting || isSubmittingForApproval} />
                   <CustomButton variant="secondary" text={isSubmitting ? "Saving..." : "Save as Draft"} icon={isSubmitting ? undefined : FaSave} onClick={(e: any) => handleSubmit(e, "DRAFT")} type="button" disabled={isSubmitting || isSubmittingForApproval} />
-                  <CustomButton text={isSubmittingForApproval ? "Approving..." : "Approved"} icon={isSubmittingForApproval ? undefined : FaPaperPlane} onClick={(e: any) => handleSubmit(e, "APPROVED")} type="button" disabled={isSubmitting || isSubmittingForApproval} />
+                  <CustomButton text={isSubmittingForApproval ? "Saving..." : "Save Order"} icon={isSubmittingForApproval ? undefined : FaPaperPlane} onClick={(e: any) => handleSubmit(e, "APPROVED")} type="button" disabled={isSubmitting || isSubmittingForApproval} />
                 </>
               )}
             </div>
@@ -1754,7 +1756,7 @@ const PurchaseOrderForm: React.FC = () => {
         onCancel={() => {
           setSaveConfirmOpen(false);
           if (proceedRef.current) { const p = proceedRef.current; proceedRef.current = null; resetRef.current = null; p(); return; }
-          discardAndLeave(() => navigate(-1));
+          discardAndLeave(() => triggerSafeBack());
         }}
         title="Discard Changes?"
         message="Are you sure you want to leave? Any unsaved purchase order details will be lost."

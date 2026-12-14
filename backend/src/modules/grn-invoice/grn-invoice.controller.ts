@@ -39,6 +39,8 @@ class GrnInvoiceController {
             getIO().emit("voucher:created", { source: "grnInvoice" });
             getIO().emit("payment:created", { source: "grnInvoice" });
             getIO().emit("accountLedger:updated", { source: "grnInvoice" });
+            getIO().emit("stockAdjustment:created", { source: "grnInvoice" });
+            getIO().emit("inventory:stockUpdated", { source: "grnInvoice" });
         } catch (e) {}
 
         return res.status(201).json(
@@ -108,6 +110,8 @@ class GrnInvoiceController {
             getIO().emit("voucher:updated", { source: "grnInvoice" });
             getIO().emit("payment:updated", { source: "grnInvoice" });
             getIO().emit("accountLedger:updated", { source: "grnInvoice" });
+            getIO().emit("stockAdjustment:updated", { source: "grnInvoice" });
+            getIO().emit("inventory:stockUpdated", { source: "grnInvoice" });
         } catch (e) {}
 
         return res.status(200).json(
@@ -130,6 +134,10 @@ class GrnInvoiceController {
         await grnInvoiceService.deleteGrnInvoice(id, userId);
 
         getIO().emit("grnInvoice:deleted", { id });
+        try {
+            getIO().emit("stockAdjustment:deleted", { id, source: "grnInvoice" });
+            getIO().emit("inventory:stockUpdated", { source: "grnInvoice" });
+        } catch (e) {}
 
         return res.status(200).json(
             new ApiResponse("GRN / Invoice deleted successfully")

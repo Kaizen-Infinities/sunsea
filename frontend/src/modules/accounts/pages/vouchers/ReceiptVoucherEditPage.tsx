@@ -11,6 +11,7 @@ import { useDetailCache, updateDetailCache, getDetailFromCache } from "../../../
 import { formatAmount, formatAmountOnBlur } from "../../../../utils/pricingUtils";
 import { useFormShortcuts } from "../../../../hooks/useFormShortcuts";
 import { handleGridArrow } from "../../../../hooks/useFormGridNav";
+import { triggerSafeBack } from "../../../../providers/NavigationHistoryProvider";
 
 // Excel-style arrow-key nav uses this field order for ← / → within a row.
 const CELL_FIELDS = ["account", "receiptMode", "amount", "narration"] as const;
@@ -248,7 +249,7 @@ const ReceiptVoucherEditPage: React.FC = () => {
         updateDetailCache<Voucher>(`voucher-${updated.id}`, updated);
       }
       toast.success("Receipt voucher updated");
-      navigate(-1);
+      triggerSafeBack();
     } catch (err: any) {
       toast.error(err?.response?.data?.message || err?.message || "Failed to update");
     } finally {
@@ -425,7 +426,7 @@ const ReceiptVoucherEditPage: React.FC = () => {
             <div className="flex gap-2">
               <button
                 type="button"
-                onClick={() => navigate(-1)}
+                onClick={() => triggerSafeBack()}
                 className="px-4 py-1 text-ink bg-card-2 hover:bg-card border border-line rounded font-semibold text-[13px] transition cursor-pointer"
               >
                 Quit

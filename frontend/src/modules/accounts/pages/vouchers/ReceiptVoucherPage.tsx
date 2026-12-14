@@ -8,6 +8,7 @@ import { useListCache } from "../../../../hooks/useListCache";
 import { usePageShortcuts } from "../../../../hooks/usePageShortcuts";
 import DatePickerCalendar, { smartParseDate, formatLocalDate } from "../../../../components/ui/DatePickerCalendar/DatePickerCalendar";
 import { formatAmount } from "../../../../utils/pricingUtils";
+import { triggerSafeBack } from "../../../../providers/NavigationHistoryProvider";
 
 // Busy-style filter options shown BEFORE the list opens.
 interface FilterOptions {
@@ -125,7 +126,7 @@ const ReceiptVoucherPage: React.FC = () => {
       // Filter panel open → leave the page (Esc past the modal exits history).
       // Table view Esc → reopen the filter modal with current filters pre-loaded.
       if (panelOpenRef.current) {
-        navigate(-1);
+        triggerSafeBack();
       } else {
         setPending({ ...appliedRef.current });
         setPanelOpen(true);

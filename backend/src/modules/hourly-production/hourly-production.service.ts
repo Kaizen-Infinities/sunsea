@@ -318,8 +318,11 @@ class HourlyProductionService {
 
     if (recalcResult.hasRecord && recalcResult.newCapacity > 0) {
       const isCurrentShiftWinner =
-        recalcResult.record?.productionOrderId === data.productionOrderId;
+        recalcResult.record?.productionOrderId === data.productionOrderId &&
+        recalcResult.record?.machineId === data.machineId &&
+        recalcResult.record?.shiftId === data.shiftId;
       const isActualNewRecord =
+        Boolean((recalcResult as any).isNewRecord) &&
         recalcResult.newCapacity > (recalcResult.previousBest ?? 0);
 
       if (isCurrentShiftWinner && isActualNewRecord) {
@@ -797,6 +800,7 @@ class HourlyProductionService {
       // Notify inventory & capacity updates
       try {
         getIO().emit("inventory:stockUpdated", { type: "hourly_production" });
+        getIO().emit("stockAdjustment:created", { source: "hourlyProduction" });
         if (result.newHighReached && result.newHighDetails) {
           getIO().emit("productCapacityHistory:created", result.newHighDetails);
           getIO().emit("productShiftRecord:created", result.newHighDetails);

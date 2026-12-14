@@ -781,6 +781,8 @@ class DailyPlanService {
           id: wp.productionOrder.productItem.id,
           productName: wp.productionOrder.productItem.productName,
           productCode: wp.productionOrder.productItem.productCode,
+          weightPerPiece: Number(wp.productionOrder.weightPerPieceUsed || wp.productionOrder.productItem.weightPerPiece || 0),
+          weightUom: wp.productionOrder.productItem.weightUom || "g",
         },
       }));
   }
@@ -1972,6 +1974,11 @@ class DailyPlanService {
     try {
       getIO().emit("inventory:stockUpdated", { type: "daily_rm_issue", date });
       getIO().emit("dailyPlan:rmIssued", { date, adjustmentNumber });
+      getIO().emit("stockAdjustment:created", {
+        id: result.adjustmentId,
+        adjustmentNumber: result.adjustmentNumber,
+        source: "dailyPlan",
+      });
     } catch (_) {}
 
     return result;
@@ -2055,6 +2062,13 @@ class DailyPlanService {
     const start = new Date(Date.UTC(sy, sm - 1, sd, 0, 0, 0, 0));
     const end = new Date(Date.UTC(ey, em - 1, ed, 23, 59, 59, 999));
 
+    const dateStrings: string[] = [];
+    const cur = new Date(start);
+    while (cur <= end && dateStrings.length < 62) {
+      dateStrings.push(cur.toISOString().split("T")[0]);
+      cur.setUTCDate(cur.getUTCDate() + 1);
+    }
+
     const [hourlyRows, issuedTxns] = await Promise.all([
       prisma.hourlyProduction.findMany({
         where: {
@@ -2091,17 +2105,30 @@ class DailyPlanService {
       prisma.rawMaterialTransaction.findMany({
         where: {
           txnType: { in: ["STOCK_ADJUSTMENT_OUT", "RAW_MATERIAL_ISSUE"] },
-          txnDateTime: { gte: start, lte: end },
+          OR: [
+            { txnDateTime: { gte: start, lte: end } },
+            ...dateStrings.map((d) => ({
+              AND: [
+                { remarks: { startsWith: "Daily issue " } },
+                { remarks: { endsWith: `: ${d}` } },
+              ],
+            })),
+          ],
         },
-        select: { rawMaterialId: true, qty: true },
+        select: { rawMaterialId: true, qty: true, remarks: true },
       }),
     ]);
 
     const issuedMap = new Map<string, number>();
     for (const tx of issuedTxns) {
+      const match = tx.remarks?.match(/^Daily issue .+:\s*(\d{4}-\d{2}-\d{2})$/);
+      if (match) {
+        const issueDate = match[1];
+        if (issueDate < startStr || issueDate > endStr) continue;
+      }
       issuedMap.set(
         tx.rawMaterialId,
-        (issuedMap.get(tx.rawMaterialId) || 0) + Number(tx.qty || 0)
+        (issuedMap.get(tx.rawMaterialId) || 0) + Math.abs(Number(tx.qty || 0))
       );
     }
 
@@ -2138,9 +2165,8 @@ class DailyPlanService {
     const entries = hourlyRows.map((hp) => {
       const produced = Number(hp.totalQtyProduced || 0);
       const rejected = Number(hp.totalRejectQty || 0);
-      const scrap = Number(hp.totalScrapQty || 0);
+      const scrap = Number(hp.totalScrapQty || 0); // scrap is recorded in kg
       const good = Math.max(0, produced - rejected);
-      const wastePieces = rejected + scrap;
 
       totalProduced += produced;
       totalGoodPieces += good;
@@ -2155,16 +2181,9 @@ class DailyPlanService {
       const weightUom = (product?.weightUom || "g").trim();
       const weightInKg = toKg(rawWeight, weightUom);
 
-      let entryRmGood = 0;
-      let entryRmWaste = 0;
-
-      const rmBreakdown = bomLines.map((b) => {
+      const bomPerUnit = bomLines.map((b) => {
         const rawUom = (b.uom || b.rawMaterial?.baseUom || "kg").split(",")[0].trim();
         const cleanUom = rawUom || "kg";
-
-        // Calculate per-unit kg consumption:
-        // 1) If requiredQuantity > 0 → use it directly (convert to kg if needed)
-        // 2) If percentage > 0 and weightPerPiece known → weight × pct / 100
         let perUnitKg = 0;
         const reqQty = Number(b.requiredQuantity || 0);
         const pct = Number(b.percentage || 0);
@@ -2175,10 +2194,31 @@ class DailyPlanService {
         } else if (pct > 0 && weightInKg > 0) {
           perUnitKg = (weightInKg * pct) / 100;
         }
+        return { b, pct, perUnitKg };
+      });
 
-        const rmGood  = Math.round(good        * perUnitKg * 1000) / 1000;
-        const rmWaste = Math.round(wastePieces  * perUnitKg * 1000) / 1000;
-        const rmTotal = Math.round((rmGood + rmWaste)      * 1000) / 1000;
+      const totalPerUnitKg = bomPerUnit.reduce((s, x) => s + x.perUnitKg, 0);
+      const rejectedWeightKg = rejected * totalPerUnitKg;
+      // Total Wastage Weight (totalScrapQty) now auto-includes rejected piece weight + manual extra scrap;
+      // if scrap >= rejectedWeightKg, extract only the extra portion so rejected pieces are not double-counted.
+      const extraScrapKg =
+        scrap <= 0
+          ? 0
+          : scrap >= rejectedWeightKg
+          ? scrap - rejectedWeightKg
+          : scrap;
+
+      let entryRmGood = 0;
+      let entryRmWaste = 0;
+
+      const rmBreakdown = bomPerUnit.map(({ b, pct, perUnitKg }) => {
+        const scrapShare = pct > 0
+          ? pct / 100
+          : (totalPerUnitKg > 0 ? perUnitKg / totalPerUnitKg : 0);
+
+        const rmGood  = Math.round(good * perUnitKg * 1000) / 1000;
+        const rmWaste = Math.round(((rejected * perUnitKg) + (extraScrapKg * scrapShare)) * 1000) / 1000;
+        const rmTotal = Math.round((rmGood + rmWaste) * 1000) / 1000;
 
         entryRmGood  += rmGood;
         entryRmWaste += rmWaste;
@@ -2231,10 +2271,31 @@ class DailyPlanService {
       };
     });
 
-    const rawMaterials = Array.from(rmMap.values()).map((r) => ({
-      ...r,
-      varianceQty: Math.round((r.issuedQty - r.totalUsedQty) * 1000) / 1000,
-    }));
+    const missingIssuedIds = Array.from(issuedMap.keys()).filter((id) => !rmMap.has(id));
+    if (missingIssuedIds.length > 0) {
+      const missingMaterials = await prisma.rawMaterial.findMany({
+        where: { rawMaterialId: { in: missingIssuedIds } },
+        select: { rawMaterialId: true, materialName: true, baseUom: true },
+      });
+      for (const rm of missingMaterials) {
+        rmMap.set(rm.rawMaterialId, {
+          rawMaterialId: rm.rawMaterialId,
+          materialName: rm.materialName,
+          uom: rm.baseUom || "kg",
+          issuedQty: issuedMap.get(rm.rawMaterialId) || 0,
+          usedForGoodQty: 0,
+          wastageQty: 0,
+          totalUsedQty: 0,
+        });
+      }
+    }
+
+    const rawMaterials = Array.from(rmMap.values())
+      .map((r) => ({
+        ...r,
+        varianceQty: Math.round((r.issuedQty - r.totalUsedQty) * 1000) / 1000,
+      }))
+      .sort((a, b) => a.materialName.localeCompare(b.materialName));
 
     return {
       startDate: startStr,

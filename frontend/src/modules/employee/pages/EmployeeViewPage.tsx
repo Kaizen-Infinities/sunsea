@@ -17,6 +17,7 @@ import {
   type PayrollCalcConfig,
 } from "../../../utils/salaryCalculation";
 import { getImageUrl } from "../../../utils/ImageUrls";
+import { triggerSafeBack } from "../../../providers/NavigationHistoryProvider";
 
 const STATUS_MAP: Record<string, string> = {
   active: "ACTIVE", inactive: "INACTIVE",
@@ -266,7 +267,7 @@ export default function EmployeeViewPage() {
       {/* Top nav */}
       <div className="flex items-center justify-between">
         <button
-          onClick={() => navigate(-1)}
+          onClick={() => triggerSafeBack()}
           className="flex items-center gap-1.5 text-xs text-ink-subtle hover:text-primary transition-colors font-medium"
         >
           <FaArrowLeft size={11} /> Back to Employees

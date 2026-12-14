@@ -30,6 +30,7 @@ import FileUpload from "../../../../components/form/FileUpload/FileUpload";
 import { getUomMultiplier } from "../utils/uomUtils";
 import { useFormShortcuts } from "../../../../hooks/useFormShortcuts";
 import { useFormKeyboardNav } from "../../../../hooks/useFormKeyboardNav";
+import { triggerSafeBack } from "../../../../providers/NavigationHistoryProvider";
 
 
 
@@ -654,6 +655,14 @@ const InvoiceDetailPage: React.FC = () => {
     // grandTotal = item subtotal + totalTax; sundry (tax, discount, rounding) is added separately via sundryTotal
     const grandTotal = subtotal + totalTax;
 
+    const calcSundryPercentAmount = useCallback((baseSubtotal: number, rateNum: number, type: string) => {
+        if (type.startsWith("BILL_TAX") && !isInterState) {
+            const half = Math.round(baseSubtotal * (rateNum / 2)) / 100;
+            return (half * 2).toFixed(2);
+        }
+        return ((baseSubtotal * rateNum) / 100).toFixed(2);
+    }, [isInterState]);
+
     // ---- Auto-recalculate sundry amounts when subtotal changes ----
     useEffect(() => {
         setSundryRows((prev) => {
@@ -663,7 +672,7 @@ const InvoiceDetailPage: React.FC = () => {
                 if (r.type.startsWith("BILL_TAX") || r.type.startsWith("DISCOUNT")) {
                     const rateNum = Number(r.rate) || 0;
                     if (rateNum > 0) {
-                        const calcAmount = ((subtotal * rateNum) / 100).toFixed(2);
+                        const calcAmount = calcSundryPercentAmount(subtotal, rateNum, r.type);
                         if (calcAmount !== r.amount) {
                             changed = true;
                             return { ...r, amount: calcAmount };
@@ -674,7 +683,7 @@ const InvoiceDetailPage: React.FC = () => {
             });
             return changed ? newRows : prev;
         });
-    }, [subtotal]);
+    }, [subtotal, calcSundryPercentAmount]);
 
     const totalPaid = useMemo(() => payments.reduce((sum, p) => sum + Number(p.amount || 0), 0), [payments]);
     const balanceDue = useMemo(() => Math.max(0, grandTotal - totalPaid), [grandTotal, totalPaid]);
@@ -816,11 +825,28 @@ const InvoiceDetailPage: React.FC = () => {
 
             const mult = getUomMultiplier(updated[index].uom || item.uom, itemRawMaterial?.baseUom);
             const qty = Number(item.qty) || 0;
-            const unitPrice = Number(item.unitPrice) || 0;
             const tax = Number(item.tax) || 0;
-            const lineSubtotal = qty * mult * unitPrice;
-            const taxableAmount = lineSubtotal;
-            const totalGstAmount = (taxableAmount * tax) / 100;
+
+            let unitPrice = Number(item.unitPrice) || 0;
+            let taxableAmount = 0;
+            let totalGstAmount = 0;
+            let netAmount = 0;
+
+            if (field === "netAmount") {
+                const newTotal = Math.max(0, Number(value) || 0);
+                const effectiveQty = qty * mult;
+                const taxFactor = 1 + tax / 100;
+                taxableAmount = taxFactor > 0 ? newTotal / taxFactor : newTotal;
+                unitPrice = effectiveQty > 0 ? taxableAmount / effectiveQty : 0;
+                updated[index].unitPrice = unitPrice;
+                totalGstAmount = newTotal - taxableAmount;
+                netAmount = newTotal;
+            } else {
+                const lineSubtotal = qty * mult * unitPrice;
+                taxableAmount = lineSubtotal;
+                totalGstAmount = (taxableAmount * tax) / 100;
+                netAmount = taxableAmount + totalGstAmount;
+            }
 
             let cgstRate = 0, cgstAmount = 0, sgstRate = 0, sgstAmount = 0, igstRate = 0, igstAmount = 0;
             if (isInterState) {
@@ -840,13 +866,14 @@ const InvoiceDetailPage: React.FC = () => {
             updated[index].sgstAmount = sgstAmount;
             updated[index].igstRate = igstRate;
             updated[index].igstAmount = igstAmount;
-            updated[index].netAmount = taxableAmount + totalGstAmount;
+            updated[index].netAmount = netAmount;
             return updated;
         });
 
         setErrors((prev) => {
             const next = { ...prev };
             delete next[`items.${index}.${field}`];
+            if (field === "netAmount") delete next[`items.${index}.unitPrice`];
             if (field === "productId") delete next[`items.${index}.description`];
             return next;
         });
@@ -1011,7 +1038,7 @@ const InvoiceDetailPage: React.FC = () => {
                 if (options?.preserveForm) {
                     f2SavedRef.current = true;
                 } else {
-                    navigate(-1);
+                    triggerSafeBack();
                 }
             } else {
                 const created = await grnInvoiceService.create(payload);
@@ -1321,9 +1348,8 @@ const InvoiceDetailPage: React.FC = () => {
         {
             key: "netAmount",
             header: "Total (₹)",
-            width: "110px",
+            width: "120px",
             align: "right" as const,
-            editable: false,
             render: (_row: GRNItem, index: number) => {
                 const item = items[index];
                 if (!item || !item.productId) return null;
@@ -1334,7 +1360,15 @@ const InvoiceDetailPage: React.FC = () => {
                 const taxableAmount = (Number(item.qty) || 0) * mult * (Number(item.unitPrice) || 0);
                 const gstAmount = (taxableAmount * (Number(item.tax) || 0)) / 100;
                 const lineTotal = taxableAmount + gstAmount;
-                return <span className="text-[13px] font-bold text-ink">₹{lineTotal.toFixed(2)}</span>;
+                return (
+                    <DecimalCell
+                        value={Number(lineTotal.toFixed(2))}
+                        showEmpty={!item.productId}
+                        onChange={(v) => updateItem(index, "netAmount", v)}
+                        placeholder="0.00"
+                        className="w-full bg-transparent text-[13px] font-bold text-ink text-right outline-none border-none p-0"
+                    />
+                );
             },
         },
     ], [items, productAutocompleteOptions, rawMaterials, activeUOMs, errors, isPOSelected, selectedPO, updateItem, isInterState]);
@@ -1405,7 +1439,7 @@ const InvoiceDetailPage: React.FC = () => {
                             onChange={(e) => {
                                 const rate = e.target.value.replace(/[^0-9.]/g, "");
                                 const rateNum = Number(rate) || 0;
-                                const calcAmount = ((subtotalRef.current * rateNum) / 100).toFixed(2);
+                                const calcAmount = calcSundryPercentAmount(subtotalRef.current, rateNum, row.type);
                                 update({ rate, amount: calcAmount });
                             }}
                             onBlur={formatAmountOnBlur((v) => update({ rate: v }))}
@@ -1690,8 +1724,10 @@ const InvoiceDetailPage: React.FC = () => {
         const sundryList = sundryRows.filter(r => r.type && Number(r.amount) > 0).map(r => {
             const opt = DEFAULT_SUNDRY_OPTIONS.find(x => x.value === r.type);
             const isNeg = opt?.sign === -1;
+            const rateNum = Number(r.rate);
+            const rateText = Number.isFinite(rateNum) && rateNum > 0 ? ` (${Number(rateNum.toFixed(2))}%)` : "";
             return {
-                label: opt?.label || r.type,
+                label: `${opt?.label || r.type}${rateText}`,
                 amount: Number(r.amount),
                 sign: isNeg ? -1 : 1,
             };
@@ -2221,7 +2257,7 @@ const InvoiceDetailPage: React.FC = () => {
                         {!isEditMode && (
                             <CustomButton text="Clear Form" type="button" variant="secondary" icon={FaUndo} onClick={handleF8} />
                         )}
-                        <CustomButton text="Cancel" type="button" variant="secondary" onClick={() => navigate(-1)} />
+                        <CustomButton text="Cancel" type="button" variant="secondary" onClick={() => triggerSafeBack()} />
                         <CustomButton text={saving ? "Saving..." : (isEditMode ? "Update Invoice" : "Confirm Invoice")} icon={FaSave} type="submit" disabled={saving} variant="primary" />
                     </div>
                 </form>
