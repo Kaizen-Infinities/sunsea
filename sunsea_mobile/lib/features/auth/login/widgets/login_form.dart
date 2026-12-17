@@ -5,7 +5,7 @@ import '../../../../core/routes/app_routes.dart';
 import '../../../../widgets/custom_text_field.dart';
 import '../login_controller.dart';
 
-/// Form widget containing username/email, password, and forgot password link.
+/// Form widget containing email, password, and forgot password link.
 class LoginForm extends StatelessWidget {
   final LoginController controller;
 

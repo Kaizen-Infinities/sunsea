@@ -202,11 +202,26 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
                 duration: const Duration(milliseconds: 280),
                 child: KeyedSubtree(
                   key: ValueKey(_step),
-                  child: _step == 0
-                      ? _buildStep0()
-                      : _step == 1
-                          ? _buildStep1()
-                          : _buildStep2(),
+                  child: Container(
+                    padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xFF0F172A).withValues(alpha: 0.05),
+                          blurRadius: 16,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: _step == 0
+                        ? _buildStep0()
+                        : _step == 1
+                            ? _buildStep1()
+                            : _buildStep2(),
+                  ),
                 ),
               ),
             ),
@@ -377,10 +392,10 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: List.generate(6, (i) {
-            return Container(
-              width: 44,
+            return Expanded(
+              child: Container(
               height: 52,
-              margin: EdgeInsets.only(right: i < 5 ? 8 : 0),
+              margin: EdgeInsets.only(right: i < 5 ? 6 : 0),
               child: TextField(
                 controller: _otpControllers[i],
                 focusNode: _otpFocusNodes[i],
@@ -415,6 +430,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
                   }
                 },
               ),
+            ),
             );
           }),
         ),

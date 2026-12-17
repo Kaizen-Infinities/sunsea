@@ -54,7 +54,7 @@ class MetricCard extends StatelessWidget {
 
               const SizedBox(height: 8),
 
-              // Title
+              // Title - wraps to show the full label instead of truncating
               Text(
                 title,
                 style: const TextStyle(
@@ -63,8 +63,9 @@ class MetricCard extends StatelessWidget {
                   color: Color(0xFF475569),
                   letterSpacing: -0.2,
                 ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+                maxLines: 2,
+                softWrap: true,
+                overflow: TextOverflow.visible,
               ),
 
               const SizedBox(height: 3),

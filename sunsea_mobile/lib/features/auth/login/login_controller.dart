@@ -32,15 +32,9 @@ class LoginController extends ChangeNotifier {
       return AppStrings.emailRequired;
     }
     final trimmed = value.trim();
-    if (trimmed.contains('@')) {
-      final emailRegex = RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$');
-      if (!emailRegex.hasMatch(trimmed)) {
-        return AppStrings.invalidEmail;
-      }
-    } else {
-      if (trimmed.length < 3) {
-        return 'Please enter a valid username or email';
-      }
+    final emailRegex = RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$');
+    if (!emailRegex.hasMatch(trimmed)) {
+      return AppStrings.invalidEmail;
     }
     return null;
   }

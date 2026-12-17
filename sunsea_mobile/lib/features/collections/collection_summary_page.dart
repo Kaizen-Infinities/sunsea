@@ -506,7 +506,9 @@ class _CollectionSummaryPageState extends State<CollectionSummaryPage> {
                                   fontWeight: FontWeight.w500,
                                   color: Color(0xFF64748B),
                                 ),
-                                maxLines: 1,
+                                maxLines: 2,
+                                softWrap: true,
+                                overflow: TextOverflow.visible,
                               ),
                               const SizedBox(height: 2),
                               FittedBox(
@@ -570,7 +572,9 @@ class _CollectionSummaryPageState extends State<CollectionSummaryPage> {
                                   fontWeight: FontWeight.w500,
                                   color: Color(0xFF64748B),
                                 ),
-                                maxLines: 1,
+                                maxLines: 2,
+                                softWrap: true,
+                                overflow: TextOverflow.visible,
                               ),
                               const SizedBox(height: 2),
                               FittedBox(
